@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import ctypes as c
+import hashlib
 import os
 import re
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from ctypes import wintypes as w
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -32,6 +33,14 @@ SIGNATURE = "release.ed25519"
 FILES = ("COPYRIGHT.txt", "LICENSE.txt", "trial.exe", "trial.pck")
 LIMIT = 64 * 1024**2
 _SHA = re.compile(r"[0-9a-f]{64}")
+_OPEN_REPARSE_POINT = 0x00200000
+_DIRECTORY = 0x10
+_DEVICE = 0x40
+_REPARSE_POINT = 0x400
+
+
+class _FileAttributeTagInfo(c.Structure):
+    _fields_ = [("attributes", w.DWORD), ("tag", w.DWORD)]
 
 
 def release_binding(plan, plan_sha256, signer, after_build_sha256):
@@ -83,41 +92,88 @@ def _binding(document, build_id, plan_sha256):
 
 
 def _candidate_paths(root):
-    if not root.is_dir():
-        raise Rejected("RELEASE_FILE_MISSING", "The candidate directory is missing.")
-    names = {item.name for item in root.iterdir()}
+    try:
+        with os.scandir(root) as listing:
+            entries = {item.name: item for item in listing}
+    except (FileNotFoundError, NotADirectoryError):
+        raise Rejected("RELEASE_FILE_MISSING", "The candidate directory is missing.") from None
+    names = set(entries)
     missing = set(FILES) - names
     if missing:
         raise Rejected("RELEASE_FILE_MISSING", "A required distribution file is missing.", path=sorted(missing)[0])
     if names != set(FILES):
         raise Rejected("RELEASE_CANDIDATE_DIRTY", "The candidate contains an unexpected file or directory.")
-    paths = tuple(core.local_path(root, name) for name in FILES)
-    if not all(path.is_file() for path in paths):
+    if not all(item.is_file(follow_symlinks=False)
+               and not getattr(item.stat(follow_symlinks=False), "st_file_attributes", 0) & _REPARSE_POINT
+               for item in entries.values()):
         raise Rejected("RELEASE_CANDIDATE_DIRTY", "The candidate must contain regular distribution files.")
-    return paths
+    return tuple(root / name for name in FILES)
 
 
 @contextmanager
 def _hold_distribution(root, paths):
-    """Let Windows open the signed player/PCK for reads while denying write/delete sharing."""
+    """Keep the same Windows file handles through hashing and process exit."""
+    import msvcrt
+
     kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
-    create, close = kernel.CreateFileW, kernel.CloseHandle
+    create, attributes, close = kernel.CreateFileW, kernel.GetFileInformationByHandleEx, kernel.CloseHandle
     create.restype = w.HANDLE
     create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+    attributes.restype = w.BOOL
+    attributes.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
     close.restype, close.argtypes = w.BOOL, [w.HANDLE]
-    handles = []
-    try:
-        for path in (root, *paths):
-            access = 0x80 if path == root else 0x80000000  # FILE_READ_ATTRIBUTES / GENERIC_READ
-            flags = 0x02000000 if path == root else 0x80  # FILE_FLAG_BACKUP_SEMANTICS / FILE_ATTRIBUTE_NORMAL
-            handle = create(str(path), access, 1, None, 3, flags, None)  # FILE_SHARE_READ, OPEN_EXISTING
-            if handle == c.c_void_p(-1).value or not handle:
-                raise Rejected("RELEASE_CANDIDATE_BUSY", "A verified distribution file could not be held read-only.", path=path.name)
-            handles.append(handle)
-        yield
-    finally:
-        for handle in reversed(handles):
+
+    def open_locked(path, *, directory):
+        access = 0x80 if directory else 0x80000000  # FILE_READ_ATTRIBUTES / GENERIC_READ
+        flags = _OPEN_REPARSE_POINT | (0x02000000 if directory else 0x80)
+        handle = create(str(path), access, 1, None, 3, flags, None)  # FILE_SHARE_READ, OPEN_EXISTING
+        if handle == c.c_void_p(-1).value or not handle:
+            raise Rejected("RELEASE_CANDIDATE_BUSY", "A distribution path could not be held read-only.", path=path.name)
+        info = _FileAttributeTagInfo()
+        if (not attributes(handle, 9, c.byref(info), c.sizeof(info))  # FileAttributeTagInfo
+                or info.attributes & (_REPARSE_POINT | _DEVICE) or bool(info.attributes & _DIRECTORY) != directory):
             close(handle)
+            raise Rejected("RELEASE_CANDIDATE_DIRTY", "A held distribution path is not a regular file or directory.", path=path.name)
+        return handle
+
+    with ExitStack() as holds:
+        holds.callback(close, open_locked(root, directory=True))
+        readers = {}
+        for path in paths:
+            handle = open_locked(path, directory=False)
+            try:
+                descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+            except OSError:
+                close(handle)
+                raise
+            holds.callback(os.close, descriptor)
+            readers[path.name] = holds.enter_context(os.fdopen(descriptor, "rb", buffering=0, closefd=False))
+        yield readers
+
+
+def _verify_held_files(readers, files, operation):
+    reads = byte_count = 0
+    with memoryview(bytearray(1024 * 1024)) as buffer:
+        for row in files:
+            name, size = row["path"], row["bytes"]
+            file = readers[name]
+            checksum, length = hashlib.sha256(), 0
+            if os.fstat(file.fileno()).st_size != size:
+                raise Rejected("RELEASE_FILE_CHANGED", "A distribution file differs from its signed size.", path=name)
+            while True:
+                operation.check_cancel()
+                count = file.readinto(buffer)
+                reads += 1
+                if not count:
+                    break
+                length += count
+                if length > size:
+                    break
+                checksum.update(buffer[:count])
+            if length != size or checksum.hexdigest() != row["sha256"]:
+                raise Rejected("RELEASE_FILE_CHANGED", "A distribution file differs from its signed SHA-256.", path=name)
+            byte_count += length
+    return {"file_streams": len(files), "read_calls": reads, "bytes_hashed": byte_count}
 
 
 @contextmanager
@@ -159,18 +215,24 @@ def verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256,
     if not sodium.verify(public.public_key, RELEASE_DOMAIN + raw, detached):
         raise Rejected("RELEASE_SIGNATURE_INVALID", "Ed25519 rejected the manifest in the formal P0 release domain.")
     paths = _candidate_paths(root)
-    with _hold_distribution(root, paths) if hold_files else nullcontext():
-        missing, unexpected, changed, _ = integrity.compare_inventory(root, document, operation=operation)
-        if missing or unexpected:
-            raise Rejected("RELEASE_CANDIDATE_DIRTY", "The distribution inventory changed during verification.")
-        if changed:
-            raise Rejected("RELEASE_FILE_CHANGED", "A distribution file differs from its signed SHA-256.", path=changed[0])
+    with _hold_distribution(root, paths) if hold_files else nullcontext() as readers:
+        if readers is not None:
+            io = _verify_held_files(readers, document["files"], operation)
+        else:
+            missing, unexpected, changed, _ = integrity.compare_inventory(root, document, operation=operation)
+            if missing or unexpected:
+                raise Rejected("RELEASE_CANDIDATE_DIRTY", "The distribution inventory changed during verification.")
+            if changed:
+                raise Rejected("RELEASE_FILE_CHANGED", "A distribution file differs from its signed SHA-256.", path=changed[0])
+            io = None
         operation.check_cancel()
         gate = {"status": "VERIFIED", "domain": RELEASE_DOMAIN[:-1].decode("ascii"), "algorithm": "Ed25519",
                 "libsodium": SODIUM_VERSION, "build_id": build_id, "plan_sha256": plan_sha256,
                 "release_utc": document["created_utc"], "verified_utc": datetime.now(timezone.utc).isoformat(),
                 "manifest_sha256": manifest_sha256, "signature_sha256": core.digest(detached),
                 "protection": metadata, "files": document["files"]}
+        if io is not None:
+            gate["integrity_io"] = io
         yield gate, probe
 
 
@@ -216,14 +278,19 @@ def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None):
     return attempt
 
 
-def verify_and_probe(root, manifest, signature, *, evidence, operation, **pins):
+def verify_and_probe(root, manifest, signature, *, evidence, operation, on_verified=None, **pins):
     if os.name != "nt":
         raise Rejected("NOT_VERIFIED", "The Godot release probe requires a Windows x64 host.")
-    project_backup.disjoint(project_backup.safe_path(root), project_backup.safe_path(evidence))
     started = perf_counter_ns()
+    root, evidence = map(project_backup.safe_path, (root, evidence))
+    project_backup.disjoint(root, evidence)
     with verified_release(root, manifest, signature, operation=operation, hold_files=True, **pins) as (gate, probe):
+        if on_verified is not None:
+            on_verified(gate)
+        operation.check_cancel()
         core.write_json(evidence / "runtime-gate.json", gate)
+        _candidate_paths(root)
         operation.check_cancel()
         attempt = run_probe(root, probe, evidence, operation, gate=gate, started_ns=started)
-        _candidate_paths(project_backup.safe_path(root))
+        _candidate_paths(root)
         return gate, attempt

@@ -14,6 +14,10 @@ GuardProfile v1 使用 `engine=godot`、`engine_version=4.6.3`、`strength=safe`
 
 工具验证 Ed25519 签名和每个分发文件，再在 Windows 私有桌面启动精确的 EXE/PCK，观察批准的主场景和输入探针。`runtime-gate.json`、`runtime-spawn.json`、`runtime.json` 和 `runtime.log` 记录验证、启动、计时、退出和实际输出。通过后将目录提升为 `candidate`，`promotion.json` 和 `run.json` 绑定验收文件。失败时保留私有现场，回滚配置并核验完整恢复件。正式入口执行无头功能检查。冷启动指标需要有同条件的基线和真正的冷缓存样本，目前运行收据记为 `NOT_VERIFIED`。
 
+性能修订从禁止写入及删除共享的 Windows 句柄读取全部分发文件。文件内容使用复用缓冲区计算 SHA-256，句柄保持到运行探针退出。正式发布的产物审核和运行探针在同一次持锁验签中完成。新的启动或独立复验仍逐文件重新读取校验。`integrity_io` 记录该次持锁验证的流数、读取次数和实际哈希字节数。已冻结的 M3 清单可直接用于此路径。
+
+复测矩阵独立记录场景功能、签验与恢复、热启动以及冷启动。四项均通过才给总 `PASS`（退出 `0`）。任一项失败给 `FAIL`（退出 `2`）。有缺证据项且其余项均通过时给 `NOT_VERIFIED`（退出 `3`）。正式 `verify` 和 `apply` 的退出语义沿用下段。
+
 独立验证用 `verify <candidate> --manifest <release.json> --signature <release.ed25519> --build-id <ID> --plan-sha256 <批准摘要> --manifest-sha256 <发布摘要>`，附独立可信公钥、签名版本与 `--sodium`。加 `--probe-evidence <新私有目录>` 可在签验通过后运行已签入清单的检查。`recover --work <目录> --run-id <ID>` 使用同一可信公钥重验已通过候选，或重试未完成的回滚。退出码 `0` 为当前命令通过，`2` 为拒绝或回滚，`130` 为取消。候选适用范围是本机 Windows x64，分发和平台上架另有验收流程。
 
 ## M1 明文对照

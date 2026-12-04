@@ -478,17 +478,17 @@ class P0Lifecycle:
                 verifier = NoopVerifier(workspace, profile, pack, self.backends, _TRUST, read_key)
             signed = self._sign_release(candidate, workspace, keys, signer, signer_version, operation, binding=binding)
             _record(run, journal, phase="verification", release_sha256=signed.manifest.sha256)
+            artifact_request = ArtifactCheck(candidate, expected_pack, profile.assets.grgpack, signed, assets, mapping,
+                                             plan.native_carrier)
+            runtime_request = RuntimeCheck(candidate, signed, baseline_dir, baseline_ref, baseline_id,
+                                           profile.verify, workspace.evidence_root, None)
             if native:
                 operation.step("verifying the Godot P0 release")
-            art = _take(verifier.verify_artifacts(ArtifactCheck(candidate, expected_pack, profile.assets.grgpack, signed,
-                                                                assets, mapping, plan.native_carrier), operation=operation), "VERIFY_FAILED")
-            if native:
-                from .godot.adapter import M3_ARTIFACT_CHECKS
-                _checks((art,), replace(plan, required_checks=M3_ARTIFACT_CHECKS))
-            measurement = None if native else self._measurement(workspace)
-            runtime = _take(verifier.verify_runtime(RuntimeCheck(candidate, signed, baseline_dir, baseline_ref, baseline_id,
-                                                                profile.verify, workspace.evidence_root, measurement),
-                                                    operation=operation), "VERIFY_FAILED")
+                art, runtime = _take(verifier.verify_candidate(artifact_request, runtime_request, operation=operation), "VERIFY_FAILED")
+            else:
+                art = _take(verifier.verify_artifacts(artifact_request, operation=operation), "VERIFY_FAILED")
+                runtime = _take(verifier.verify_runtime(replace(runtime_request, measurement_record=self._measurement(workspace)),
+                                                        operation=operation), "VERIFY_FAILED")
             _record(run, journal, checks=[asdict(check) for report in (config, art, runtime) for check in report.checks])
             _checks((config, art, runtime), plan)
 
