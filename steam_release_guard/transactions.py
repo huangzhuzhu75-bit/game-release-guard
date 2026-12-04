@@ -86,6 +86,15 @@ def apply(project, encrypt_index=False, *, operation=None, expected_plan=None, b
         return _apply(project, encrypt_index, operation=op, expected_plan=changes, full_backup=full, planner=make_plan)
 
 
+def apply_restored(project, *, planner, operation=None, expected_plan=None):
+    """Apply a P0 plan to a pristine verified copy using its existing full backup."""
+    from . import project_backup
+    op = operation or Operation()
+    with writer():
+        full = project_backup.verified_restoration(project, operation=op)
+        return _apply(project, operation=op, expected_plan=expected_plan, full_backup=full, planner=planner)
+
+
 def _apply(project, encrypt_index=False, *, operation=None, expected_plan=None, full_backup=None, planner=None):
     # Invalid versions/keys must not even create a project state directory.
     make_plan = planner or (lambda: c.plan(project, encrypt_index))
@@ -163,8 +172,14 @@ def _apply(project, encrypt_index=False, *, operation=None, expected_plan=None, 
         return manifest
 
 
-def prepare_rollback(project):
-    for manifest in manifests(project):
+def prepare_rollback(project, *, journal_path=None):
+    available = manifests(project)
+    if journal_path is not None:
+        target = c.absolute_path(journal_path)
+        if not any(path == target for path in available):
+            raise GuardError("The requested recovery journal is not in this project's transaction directory.")
+        available = (target,)
+    for manifest in available:
         journal = read_manifest(project, manifest)
         if journal["status"] == "rolled_back":
             continue
@@ -184,19 +199,19 @@ def prepare_rollback(project):
     raise GuardError("No pending release-guard backup exists; all recorded changes may already be rolled back.")
 
 
-def rollback_preview(project):
-    manifest, journal, _ = prepare_rollback(project)
+def rollback_preview(project, *, journal_path=None):
+    manifest, journal, _ = prepare_rollback(project, journal_path=journal_path)
     return {"journal": str(manifest), "legacy_journal": journal["schema"] == 1,
             "files": [entry["path"] for entry in journal["files"]]}
 
 
-def rollback(project, *, operation=None, expected_preview=None):
+def rollback(project, *, operation=None, expected_preview=None, journal_path=None):
     op = operation or Operation()
     with writer(project):
         op.step("verifying rollback")
-        if expected_preview is not None and rollback_preview(project) != expected_preview:
+        if expected_preview is not None and rollback_preview(project, journal_path=journal_path) != expected_preview:
             raise GuardError("Recovery target changed after preview. Review again before rollback.")
-        manifest, journal, prepared = prepare_rollback(project)
+        manifest, journal, prepared = prepare_rollback(project, journal_path=journal_path)
         check_space([(project.root, sum(len(data) for _, data, _ in prepared if data is not None))])
         op.step("ready to restore")
         try:

@@ -300,20 +300,44 @@ def restore(value, output, *, operation=None, expected_preview=None):
         return {**record, "receipt": str(receipt)}
 
 
-def restored_roots(root):
-    """Recognize transaction histories carried by a verified whole-project restore."""
+def _restoration(root):
+    """Load the independent full-backup receipt for a restored directory."""
     root = c.absolute_path(root)
     receipt = root.with_name(root.name + ".srg-restore.json")
     if not receipt.exists():
-        return []
+        return None
     try:
         safe_path(receipt)
         record = json.loads(receipt.read_text(encoding="utf-8"))
         if record["status"] != "COMPLETE" or c.absolute_path(record["output"]) != root:
             raise ValueError
-        _, journal = _load(record["backup_path"])
+        snapshot, journal = _load(record["backup_path"])
         if record["integrity_sha256"] != journal["integrity_sha256"]:
             raise ValueError
-        return journal.get("project_roots", [journal["source"]])
+        return snapshot, journal
     except (OSError, ValueError, KeyError, TypeError, GuardError):
         raise GuardError("Full project restoration is incomplete or its receipt/backup is invalid. Preserve it and restore to another new directory.") from None
+
+
+def restored_roots(root):
+    """Recognize transaction histories carried by a verified whole-project restore."""
+    restoration = _restoration(root)
+    if restoration is None:
+        return []
+    _, journal = restoration
+    return journal.get("project_roots", [journal["source"]])
+
+
+def verified_restoration(project, *, operation=None):
+    """Bind a pristine restored copy to its existing complete backup before P0 writes."""
+    restoration = _restoration(project.root)
+    if restoration is None:
+        raise GuardError("P0 applies only to a verified restored copy.")
+    snapshot, journal = restoration
+    op = operation or Operation()
+    root = safe_path(project.root)
+    disjoint(root, snapshot)
+    disjoint(root, safe_path(journal["source"]))
+    _verify_payload(snapshot / PAYLOAD, journal, op)
+    _verify_payload(root, journal, op)
+    return {"status": "COMPLETE", "backup_path": str(snapshot), "manifest": str(snapshot / MANIFEST)}
