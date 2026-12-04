@@ -92,12 +92,8 @@ def main(argv=None, *, operation=None):
                     "sodium": trust.sodium, "trust": trust.trust}
             inputs = (options.candidate, options.manifest, options.signature)
             if options.probe_evidence is not None:
-                evidence = project_backup.safe_path(options.probe_evidence)
-                if evidence.exists():
-                    raise Rejected("OUTPUT_EXISTS", "Choose a new private probe evidence directory.")
-                for item in inputs:
-                    project_backup.disjoint(evidence, project_backup.safe_path(item))
-                gate, runtime = verify_and_probe(*inputs, evidence=evidence, operation=op, **pins)
+                gate, runtime = verify_and_probe(*inputs, evidence=options.probe_evidence, operation=op,
+                                                 new_evidence=True, **pins)
                 _print({**gate, "runtime": runtime})
             else:
                 with verified_release(*inputs, operation=op, **pins) as (gate, _):

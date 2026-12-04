@@ -449,23 +449,23 @@ class P0Lifecycle:
                                                   operation=operation), "STAGE_FAILED")
             if candidate.root != workspace.candidate_root or candidate.build_id != plan.build_id:
                 raise Rejected("PLAN_STALE", "Candidate escaped or changed its planned identity.")
-            binding = None
+            binding = native_inventory = None
             if native:
                 from .godot.formal import GodotVerifier
-                from .godot.release import release_binding
+                from .godot.release import release_binding, snapshot_distribution
                 audit = workspace.evidence_root / "after-build.json"
                 scan_ref = next(ref for ref in candidate.private_evidence if ref.path == "candidate-scan.json")
                 scan = read_bounded(workspace.evidence_root / scan_ref.path, 32 * 1024)
-                inventory, _ = integrity.inventory(candidate.root, [], operation=operation)
-                files = {row["path"]: {"size": row["bytes"], "sha256": row["sha256"]} for row in inventory}
+                native_inventory, chunks = snapshot_distribution(candidate.root, operation=operation)
+                files = {row["path"]: {"size": row["bytes"], "sha256": row["sha256"]} for row in native_inventory}
                 if core.digest(scan) != scan_ref.sha256 or json.loads(scan)["files"] != files:
                     raise Rejected("PCK_EVIDENCE_MISMATCH", "The after_build distribution differs from the bound key residue scan.")
                 core.write_json(audit, {"status": "VERIFIED", "observed_utc": core.utc_now(),
                                         "plan_sha256": workspace.plan_sha256, "carrier": asdict(plan.native_carrier),
-                                        "files": inventory,
+                                        "files": native_inventory,
                                         "evidence": [asdict(item) for item in candidate.private_evidence],
                                         "mapping_sha256": mapping.private_file.sha256})
-                binding = release_binding(plan, workspace.plan_sha256, signer_version, core.file_digest(audit))
+                binding = release_binding(plan, workspace.plan_sha256, signer_version, core.file_digest(audit), chunks)
                 _record(run, journal, phase="release-signature")
                 operation.step("signing the Godot P0 release manifest")
                 signer = hold(keys.acquire(request(signer_version, "build"), operation=operation))
@@ -476,7 +476,8 @@ class P0Lifecycle:
                 _record(run, journal, phase="release-signature")
                 operation.step("signing the Noop release manifest")
                 verifier = NoopVerifier(workspace, profile, pack, self.backends, _TRUST, read_key)
-            signed = self._sign_release(candidate, workspace, keys, signer, signer_version, operation, binding=binding)
+            signed = self._sign_release(candidate, workspace, keys, signer, signer_version, operation,
+                                        binding=binding, native_inventory=native_inventory)
             _record(run, journal, phase="verification", release_sha256=signed.manifest.sha256)
             artifact_request = ArtifactCheck(candidate, expected_pack, profile.assets.grgpack, signed, assets, mapping,
                                              plan.native_carrier)
@@ -529,12 +530,21 @@ class P0Lifecycle:
             operation.check_cancel()
         _record(run, journal, phase="accepted", status="ACCEPTED", original_unchanged=True)
 
-    def _sign_release(self, candidate, workspace, keys, signer, version, operation, *, binding=None):
+    def _sign_release(self, candidate, workspace, keys, signer, version, operation, *, binding=None, native_inventory=None):
         manifest = core.local_path(workspace.evidence_root, "release.json")
         signature = core.local_path(workspace.evidence_root, "release.ed25519")
-        created = integrity.create(candidate.root, candidate.build_id, manifest, operation=operation, protection=binding)
+        if binding is None:
+            created = integrity.create(candidate.root, candidate.build_id, manifest, operation=operation)
+            manifest_pin = created["manifest_sha256"]
+        else:
+            from .godot.release import native_manifest
+            snapshot = native_manifest(candidate.build_id, native_inventory, binding)
+            manifest_pin = core.digest(snapshot)
+            operation.check_cancel()
+            with new_file(manifest) as output:
+                output.write(snapshot)
         data = read_bounded(manifest, 64 * 1024**2)
-        if core.digest(data) != created["manifest_sha256"]:
+        if core.digest(data) != manifest_pin:
             raise Rejected("VERIFY_FAILED", "Release Manifest changed before signing.")
         value = _take(keys.sign(SignRequest(signer, RELEASE_DOMAIN + data), operation=operation), "SIGN_FAILED")
         if type(value) is not bytes or len(value) != 64:
@@ -542,7 +552,7 @@ class P0Lifecycle:
         with new_file(signature) as output:
             output.write(value)
         manifest_ref, signature_ref = file_ref(manifest), file_ref(signature)
-        if (manifest_ref.sha256, signature_ref.sha256) != (created["manifest_sha256"], core.digest(value)):
+        if (manifest_ref.sha256, signature_ref.sha256) != (manifest_pin, core.digest(value)):
             raise Rejected("VERIFY_FAILED", "Signed release evidence changed during publication.")
         if binding is not None:
             core.write_json(workspace.evidence_root / "release-signature.json",

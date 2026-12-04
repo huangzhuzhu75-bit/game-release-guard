@@ -5,6 +5,7 @@ import ctypes as c
 import hashlib
 import os
 import re
+import stat
 from contextlib import ExitStack, contextmanager, nullcontext
 from ctypes import wintypes as w
 from dataclasses import asdict
@@ -13,13 +14,14 @@ from time import perf_counter_ns
 
 from ... import core, project_backup
 from ...advanced import integrity
-from ...advanced.common import read_bounded, shape
+from ...advanced.common import shape
 from ...operations import GuardError
 from .._io import Rejected, file_ref
 from .._native import SODIUM_VERSION, Sodium
 from ..grgpack import RELEASE_DOMAIN
 from ..models import NativeCarrierIdentity
 from ..profile import canonical_json
+from . import _chunks
 from ._desktop import run_pairing_process
 from ._signing import signing_version
 from .adapter import M3_VERSION
@@ -43,12 +45,21 @@ class _FileAttributeTagInfo(c.Structure):
     _fields_ = [("attributes", w.DWORD), ("tag", w.DWORD)]
 
 
-def release_binding(plan, plan_sha256, signer, after_build_sha256):
+def release_binding(plan, plan_sha256, signer, after_build_sha256, file_chunks):
     return {"plan_sha256": plan_sha256, "profile_sha256": plan.profile_sha256,
             "source_manifest_sha256": plan.source_manifest_sha256, "after_build_sha256": after_build_sha256,
             "engine": "godot", "engine_version": ENGINE, "target": TARGET, "adapter_version": M3_VERSION,
             "carrier": asdict(plan.native_carrier), "asset_key_version": asdict(plan.key_versions[0]),
-            "signer": asdict(signer), "probe": {**plan.effective_options["probe"], "scene": plan.effective_options["scene"]}}
+            "signer": asdict(signer), "probe": {**plan.effective_options["probe"], "scene": plan.effective_options["scene"]},
+            "file_chunks": file_chunks}
+
+
+def native_manifest(build_id, files, binding):
+    data = canonical_json({"schema": 2, "algorithm": "SHA256", "build_id": integrity.build_id(build_id),
+                           "created_utc": core.utc_now(), "files": files, "mutable": [], "protection": binding})
+    if len(data) > LIMIT:
+        raise Rejected("RELEASE_MANIFEST_INVALID", "The Godot release manifest exceeds the supported size.")
+    return data
 
 
 def checked_probe(scene, arguments, output):
@@ -66,7 +77,7 @@ def _binding(document, build_id, plan_sha256):
     metadata = document["protection"]
     digests = {"plan_sha256", "profile_sha256", "source_manifest_sha256", "after_build_sha256"}
     shape(metadata, digests | {"engine", "engine_version", "target", "adapter_version",
-                               "carrier", "asset_key_version", "signer", "probe"})
+                               "carrier", "asset_key_version", "signer", "probe"}, {"file_chunks"})
     if (any(not isinstance(metadata[name], str) or not _SHA.fullmatch(metadata[name]) for name in digests)
             or (metadata["engine"], metadata["engine_version"], metadata["target"], metadata["adapter_version"])
             != ("godot", ENGINE, TARGET, M3_VERSION)):
@@ -88,6 +99,8 @@ def _binding(document, build_id, plan_sha256):
     probe = checked_probe(options["scene"], options["arguments"], options["required_output"])
     if metadata["plan_sha256"] != plan_sha256:
         raise Rejected("RELEASE_PLAN_MISMATCH", "The signed manifest is for a different approved plan.")
+    if "file_chunks" in metadata:
+        _chunks.validate(metadata["file_chunks"], document["files"])
     return metadata, signer, probe
 
 
@@ -151,7 +164,9 @@ def _hold_distribution(root, paths):
         yield readers
 
 
-def _verify_held_files(readers, files, operation):
+def _verify_held_files(readers, files, operation, *, chunks=None):
+    if chunks is not None:
+        return _chunks.verify_held(readers, files, chunks, operation)
     reads = byte_count = 0
     with memoryview(bytearray(1024 * 1024)) as buffer:
         for row in files:
@@ -176,19 +191,66 @@ def _verify_held_files(readers, files, operation):
     return {"file_streams": len(files), "read_calls": reads, "bytes_hashed": byte_count}
 
 
+def _snapshot(root, paths, operation):
+    with ExitStack() as stack:
+        if os.name == "nt":
+            readers = stack.enter_context(_hold_distribution(root, paths))
+        else:
+            readers = {path.name: stack.enter_context(path.open("rb")) for path in paths}
+        result = _chunks.snapshot(readers, operation)
+        _candidate_paths(root)
+        if os.name != "nt":
+            for path in paths:
+                if not os.path.samestat(os.fstat(readers[path.name].fileno()), path.lstat()):
+                    raise Rejected("RELEASE_FILE_CHANGED", "A distribution path was replaced during verification.", path=path.name)
+        return result
+
+
+def snapshot_distribution(root, *, operation):
+    root = project_backup.safe_path(root)
+    files, chunks, _ = _snapshot(root, _candidate_paths(root), operation)
+    return files, chunks
+
+
+def _read_signed_blob(path, limit):
+    """Read an already checked path with a bounded allocation from the open file."""
+    with path.open("rb") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise GuardError("Invalid signed input file or size.")
+        data = file.read(info.st_size + 1)
+        if len(data) != info.st_size:
+            raise GuardError("Signed input size changed during the read.")
+        return data
+
+
+def _release_paths(root, manifest, signature):
+    try:
+        root, manifest, signature = map(project_backup.safe_path, (root, manifest, signature))
+        project_backup.disjoint(root, manifest)
+        project_backup.disjoint(root, signature)
+    except (GuardError, OSError):
+        raise Rejected("RELEASE_MANIFEST_INVALID", "The release manifest or signature path is invalid.") from None
+    return root, manifest, signature
+
+
 @contextmanager
-def verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256, build_id, sodium, trust,
-                     operation, hold_files=False, expected_binding=None):
+def verified_release(root, manifest, signature, *, operation, **pins):
+    operation.check_cancel()
+    with _verified_release(*_release_paths(root, manifest, signature), operation=operation, **pins) as proof:
+        yield proof
+
+
+@contextmanager
+def _verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256, build_id, sodium, trust,
+                      operation, hold_files=False, expected_binding=None):
     operation.check_cancel()
     if not isinstance(sodium, Sodium):
         raise Rejected("NOT_VERIFIED", "The pinned Ed25519 backend is unavailable.")
     if not all(isinstance(value, str) and _SHA.fullmatch(value) for value in (plan_sha256, manifest_sha256)):
         raise Rejected("RELEASE_MANIFEST_INVALID", "Independent plan and manifest SHA-256 pins are required.")
     try:
-        root, manifest, signature = map(project_backup.safe_path, (root, manifest, signature))
-        project_backup.disjoint(root, manifest)
-        project_backup.disjoint(root, signature)
-        raw = read_bounded(manifest, LIMIT)
+        raw = _read_signed_blob(manifest, LIMIT)
     except (GuardError, OSError):
         raise Rejected("RELEASE_MANIFEST_INVALID", "The bounded release manifest is missing, unreadable or misplaced.") from None
     if core.digest(raw) != manifest_sha256:
@@ -209,15 +271,23 @@ def verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256,
     if public is None or public.version != version:
         raise Rejected("RELEASE_SIGNER_UNTRUSTED", "The manifest signing version has no independently trusted public key.")
     try:
-        detached = read_bounded(signature, 64)
+        detached = _read_signed_blob(signature, 64)
     except (GuardError, OSError):
         raise Rejected("RELEASE_SIGNATURE_INVALID", "The detached signature is missing or has the wrong size.") from None
     if not sodium.verify(public.public_key, RELEASE_DOMAIN + raw, detached):
         raise Rejected("RELEASE_SIGNATURE_INVALID", "Ed25519 rejected the manifest in the formal P0 release domain.")
     paths = _candidate_paths(root)
+    chunks = metadata.get("file_chunks")
     with _hold_distribution(root, paths) if hold_files else nullcontext() as readers:
         if readers is not None:
-            io = _verify_held_files(readers, document["files"], operation)
+            io = _verify_held_files(readers, document["files"], operation, chunks=chunks)
+        elif chunks is not None:
+            files, observed_chunks, io = _snapshot(root, paths, operation)
+            for expected, actual, expected_chunks, actual_chunks in zip(document["files"], files, chunks["files"],
+                                                                       observed_chunks["files"]):
+                if expected != actual or expected_chunks != actual_chunks:
+                    raise Rejected("RELEASE_FILE_CHANGED", "A distribution file differs from its signed SHA-256.",
+                                   path=expected["path"])
         else:
             missing, unexpected, changed, _ = integrity.compare_inventory(root, document, operation=operation)
             if missing or unexpected:
@@ -278,13 +348,20 @@ def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None):
     return attempt
 
 
-def verify_and_probe(root, manifest, signature, *, evidence, operation, on_verified=None, **pins):
+def verify_and_probe(root, manifest, signature, *, evidence, operation, on_verified=None, new_evidence=False, **pins):
     if os.name != "nt":
         raise Rejected("NOT_VERIFIED", "The Godot release probe requires a Windows x64 host.")
     started = perf_counter_ns()
-    root, evidence = map(project_backup.safe_path, (root, evidence))
+    operation.check_cancel()
+    root, manifest, signature = _release_paths(root, manifest, signature)
+    evidence = project_backup.safe_path(evidence)
     project_backup.disjoint(root, evidence)
-    with verified_release(root, manifest, signature, operation=operation, hold_files=True, **pins) as (gate, probe):
+    if new_evidence:
+        if evidence.exists():
+            raise Rejected("OUTPUT_EXISTS", "Choose a new private probe evidence directory.")
+        for item in (manifest, signature):
+            project_backup.disjoint(evidence, item)
+    with _verified_release(root, manifest, signature, operation=operation, hold_files=True, **pins) as (gate, probe):
         if on_verified is not None:
             on_verified(gate)
         operation.check_cancel()

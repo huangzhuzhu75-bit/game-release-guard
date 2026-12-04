@@ -1,6 +1,7 @@
 """Format and gate regression tests. The Orange replay exercises the real DLL and EXE."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -94,6 +95,80 @@ class GodotReleaseGateTests(unittest.TestCase):
         self.manifest.write_bytes(blank)
         self.rejected("RELEASE_MANIFEST_INVALID", manifest_sha256=core.digest(blank))
 
+    def chunked_document(self):
+        size = 1024**2
+        (self.candidate / "trial.exe").write_bytes(b"a" * size + b"b" * size + b"last block")
+        document = json.loads(self.raw)
+        document["files"], _ = integrity.inventory(self.candidate, [])
+        files = []
+        for row in document["files"]:
+            data = (self.candidate / row["path"]).read_bytes()
+            chunks = []
+            for offset in range(0, len(data), size):
+                part = data[offset:offset + size]
+                chunks.append({"offset": offset, "bytes": len(part), "sha256": hashlib.sha256(part).hexdigest()})
+            files.append({"path": row["path"], "file_sha256": row["sha256"], "chunks": chunks})
+        document["protection"]["file_chunks"] = {"version": 1, "chunk_bytes": size, "files": files}
+        return document
+
+    def trust_document(self, document):
+        self.raw = canonical_json(document)
+        self.manifest.write_bytes(self.raw)
+
+    def test_versioned_chunks_keep_strict_coverage_and_verify_the_legacy_digest(self):
+        document = self.chunked_document()
+        self.trust_document(document)
+        with self.verify() as (record, _):
+            self.assertEqual(record["files"], document["files"])
+            self.assertEqual(record["integrity_io"]["bytes_hashed"], sum(row["bytes"] for row in document["files"]))
+        mutations = {
+            "version": lambda policy, _: policy.update(version=True),
+            "missing": lambda _, chunks: chunks.pop(),
+            "duplicate": lambda _, chunks: chunks[1].update(offset=0),
+            "out of bounds": lambda _, chunks: chunks[-1].update(bytes=1024**2),
+            "order": lambda _, chunks: chunks.reverse(),
+            "bad hash shape": lambda _, chunks: chunks[0].update(sha256="invalid"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                invalid = json.loads(canonical_json(document))
+                policy = invalid["protection"]["file_chunks"]
+                mutate(policy, policy["files"][2]["chunks"])
+                self.trust_document(invalid)
+                self.rejected("RELEASE_MANIFEST_INVALID")
+        document["files"][2]["sha256"] = "a" * 64
+        self.trust_document(document)
+        self.rejected("RELEASE_MANIFEST_INVALID")
+        document["protection"]["file_chunks"]["files"][2]["file_sha256"] = "a" * 64
+        self.trust_document(document)
+        self.rejected("RELEASE_FILE_CHANGED")
+
+    @unittest.skipUnless(os.name == "nt", "Windows mapped candidate verification")
+    def test_signed_mapped_chunks_cover_all_files_and_reject_before_probe(self):
+        document = self.chunked_document()
+        self.trust_document(document)
+        with self.verify(hold_files=True) as (gate, _):
+            self.assertEqual(gate["integrity_io"]["method"], "signed-sha256-chunks-v1")
+            actual = [(row["path"], row["bytes_hashed"], row["chunks"]) for row in gate["integrity_io"]["files"]]
+            self.assertEqual(actual, [(row["path"], row["bytes"], 3 if row["path"] == "trial.exe" else 1)
+                                      for row in document["files"]])
+        exe = self.candidate / "trial.exe"
+        stamp = exe.stat()
+        with exe.open("r+b") as content:
+            content.seek(1024**2)
+            content.write(b"x")
+        os.utime(exe, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(exe.stat().st_size, stamp.st_size)
+        self.assertEqual(exe.stat().st_mtime_ns, stamp.st_mtime_ns)
+        pins = {"build_id": "build", "plan_sha256": self.plan, "manifest_sha256": core.digest(self.raw),
+                "sodium": self.sodium, "trust": {self.version: self.public}, "operation": Operation()}
+        with patch("steam_release_guard.protection.godot.release.run_probe") as spawn:
+            with self.assertRaises(Rejected) as error:
+                verify_and_probe(self.candidate, self.manifest, self.signature,
+                                 evidence=self.manifest.parent / "probe", **pins)
+            self.assertEqual(error.exception.code, "RELEASE_FILE_CHANGED")
+            spawn.assert_not_called()
+
     @unittest.skipUnless(os.name == "nt", "Windows read/delete sharing")
     def test_active_windows_gate_hashes_held_bytes_and_rechecks_next_request(self):
         package = self.candidate / "trial.pck"
@@ -120,6 +195,11 @@ class GodotReleaseGateTests(unittest.TestCase):
         pins = {"build_id": "build", "plan_sha256": self.plan, "manifest_sha256": core.digest(self.raw),
                 "sodium": self.sodium, "trust": {self.version: self.public}}
         with patch("steam_release_guard.protection.godot.release.run_probe") as spawn:
+            evidence.mkdir()
+            with self.assertRaises(Rejected) as output:
+                verify_and_probe(self.candidate, self.manifest, self.signature, evidence=evidence,
+                                 new_evidence=True, operation=operation, **pins)
+            self.assertEqual(output.exception.code, "OUTPUT_EXISTS")
             with self.assertRaises(Cancelled):
                 verify_and_probe(self.candidate, self.manifest, self.signature, evidence=evidence, operation=operation,
                                  on_verified=lambda _: operation.cancel.set(), **pins)
