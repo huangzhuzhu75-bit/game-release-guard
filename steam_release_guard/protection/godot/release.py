@@ -46,6 +46,23 @@ class _FileAttributeTagInfo(c.Structure):
     _fields_ = [("attributes", w.DWORD), ("tag", w.DWORD)]
 
 
+_WIN_HOLD_APIS = None
+
+
+def _win_hold_apis():
+    global _WIN_HOLD_APIS
+    if _WIN_HOLD_APIS is None:
+        kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
+        create, attributes, close = kernel.CreateFileW, kernel.GetFileInformationByHandleEx, kernel.CloseHandle
+        create.restype = w.HANDLE
+        create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+        attributes.restype = w.BOOL
+        attributes.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
+        close.restype, close.argtypes = w.BOOL, [w.HANDLE]
+        _WIN_HOLD_APIS = (create, attributes, close)
+    return _WIN_HOLD_APIS
+
+
 def release_binding(plan, plan_sha256, signer, after_build_sha256, file_chunks):
     return {"plan_sha256": plan_sha256, "profile_sha256": plan.profile_sha256,
             "source_manifest_sha256": plan.source_manifest_sha256, "after_build_sha256": after_build_sha256,
@@ -129,13 +146,7 @@ def _hold_distribution(root, paths):
     """Keep the same Windows file handles through hashing and process exit."""
     import msvcrt
 
-    kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
-    create, attributes, close = kernel.CreateFileW, kernel.GetFileInformationByHandleEx, kernel.CloseHandle
-    create.restype = w.HANDLE
-    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
-    attributes.restype = w.BOOL
-    attributes.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
-    close.restype, close.argtypes = w.BOOL, [w.HANDLE]
+    create, attributes, close = _win_hold_apis()
 
     def open_locked(path, *, directory):
         access = 0x80 if directory else 0x80000000  # FILE_READ_ATTRIBUTES / GENERIC_READ
@@ -165,9 +176,9 @@ def _hold_distribution(root, paths):
         yield readers
 
 
-def _verify_held_files(readers, files, operation, *, chunks=None):
+def _verify_held_files(readers, files, operation, *, chunks=None, hold_stack=None):
     if chunks is not None:
-        return _chunks.verify_held(readers, files, chunks, operation)
+        return _chunks.verify_held(readers, files, chunks, operation, hold_stack=hold_stack)
     reads = byte_count = 0
     with memoryview(bytearray(1024 * 1024)) as buffer:
         for row in files:
@@ -290,9 +301,10 @@ def _verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256
         raise Rejected("RELEASE_SIGNATURE_INVALID", "Ed25519 rejected the manifest in the formal P0 release domain.")
     paths = _candidate_paths(root)
     chunks = metadata.get("file_chunks")
-    with _hold_distribution(root, paths) if hold_files else nullcontext() as readers:
+    with ExitStack() as hold_stack:
+        readers = hold_stack.enter_context(_hold_distribution(root, paths)) if hold_files else None
         if readers is not None:
-            io = _verify_held_files(readers, document["files"], operation, chunks=chunks)
+            io = _verify_held_files(readers, document["files"], operation, chunks=chunks, hold_stack=hold_stack)
         elif chunks is not None:
             files, observed_chunks, io = _snapshot(root, paths, operation)
             for expected, actual, expected_chunks, actual_chunks in zip(document["files"], files, chunks["files"],
@@ -318,13 +330,14 @@ def _verified_release(root, manifest, signature, *, plan_sha256, manifest_sha256
         yield gate, probe
 
 
-def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None):
+def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None, _verified_root=False):
     """Observe actual process creation, scene readiness and the ordered input probe."""
     profile = evidence / "runtime-profile"
     profile.mkdir()
     env = {name: value for name, value in child_environment().items() if not name.upper().startswith("GODOT_")}
     env.update({name: host_path(profile) for name in ("APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR")})
-    root = project_backup.safe_path(root)
+    if not _verified_root:
+        root = project_backup.safe_path(root)
     command = [host_path(root / "trial.exe"), "--headless", "--", *probe.arguments]
     log = evidence / "runtime.log"
     begin = perf_counter_ns()
@@ -380,6 +393,6 @@ def verify_and_probe(root, manifest, signature, *, evidence, operation, on_verif
         core.write_json(evidence / "runtime-gate.json", gate)
         _candidate_paths(root)
         operation.check_cancel()
-        attempt = run_probe(root, probe, evidence, operation, gate=gate, started_ns=started)
+        attempt = run_probe(root, probe, evidence, operation, gate=gate, started_ns=started, _verified_root=True)
         _candidate_paths(root)
         return gate, attempt

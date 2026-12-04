@@ -1,6 +1,7 @@
 """Format and gate regression tests. The Orange replay exercises the real DLL and EXE."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from steam_release_guard.advanced import integrity
 from steam_release_guard.operations import Cancelled, Operation
 from steam_release_guard.protection._io import Rejected
 from steam_release_guard.protection._native import Sodium
-from steam_release_guard.protection.godot import _chunks
+from steam_release_guard.protection.godot import _chunks, _mb8
 from steam_release_guard.protection.godot._signing import signing_version
 from steam_release_guard.protection.godot.adapter import M3_VERSION
 from steam_release_guard.protection.godot.lease import key_version
@@ -94,6 +95,58 @@ class GodotChunkWorkerTests(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 self.check(self.original, operation)
         self.assertTrue(pending.cancelled())
+
+    def test_mb8_matches_hashlib_detects_single_bit_flips_and_honors_stop_flag(self):
+        backend = _mb8.load()
+        if backend is None:
+            self.skipTest("AVX2 Win64 multi-buffer SHA-256 helper is unavailable on this host")
+        for length in (0, 1, 3, 55, 56, 63, 64, 65, 119, 120, 128, 4096, 65536):
+            buffers = [bytearray(((lane * 37 + i * 13) & 0xFF) for i in range(length)) for lane in range(8)]
+            views = [memoryview(b) for b in buffers]
+            try:
+                addrs = [_mb8.buffer_address(v) if length else 0 for v in views]
+                out = backend.hash_equal(addrs, length, ctypes.c_int(0))
+                self.assertIsNotNone(out)
+                for lane in range(8):
+                    self.assertEqual(out[lane * 32:(lane + 1) * 32], hashlib.sha256(buffers[lane]).digest())
+            finally:
+                for v in views:
+                    v.release()
+        # Cooperative early abort via stop_flag
+        big = bytearray(1024 * 1024)
+        with memoryview(big) as mv:
+            addr = _mb8.buffer_address(mv)
+            self.assertIsNone(backend.hash_equal([addr] * 8, len(big), ctypes.c_int(1)))
+
+    def test_mb8_chunk_path_detects_single_bit_tamper_in_every_lane_and_falls_back(self):
+        backend = _mb8.load()
+        if backend is None:
+            self.skipTest("AVX2 Win64 multi-buffer SHA-256 helper is unavailable on this host")
+        size = _chunks.CHUNK_BYTES
+        data = bytearray(9 * size + 77)
+        for index in range(9):
+            data[index * size] = index + 1
+            data[(index + 1) * size - 1] = 250 - index
+        data[-1] = 0x5A
+        chunks = [
+            {"offset": off, "bytes": min(size, len(data) - off),
+             "sha256": hashlib.sha256(data[off:off + min(size, len(data) - off)]).hexdigest()}
+            for off in range(0, len(data), size)
+        ]
+        with memoryview(data) as view:
+            _chunks._check_chunks(view, chunks, "trial.exe", Operation())
+            # Flip a single bit in lane 0, lane 7, and the tail chunk
+            for pos in (0, 7 * size + 12345, len(data) - 1):
+                data[pos] ^= 1
+                try:
+                    with self.assertRaises(Rejected) as error:
+                        _chunks._check_chunks(view, chunks, "trial.exe", Operation())
+                    self.assertEqual(error.exception.code, "RELEASE_FILE_CHANGED")
+                finally:
+                    data[pos] ^= 1
+            # Fallback to hashlib when mb8 is unavailable
+            with patch.object(_mb8, "load", return_value=None):
+                _chunks._check_chunks(view, chunks, "trial.exe", Operation())
 
 
 class GodotReleaseGateTests(unittest.TestCase):
