@@ -10,6 +10,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from ctypes import wintypes as w
 from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter_ns
 
 from ... import core, project_backup
@@ -226,7 +227,18 @@ def _read_signed_blob(path, limit):
 
 def _release_paths(root, manifest, signature):
     try:
-        root, manifest, signature = map(project_backup.safe_path, (root, manifest, signature))
+        paths = []
+        checked = set()
+        for value in (root, manifest, signature):
+            path = Path(value).expanduser().absolute()
+            for part in (path, *path.parents):
+                spelling = str(part)
+                if spelling not in checked:
+                    if core.linked(part):
+                        raise GuardError("Release paths must not contain symlinks or junctions.")
+                    checked.add(spelling)
+            paths.append(core.absolute_path(path))
+        root, manifest, signature = paths
         project_backup.disjoint(root, manifest)
         project_backup.disjoint(root, signature)
     except (GuardError, OSError):

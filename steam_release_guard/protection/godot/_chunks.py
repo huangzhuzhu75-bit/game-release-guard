@@ -7,6 +7,7 @@ import os
 import re
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from threading import Condition, Event
 
 from ...advanced.common import shape
 from .._io import Rejected
@@ -15,6 +16,7 @@ CHUNK_BYTES = 1024**2
 _MAX_WORKERS = 12
 _MAX_RANGES_PER_JOB = 8
 _SHA = re.compile(r"[0-9a-f]{64}")
+_HASH_POOL = ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, _MAX_WORKERS), thread_name_prefix="godot-sha256")
 
 
 def validate(policy, files):
@@ -87,8 +89,12 @@ def _digest(view, offset, length):
 
 
 def _check_chunks(view, chunks, name, operation):
+    stopped = Event()
+
     def check(batch):
         for chunk in batch:
+            if stopped.is_set():
+                return
             operation.check_cancel()
             if _digest(view, chunk["offset"], chunk["bytes"]) != chunk["sha256"]:
                 raise _changed(name)
@@ -97,18 +103,45 @@ def _check_chunks(view, chunks, name, operation):
     if workers == 1:
         check(chunks)
         return
+
+    idle = Condition()
+    active = 0
+
+    def guarded_check(batch):
+        # The lifetime guard also covers a job queued by a submit() that raised
+        # before returning its future to the requesting thread.
+        nonlocal active
+        with idle:
+            if stopped.is_set():
+                return
+            active += 1
+        try:
+            check(batch)
+        finally:
+            with idle:
+                active -= 1
+                if not active:
+                    idle.notify_all()
+
     width = min(_MAX_RANGES_PER_JOB, (len(chunks) + workers - 1) // workers)
     pending = deque()
-    # The workers join before the caller releases the memory view or file lock.
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    try:
         for index in range(0, len(chunks), width):
             operation.check_cancel()
-            pending.append(pool.submit(check, chunks[index:index + width]))
+            pending.append(_HASH_POOL.submit(guarded_check, chunks[index:index + width]))
             if len(pending) >= workers + 1:
-                pending.popleft().result()
+                pending[0].result()
+                pending.popleft()
         while pending:
             operation.check_cancel()
-            pending.popleft().result()
+            pending[0].result()
+            pending.popleft()
+    finally:
+        stopped.set()
+        for job in pending:
+            job.cancel()
+        with idle:
+            idle.wait_for(lambda: not active)
 
 
 def verify_held(readers, files, policy, operation):

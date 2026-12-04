@@ -6,8 +6,10 @@ import json
 import os
 import tempfile
 import unittest
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 from steam_release_guard import core
@@ -15,13 +17,83 @@ from steam_release_guard.advanced import integrity
 from steam_release_guard.operations import Cancelled, Operation
 from steam_release_guard.protection._io import Rejected
 from steam_release_guard.protection._native import Sodium
+from steam_release_guard.protection.godot import _chunks
 from steam_release_guard.protection.godot._signing import signing_version
 from steam_release_guard.protection.godot.adapter import M3_VERSION
 from steam_release_guard.protection.godot.lease import key_version
-from steam_release_guard.protection.godot.release import FILES, verified_release, verify_and_probe
+from steam_release_guard.protection.godot.release import FILES, _release_paths, verified_release, verify_and_probe
 from steam_release_guard.protection.grgpack import RELEASE_DOMAIN
 from steam_release_guard.protection.models import NativeCarrierIdentity, PublicSigningKey
 from steam_release_guard.protection.profile import canonical_json
+
+
+class GodotChunkWorkerTests(unittest.TestCase):
+    def setUp(self):
+        cpu_count = patch.object(_chunks.os, "cpu_count", return_value=2)
+        cpu_count.start()
+        self.addCleanup(cpu_count.stop)
+        self.original = b"a" * 4096 + b"b" * 4096
+        self.chunks = [{"offset": index, "bytes": 4096, "sha256": core.digest(self.original[index:index + 4096])}
+                       for index in (0, 4096)]
+
+    def check(self, data, operation=None):
+        with memoryview(data) as view:
+            _chunks._check_chunks(view, self.chunks, "trial.exe", operation or Operation())
+
+    def test_parallel_requests_reuse_workers_and_hash_new_bytes_after_a_rejection(self):
+        with (patch.object(_chunks, "ThreadPoolExecutor", side_effect=AssertionError("Constructed another executor")),
+              patch.object(_chunks, "_digest", wraps=_chunks._digest) as digest):
+            self.check(self.original)
+            with self.assertRaises(Rejected):
+                self.check(self.original[:-1] + b"c")
+            self.check(self.original)
+        self.assertGreaterEqual(digest.call_count, 5)
+
+    def test_submission_failure_waits_for_started_reader_and_the_next_request_passes(self):
+        started, failed, release, finished = Event(), Event(), Event(), Event()
+        digest = _chunks._digest
+
+        def blocked(view, offset, length):
+            started.set()
+            try:
+                if not release.wait(5):
+                    raise TimeoutError("The test did not release the running reader")
+                return digest(view, offset, length)
+            finally:
+                finished.set()
+
+        with ThreadPoolExecutor(max_workers=1) as runner, ThreadPoolExecutor(max_workers=1) as worker:
+            def submit(job, batch):
+                worker.submit(job, batch)
+                if not started.wait(5):
+                    raise TimeoutError("The test did not observe the running reader")
+                failed.set()
+                raise OSError("failed after submitting a range")
+
+            trial_pool = Mock(submit=submit)
+            with patch.object(_chunks, "_HASH_POOL", trial_pool), patch.object(_chunks, "_digest", blocked):
+                future = runner.submit(self.check, self.original)
+                try:
+                    self.assertTrue(failed.wait(5))
+                    self.assertFalse(future.done())
+                finally:
+                    release.set()
+                with self.assertRaisesRegex(OSError, "failed after submitting"):
+                    future.result(timeout=5)
+                self.assertTrue(finished.is_set())
+        self.check(self.original)
+
+    def test_cancel_removes_work_that_has_not_started(self):
+        operation, pending = Operation(), Future()
+
+        def enqueue(_job, _batch):
+            operation.cancel.set()
+            return pending
+
+        with patch.object(_chunks, "_HASH_POOL", Mock(submit=enqueue)):
+            with self.assertRaises(Cancelled):
+                self.check(self.original, operation)
+        self.assertTrue(pending.cancelled())
 
 
 class GodotReleaseGateTests(unittest.TestCase):
@@ -67,6 +139,18 @@ class GodotReleaseGateTests(unittest.TestCase):
             self.assertEqual(tuple(row["path"] for row in record["files"]), FILES)
             self.assertEqual(probe.required_output[-1], "PROBE_END PASS")
         self.sodium.verify.assert_called_once_with(self.public.public_key, RELEASE_DOMAIN + self.raw, b"d" * 64)
+
+    def test_shared_path_ancestors_remain_checked_once_per_request(self):
+        linked = core.linked
+        with patch.object(core, "linked", wraps=linked) as observed:
+            first = _release_paths(self.candidate, self.manifest, self.signature)
+            visited = [str(call.args[0]) for call in observed.call_args_list]
+            self.assertEqual(visited.count(str(self.manifest.parent)), 1)
+        with patch.object(core, "linked", side_effect=lambda path: path == self.manifest.parent or linked(path)):
+            with self.assertRaises(Rejected) as error:
+                _release_paths(self.candidate, self.manifest, self.signature)
+            self.assertEqual(error.exception.code, "RELEASE_MANIFEST_INVALID")
+        self.assertEqual(first, _release_paths(self.candidate, self.manifest, self.signature))
 
     def test_missing_or_additional_distribution_files_reject(self):
         (self.candidate / "unused").mkdir()
