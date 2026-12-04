@@ -31,7 +31,7 @@ class _ProcessInfo(c.Structure):
     _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
 
 
-def run_pairing_process(command, cwd, output, env, *, operation, timeout=20):
+def run_pairing_process(command, cwd, output, env, *, operation, timeout=20, on_start=None, on_output=None):
     import msvcrt
 
     def bind(library, name, result, *args):
@@ -92,13 +92,25 @@ def run_pairing_process(command, cwd, output, env, *, operation, timeout=20):
             flags = _CREATE_UNICODE_ENVIRONMENT | subprocess.CREATE_NO_WINDOW
             if not create_process(command[0], args, None, None, True, flags, block, cwd, c.byref(start), c.byref(process)):
                 raise Rejected("TEMPLATE_PAIRING_FAILED", "The Godot template probe could not start on its private desktop.")
+            if on_start is not None:
+                on_start(process.dwProcessId)
             deadline = monotonic() + timeout
-            while (result := wait(process.hProcess, 100)) == _WAIT_TIMEOUT:
+            while True:
+                result = wait(process.hProcess, 10 if on_output is not None else 100)
+                if on_output is not None or (result == _WAIT_TIMEOUT and not alerts):
+                    with output.open("rb") as reader:
+                        data = reader.read(1024**2 + 1)
+                    if len(data) > 1024**2:
+                        raise Rejected("PROBE_FAILED", "Godot probe output exceeded the bounded capture size.")
+                    if on_output is not None:
+                        on_output(data)
+                    if result == _WAIT_TIMEOUT and not alerts and _DIRECTORY_ERROR in data:
+                        enum_windows(desktop, close_own_alert, 0)
+                if result != _WAIT_TIMEOUT:
+                    break
                 operation.check_cancel()
                 if monotonic() >= deadline:
                     raise Rejected("TEMPLATE_PAIRING_FAILED", "The Godot template probe did not return on its private desktop.")
-                if not alerts and _DIRECTORY_ERROR in output.read_bytes():
-                    enum_windows(desktop, close_own_alert, 0)
             code = w.DWORD()
             if result != _WAIT_OBJECT_0 or not status(process.hProcess, c.byref(code)):
                 raise Rejected("TEMPLATE_PAIRING_FAILED", "The Godot template probe exit could not be verified.")

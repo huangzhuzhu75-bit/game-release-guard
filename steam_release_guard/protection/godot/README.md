@@ -1,6 +1,20 @@
 # Godot 本地混淆与原生 PCK 加密
 
-此入口在核验过的工程恢复件上用固定版本的 GDMaim 改写 GDScript。原生载体类型为 `godot-pck`，保护发生阶段为 `build`。P0 的正式入口仍执行 Noop。
+固定版本的 GDMaim 在核验过的工程恢复件上改写 GDScript。Godot 原生载体为 `godot-pck`，保护发生阶段为 `build`。M3 通过公共 `P0Lifecycle` 产出本地签验候选，M1 和 M2 的试验命令继续可用。
+
+## M3 正式 P0 入口（Windows x64）
+
+使用 `python -B -m steam_release_guard.protection prepare` 预览批准范围，再使用 `apply --approve-plan <SHA-256>` 执行。两次传入相同项目、`--profile`、`--work`、`--build-id`、`--editor`、`--gdmaim-zip`、`--template`、`--template-receipt`、`--asset-key-version`、`--sodium`、`--sign-key-version` 和 `--trusted-public-key`。可用 `--git` 指定本机 Git，用 `--plugin-profile` 验证另一执行面的生效配置一致。工程与私有工作目录必须互不嵌套，构建 ID 同时用作事务目录名。
+
+GuardProfile v1 使用 `engine=godot`、`engine_version=4.6.3`、`strength=safe`、`build.adapter_version=0.3.0-m3`、`build.target=windows-x64` 和 `assets.mode=engine-native`。签验记录中的引擎目标为 `windows-x86_64`。对扫描到的脚本和资源配置无重叠的 `high_value` 规则及对应 `script` / `resource` 类型。配置非零固定种子、5–10% 的最高改名范围和明确的 GDScript 字面名称，使用静态保留名单和 `obfuscate.exclude` 避开动态名称和已知序列化契约。范围分母为扫描到的独立脚本声明名称扣除保留名称后的数量。构建核对实际改名集合。`build.options` 需要 `reviewed`、`probe_scene`、`probe_arguments`、`probe_output` 四个字段。主场景需和 `project.godot` 一致，探针以 `PROBE_MAIN scene=res://…` 开始，以 `PROBE_END PASS` 结束并主动退出。中间可配置要逐行匹配的输入和资源检查，正式运行策略使用 `required_runtime_checks=["startup"]`。
+
+`keys` 支持 `provider=env`、`keyring_ref=godot-local`、`project_key_ref=godot-pck`、`signing_key_ref=godot-release`。使用版本化资产租约构建模板。执行进程还需独立提供 `GRG_RELEASE_SIGNING_KEY_VERSION` 和 `GRG_RELEASE_SIGNING_SEED_HEX`。签名输入为 32 字节 Ed25519 seed 的十六进制表示。可信公钥由负责人从独立渠道提供原始 32 字节文件。预览只需要公开版本、公钥与依赖。密钥通过构建进程的私有输入提供，记录仅含版本信息。
+
+`apply` 依次核验工程外的完整备份、恢复和配置事务。GDMaim 写完包外映射后，Godot 写入文件与目录加密的 PCK。M2 模板配对使用专用临时包。正式候选通过 `after-build.json` 核对完整分发清单及保护证据后签名。`release.json` 保留 P0 SHA-256 清单字段，使用 schema 2 的 `protection` 字段绑定批准计划、GuardProfile、源目录清单、目标、载体、`after_build`、签名版本和探针。签名消息仍为 `GRGRelease-v1`、一个 NUL 字节和清单原始字节，Godot 清单采用 P0 的规范 JSON。原有 Noop 清单与 GRGPack 格式沿用各自版本。
+
+工具验证 Ed25519 签名和每个分发文件，再在 Windows 私有桌面启动精确的 EXE/PCK，观察批准的主场景和输入探针。`runtime-gate.json`、`runtime-spawn.json`、`runtime.json` 和 `runtime.log` 记录验证、启动、计时、退出和实际输出。通过后将目录提升为 `candidate`，`promotion.json` 和 `run.json` 绑定验收文件。失败时保留私有现场，回滚配置并核验完整恢复件。正式入口执行无头功能检查。冷启动指标需要有同条件的基线和真正的冷缓存样本，目前运行收据记为 `NOT_VERIFIED`。
+
+独立验证用 `verify <candidate> --manifest <release.json> --signature <release.ed25519> --build-id <ID> --plan-sha256 <批准摘要> --manifest-sha256 <发布摘要>`，附独立可信公钥、签名版本与 `--sodium`。加 `--probe-evidence <新私有目录>` 可在签验通过后运行已签入清单的检查。`recover --work <目录> --run-id <ID>` 使用同一可信公钥重验已通过候选，或重试未完成的回滚。退出码 `0` 为当前命令通过，`2` 为拒绝或回滚，`130` 为取消。候选适用范围是本机 Windows x64，分发和平台上架另有验收流程。
 
 ## M1 明文对照
 
@@ -45,3 +59,4 @@ M2 复用固定 GDMaim Fork、Text 模式、保留名单、固定种子及恢复
 - gdbc 1.2.0，MIT，提交 dd07dc05952f08afd189f957f57de30e4502dedf。仅在恢复件中保留已核对的 Windows x64 扩展文件供编辑器加载。Text 模式无需调用 token 编译。其 godot-cpp 依赖为 MIT，提交 abe94570a16e38eec442d1c9acc0c518c479e725。 [固定 gdbc](https://github.com/CodeNameTwister/gdbc/tree/dd07dc05952f08afd189f957f57de30e4502dedf) · [固定 godot-cpp](https://github.com/godotengine/godot-cpp/tree/abe94570a16e38eec442d1c9acc0c518c479e725) · [gdbc 许可](LICENSE.gdbc.md)
 - M2 模板源包内嵌引擎修订 `7d41c59c457bd5a245092b4e7eb2d833e3b3f8c3`，定制模板报告 `4.6.3.stable.custom_build.7d41c59c4`。官方发行 TPZ 与本地编译采用的源包均按固定字节核对。Godot 为 MIT，模板附官方源码包的 `LICENSE.txt`、`COPYRIGHT.txt`。 [正式发行资产](https://github.com/godotengine/godot/releases/tag/4.6.3-stable)
 - 编译使用 LLVM-MinGW `20261202`、LLVM `23.1.7`，Apache-2.0 WITH LLVM-exception。MinGW-w64 含 ZPL-2.1 和分项声明。SCons `4.10.1` 为 MIT。Python 本机实测 `3.12.16`，采用 PSF 许可合集。`template.py` 固定源码包、工具链 ZIP 和 wheel 的摘要，复用本地资产，无安装步骤。 [LLVM-MinGW 发行](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261202) · [MinGW-w64 许可](https://github.com/mingw-w64/mingw-w64/blob/44440eafbd82db5accf0d0adb7ae07caf405a816/COPYING) · [SCons 4.10.1](https://scons.org/doc/4.10.1/HTML/scons-user.html) · [Python 许可](https://docs.python.org/3.12/license.html)
+- 正式签验沿用 P0 实测的 libsodium `1.0.21`，ISC。MSVC 发行包中的 `libsodium/x64/Release/v143/dynamic/libsodium.dll` 由调用方提供。加载校验版本及 SHA-256 `cf020c31eb50f0979b040e2711adc59a50ac1a4873ab6bbae44e3f0a1869c5e9`。Ed25519 私钥缓冲区在租约释放时通过 libsodium 清零。GuardProfile 沿用 P0 固定的 PyYAML `6.0.3`。 [官方发行](https://github.com/jedisct1/libsodium/releases/tag/1.0.21-RELEASE) · [官方签名 API](https://doc.libsodium.org/public-key_cryptography/public-key_signatures) · [ISC 许可](LICENSE.libsodium.txt)

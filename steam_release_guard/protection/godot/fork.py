@@ -19,6 +19,8 @@ ADDON = "addons/gdmaim"
 ARCHIVE_PREFIX = "gdmaim-0.4.0/" + ADDON + "/"
 WHITELIST_FILE = ADDON + "/user/ignore_tokens.txt"
 COMPLETION = "GRG_GDMAIM_M1 scripts="
+MAP_READY = "GRG_GDMAIM_M3 private map sealed before PCK write"
+ALLOWED_NAMES_FILE = ".gdmaim/grg-rename.txt"
 
 _PINNED_FILES = {
     "archive": "9d526d3a71f86bc9213dc8a554859c868ec88e0569cd71de8e459be376549fec",
@@ -117,6 +119,46 @@ _PATCHES = {
     ),
 }
 
+# Godot 4.6.3 calls _export_begin before save_pack. Materialize Text-mode
+# script/resource bytes and write the private map there. _export_file then
+# supplies the already-obfuscated bytes to the engine's normal PCK writer.
+_FORMAL_PATCHES = (
+    ('\t_symbols.obfuscate_symbols()',
+     f'\tvar allowed := FileAccess.get_file_as_string("res://{ALLOWED_NAMES_FILE}").split("\\n", false)\n'
+     '\tfor symbol : SymbolTable.Symbol in _symbols._global_symbols.values() + _symbols._local_symbols:\n'
+     '\t\tif not allowed.has(symbol.get_source_name()):\n'
+     '\t\t\t_symbols.lock_symbol_name(symbol.get_source_name())\n'
+     '\t_symbols.obfuscate_symbols()'),
+    ('\t_godot_files.flush()\n',
+     '\t_godot_files.flush()\n'
+     '\t_grg_scripts.clear()\n'
+     '\tfor ext : String in ["tscn", "tres", "scn", "res"]:\n'
+     '\t\tfor resource_path : String in _get_files("res://", "." + ext):\n'
+     '\t\t\tvar text : String = _binash.get_text(resource_path) if ext in ["scn", "res"] else FileAccess.get_file_as_string(resource_path)\n'
+     '\t\t\tif text.is_empty():\n'
+     '\t\t\t\tpush_error("GRG M3: could not prepare a mapped resource")\n'
+     '\t\t\t\treturn\n'
+     '\t\t\t_obfuscate_resource(resource_path, text)\n'
+     '\tfor script_path : String in _src_obfuscators:\n'
+     '\t\t_grg_scripts[script_path] = _obfuscate_script(script_path)\n'
+     f'\tif _grg_write_map():\n\t\tprint("{MAP_READY}")\n\nvar _grg_scripts : Dictionary = {{}}\n'),
+    ('\t_write_file_str(get_script().resource_path.get_base_dir() + "/.gitignore"',
+     f'\tprint("{COMPLETION}", _exported_script_count)\n'
+     '\t_grg_finish_export()\n\n\nfunc _grg_write_map() -> bool:\n'
+     '\t_write_file_str(get_script().resource_path.get_base_dir() + "/.gitignore"'),
+    ('\t\tif settings.export_mode == settings.ExportMode.TEXT and not settings.source_map_inject_name:\n'
+     f'\t\t\tprint("{COMPLETION}", _exported_script_count)\n'
+     '\t\tprint("GDMaim - A source map has been saved to \'" + full_source_map_path + "\'")\n'
+     '\telse:\n\t\tpush_warning("GDMaim - Failed to write source map to \'" + full_source_map_path + "\'!")',
+     '\t\treturn true\n\tpush_error("GRG M3: could not archive private source map")\n\treturn false\n\n\n'
+     'func _grg_finish_export() -> void:'),
+    ('_obfuscate_resource(path, FileAccess.get_file_as_string(path))', '_res_obfuscators[path].get_data()'),
+    ('var data : String = _binash.get_text(path)\n\t\t\t\n\t\t\tif !data.is_empty():\n'
+     '\t\t\t\tdata = _obfuscate_resource(path, data)',
+     'var data : String = _res_obfuscators[path].get_data()\n\t\t\t\n\t\t\tif !data.is_empty():'),
+    ('var code : String = _obfuscate_script(path)', 'var code : String = _grg_scripts[path]'),
+)
+
 
 @dataclass(frozen=True)
 class Toolchain:
@@ -136,7 +178,7 @@ class Toolchain:
     def template_console(self):
         return self.template.with_name(self.template.stem + "_console.exe")
 
-    def verify(self, *, custom_template=False):
+    def verify(self, *, custom_template=False, formal=False):
         pins = {role: digest for role, digest in _PINNED_FILES.items()
                 if not custom_template or role not in {"template", "template_console"}}
         for role, expected in pins.items():
@@ -148,11 +190,11 @@ class Toolchain:
             "godot": BANNER_VERSION, "gdmaim": f"0.4.0@{GDMAIM}",
             "gdbc": f"1.2.0@{GDBC}", "godot_cpp": GODOT_CPP,
             "sha256": {**pins, "gdbc_windows_x64": _GDBC_SHA},
-            "fork_sha256": core.digest(canonical_json(_PATCHES)),
+            "fork_sha256": core.digest(canonical_json([_PATCHES, _FORMAL_PATCHES] if formal else _PATCHES)),
         }
 
 
-def install_fork(archive, staging):
+def install_fork(archive, staging, *, formal=False):
     """Install only the addon and the existing Windows x64 gdbc library."""
     archive = project_backup.safe_path(archive)
     if core.file_digest(archive) != _PINNED_FILES["archive"]:
@@ -170,7 +212,10 @@ def install_fork(archive, staging):
             with bundle.open(member) as source, path.open("xb") as output:
                 if name in _PATCHES:
                     text = source.read().decode("utf-8")
-                    for old, new in _PATCHES[name]:
+                    patches = _PATCHES[name]
+                    if formal and name == "export_plugin.gd":
+                        patches += _FORMAL_PATCHES
+                    for old, new in patches:
                         if text.count(old) != 1:
                             raise Rejected("DEPENDENCY_MISMATCH", "Pinned GDMaim patch context changed.")
                         text = text.replace(old, new, 1)

@@ -22,14 +22,15 @@ def inspect_inventory(directory, sources, *, operation):
     return entries
 
 
-def stage_and_scan(directory, sources, output, version, plan_sha256, material, *, operation):
+def stage_and_scan(directory, sources, output, version, plan_sha256, material, *, operation, include_base64=False):
     directory.mkdir()
     residue = {}
     for name, source in sources.items():
         operation.check_cancel()
         path = core.local_path(directory, name)
         shutil.copyfile(source.path, path)
-        residue[name] = require_no_key_residue(path, material, operation=operation, expected=source)
+        residue[name] = require_no_key_residue(path, material, operation=operation, expected=source,
+                                               include_base64=include_base64)
     entries = inspect_inventory(directory, sources, operation=operation)
     core.write_json(output, {"schema": 1, "key_version": asdict(version), "plan_sha256": plan_sha256,
                              "files": entries, "residue": residue})

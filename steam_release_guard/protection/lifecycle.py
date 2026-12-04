@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import tempfile
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
@@ -25,8 +26,8 @@ from .models import (
     PlanRequest, PrepareBuildRequest, ProtectionPlan, PublicSigningKey, Result, RunWorkspace, RuntimeCheck,
     SealPackRequest, SignRequest, SignedManifestRef,
 )
-from .planning import inventory_bytes as _inventory_bytes, plan_digest as _plan_hash, source_manifest
-from .profile import canonical_json, load_profile
+from .planning import inventory_bytes as _inventory_bytes, plan_digest as _plan_hash, plan_document, source_manifest
+from .profile import canonical_json, load_profile, profile_document
 from .verification import NoopVerifier
 
 _RUN_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -36,6 +37,7 @@ _BACKUPS = "backups"
 _BUILD = "build"
 _EVIDENCE = "evidence"
 _CANDIDATE = "candidate"
+_PENDING = "pending"
 _RUN = "run.json"
 _TERMINAL = {"ACCEPTED", "ROLLED_BACK", "ABORTED_NO_CHANGES"}
 _PIN = PublicSigningKey(TEST_ONLY_SIGNER, bytes.fromhex("29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"))
@@ -46,6 +48,12 @@ _SAFE_CODES = {
     "PACK_ID_REUSED", "PACK_INVALID", "PACK_IO_FAILED", "PACK_SIGNATURE_INVALID", "PACK_TRUNCATED",
     "PLAN_STALE", "PROFILE_INVALID", "PROFILE_MISMATCH", "SECRET_FOUND", "SECRET_SCAN_INCOMPLETE",
     "SIGN_FAILED", "STAGE_FAILED", "VERIFY_FAILED",
+    "DEPENDENCY_MISMATCH", "EXPORT_INCOMPLETE", "GODOT_FAILED", "GODOT_M2_FAILED", "INVALID_PROBE", "MAPPING_INVALID",
+    "PCK_EVIDENCE_MISMATCH", "PCK_SCOPE_MISMATCH", "PRIVATE_ARTIFACT", "PROBE_FAILED", "REVIEW_REQUIRED",
+    "RELEASE_CANDIDATE_BUSY", "RELEASE_CANDIDATE_DIRTY", "RELEASE_FILE_CHANGED", "RELEASE_FILE_MISSING",
+    "RELEASE_MANIFEST_INVALID", "RELEASE_MANIFEST_PIN", "RELEASE_PLAN_MISMATCH", "RELEASE_SIGNATURE_INVALID",
+    "RELEASE_SIGNER_UNTRUSTED", "TEMPLATE_KEY_MISMATCH", "TEMPLATE_KEY_RESIDUE", "TEMPLATE_MISMATCH",
+    "TEMPLATE_PAIRING_FAILED", "UNSUPPORTED_PROJECT", "WHITELIST_VIOLATION",
 }
 
 
@@ -82,10 +90,10 @@ def _safe_restore(source, document):
     for item in json.loads(document)["files"]:
         normalized = "/" + item["path"].casefold()
         if normalized.endswith(("/.git", "/.git/commondir", "/.git/objects/info/alternates", "/.git/objects/info/http-alternates")):
-            raise Rejected("BACKUP_FAILED", "Noop execution requires self-contained Git metadata in the restored copy.")
+            raise Rejected("BACKUP_FAILED", "P0 execution requires self-contained Git metadata in the restored copy.")
     config = core.local_path(source, ".git/config")
     if config.is_file() and re.search(rb"(?im)^\s*worktree\s*(?:=|\r?$)", read_bounded(config, 1024 * 1024)):
-        raise Rejected("BACKUP_FAILED", "Noop execution cannot reuse Git metadata pointing to another work tree.")
+        raise Rejected("BACKUP_FAILED", "P0 execution cannot reuse Git metadata pointing to another work tree.")
 
 
 def _take(result, default):
@@ -132,23 +140,34 @@ def _read(run):
     return journal
 
 
-def _result(run, journal, native=None):
+def _result(run, journal, native=None, godot=None):
     status = journal["status"]
     backup = _snapshot(run, journal) if journal["backup"] else None
     recovered = core.local_path(run, journal["recovered"]) if journal["recovered"] else None
     candidate = None
     if status == "ACCEPTED":
-        if not NativeBackends.approved(native):
-            raise Rejected("NOT_VERIFIED", "The P0 acceptance receipt requires the pinned local signing backend.")
         candidate = core.local_path(run, _CANDIDATE)
         manifest = core.local_path(run, _EVIDENCE + "/release.json")
         signature = core.local_path(run, _EVIDENCE + "/release.ed25519")
-        data = read_bounded(manifest, 64 * 1024**2)
-        signed = (core.digest(data) == journal["release_sha256"] and
-                  native.sodium.verify(_PIN.public_key, RELEASE_DOMAIN + data, read_bounded(signature, 64)))
-        checked = integrity.verify(candidate, manifest, journal["build_id"], journal["release_sha256"])
-        if not signed or checked["status"] != "INTEGRITY_MATCH":
-            raise Rejected("VERIFY_FAILED", "The previously accepted candidate or its signed receipt has changed.")
+        if journal.get("engine") == "godot":
+            from .godot.release import verified_release
+            if godot is None:
+                raise Rejected("NOT_VERIFIED", "The Godot acceptance receipt requires independent release trust.")
+            with verified_release(candidate, manifest, signature, plan_sha256=journal["plan_sha256"],
+                                  manifest_sha256=journal["release_sha256"], build_id=journal["build_id"],
+                                  sodium=godot.sodium, trust=godot.trust, operation=Operation()):
+                for name, expected in journal["promotion_evidence"].items():
+                    if core.file_digest(core.local_path(run, _EVIDENCE + "/" + name)) != expected:
+                        raise Rejected("VERIFY_FAILED", "A Godot promotion or runtime receipt has changed.")
+        else:
+            if not NativeBackends.approved(native):
+                raise Rejected("NOT_VERIFIED", "The P0 acceptance receipt requires the pinned local signing backend.")
+            data = read_bounded(manifest, 64 * 1024**2)
+            signed = (core.digest(data) == journal["release_sha256"] and
+                      native.sodium.verify(_PIN.public_key, RELEASE_DOMAIN + data, read_bounded(signature, 64)))
+            checked = integrity.verify(candidate, manifest, journal["build_id"], journal["release_sha256"])
+            if not signed or checked["status"] != "INTEGRITY_MATCH":
+                raise Rejected("VERIFY_FAILED", "The previously accepted candidate or its signed receipt has changed.")
     checks = tuple(Check(item["id"], item["layer"], item["status"], item["required"], item["message"],
                          tuple(EvidenceRef(**ref) for ref in item["evidence"])) for item in journal.get("checks", ()))
     return RunResult(journal["run_id"], status, journal.get("failed_phase", journal["phase"]), journal["source_manifest_sha256"],
@@ -180,17 +199,32 @@ def _eligible_lock(root):
 
 
 class P0Lifecycle:
-    """Explicit local Noop entry point. An exact plan pin is required to start writes."""
+    """Execute the approved protection plan inside one verified-copy transaction."""
 
-    def __init__(self, work_root, backends=None, *, git_executable=None):
+    def __init__(self, work_root, backends=None, *, git_executable=None, godot=None):
         self.work_root = work_root
         self.backends = backends
         self.git_executable = git_executable
+        self.godot = godot
 
-    def _components(self, root, profile):
+    def _components(self, root, profile, build_id):
+        if profile.engine == "godot" and self.godot is not None:
+            _, run = self._location(build_id)
+            adapter = self.godot.adapter(run, profile, self.git_executable)
+            return self.godot.signer, adapter.encryptor, adapter
+        if profile.engine != "noop":
+            raise Rejected("ADAPTER_UNAVAILABLE", "P0 has no configured adapter for this engine.")
         keys = FixtureKeyProvider(self.backends.sodium if self.backends is not None else None)
         pack = GRGPack(self.backends, keys, registry_root=root / "pack-ids")
         return keys, pack, noop.NoopAdapter(profile, pack)
+
+    def _configuration(self, profile, plugin, skill, plugin_effective, pack):
+        if profile.engine == "godot":
+            from .godot.formal import GodotVerifier, M3_CAPABILITIES, M3_SAFE_PRESET
+            return (ConfigurationCheck(profile, M3_CAPABILITIES, M3_SAFE_PRESET, plugin, skill, plugin_effective),
+                    GodotVerifier(self.godot))
+        return (ConfigurationCheck(profile, noop.CAPABILITIES, noop.SAFE_PRESET, plugin, skill, plugin_effective),
+                NoopVerifier(None, profile, pack, self.backends, _TRUST, None))
 
     def prepare(self, project, profile_path, *, build_id, skill_effective=None, plugin_effective=None,
                 plugin_profile_path=None, operation=None) -> Result[PreparedRun]:
@@ -199,12 +233,10 @@ class P0Lifecycle:
             profile = load_profile(profile_path)
             if not profile.ok:
                 return profile
-            if profile.value.engine != "noop":
-                return Result.failure("ADAPTER_UNAVAILABLE", "P0 has no executable adapter for this engine.", "audit")
             root = project_backup.safe_path(self.work_root)
             project_backup.disjoint(project_backup.safe_path(project), root)
-            keys, pack, adapter = self._components(root, profile.value)
-            detected = adapter.detect(DetectRequest(project, "noop"), operation=op)
+            keys, pack, adapter = self._components(root, profile.value, build_id)
+            detected = adapter.detect(DetectRequest(project, profile.value.engine), operation=op)
             if not detected.ok:
                 return detected
             original = detected.value.project
@@ -216,14 +248,19 @@ class P0Lifecycle:
             plugin = profile if plugin_profile_path is None else load_profile(plugin_profile_path)
             if not plugin.ok:
                 return plugin
-            config = ConfigurationCheck(profile.value, noop.CAPABILITIES, noop.SAFE_PRESET, plugin.value,
-                                        skill_effective, plugin_effective)
-            configured = NoopVerifier(None, profile.value, pack, self.backends, _TRUST, None).verify_configuration(config, operation=op)
+            config, verifier = self._configuration(profile.value, plugin.value, skill_effective, plugin_effective, pack)
+            configured = verifier.verify_configuration(config, operation=op)
             if not configured.ok:
                 return configured
-            versions = tuple(_take(keys.resolve_version(request, operation=op), "KEY_UNAVAILABLE") for request in (
-                KeyRequest(profile.value.keys.keyring_ref, profile.value.keys.project_key_ref, "asset", "build"),
-                KeyRequest(profile.value.keys.keyring_ref, profile.value.keys.signing_key_ref, "sign", "build")))
+            if original.engine == "godot":
+                version = _take(keys.resolve_version(self.godot.signing_request(), operation=op), "KEY_UNAVAILABLE")
+                if version not in self.godot.trust:
+                    raise Rejected("RELEASE_SIGNER_UNTRUSTED", "The approved signing version must have independent trust.")
+                versions = self.godot.native.version, version
+            else:
+                versions = tuple(_take(keys.resolve_version(request, operation=op), "KEY_UNAVAILABLE") for request in (
+                    KeyRequest(profile.value.keys.keyring_ref, profile.value.keys.project_key_ref, "asset", "build"),
+                    KeyRequest(profile.value.keys.keyring_ref, profile.value.keys.signing_key_ref, "sign", "build")))
             plan = adapter.plan(PlanRequest(detected.value, profile.value, build_id, core.digest(before), versions), operation=op)
             if not plan.ok:
                 return plan
@@ -256,7 +293,13 @@ class P0Lifecycle:
                     or core.digest(prepared.source_manifest) != plan.source_manifest_sha256):
                 raise Rejected("PLAN_STALE", "Execution requires approval for this exact P0 plan.")
             existing = core.local_path(run, _RUN)
-            if not existing.is_file() and not NativeBackends.approved(self.backends):
+            if original.engine == "godot":
+                from .godot.formal import require_host
+                require_host()
+                if (run_id != plan.build_id or self.godot is None or plan.native_carrier is None
+                        or plan.profile_sha256 != core.digest(canonical_json(profile_document(prepared.configuration.profile)))):
+                    raise Rejected("PLAN_STALE", "Godot requires the exact approved profile, carrier and matching run ID.")
+            elif not existing.is_file() and not NativeBackends.approved(self.backends):
                 raise Rejected("NOT_VERIFIED", "P0 execution requires the pinned local GRGPack and Ed25519 backends.")
             with writer():
                 if existing.is_file():
@@ -272,9 +315,10 @@ class P0Lifecycle:
                 if not scan.ok:
                     return scan
                 profile = prepared.configuration.profile
-                keys, pack, adapter = self._components(root, profile)
-                config = NoopVerifier(None, profile, pack, self.backends, _TRUST, None).verify_configuration(
-                    prepared.configuration, operation=op)
+                keys, pack, adapter = self._components(root, profile, plan.build_id)
+                expected, verifier = self._configuration(profile, prepared.configuration.plugin_profile,
+                    prepared.configuration.skill_effective, prepared.configuration.plugin_effective, pack)
+                config = verifier.verify_configuration(expected, operation=op)
                 if not config.ok:
                     return config
                 run.mkdir(parents=True, exist_ok=False)
@@ -284,6 +328,9 @@ class P0Lifecycle:
                         source_manifest_sha256=plan.source_manifest_sha256, write_started=False, backup=None, transaction=None,
                         recovered=None, recovery_target=None, failure_code=None, created_utc=core.utc_now())
                 try:
+                    if original.engine == "godot":
+                        _record(run, journal, engine=original.engine, engine_version=original.version,
+                                descriptor=original.descriptor.relative_to(original.root).as_posix())
                     self._apply(run, journal, prepared, config.value, keys, pack, adapter, op)
                 except (Cancelled, KeyboardInterrupt):
                     return self._rollback_result(run, journal, "CANCELLED")
@@ -293,7 +340,7 @@ class P0Lifecycle:
                     code = {"backup": "BACKUP_FAILED", "restore": "BACKUP_FAILED",
                             "release-signature": "SIGN_FAILED", "verification": "VERIFY_FAILED"}.get(journal["phase"], "ADAPTER_FAILED")
                     return self._rollback_result(run, journal, code)
-                return Result.success(_result(run, journal, self.backends))
+                return Result.success(_result(run, journal, self.backends, self.godot))
         except Rejected as error:
             return error.result("execute")
         except (Cancelled, KeyboardInterrupt):
@@ -303,6 +350,7 @@ class P0Lifecycle:
 
     def _apply(self, run, journal, prepared, config, keys, pack, adapter, operation):
         original, plan = prepared.detected.project, prepared.plan
+        native = plan.native_carrier is not None
         backup = project_backup.create(original, core.local_path(run, _BACKUPS), operation=operation)
         if backup["status"] != "COMPLETE":
             raise Rejected("BACKUP_FAILED", "Complete source backup was not available.")
@@ -316,32 +364,42 @@ class P0Lifecycle:
         receipt = project_backup.restore(snapshot, restored, operation=operation)
         if receipt["status"] != "COMPLETE" or not _restored(run, journal, restored, operation):
             raise Rejected("BACKUP_FAILED", "Restored working copy did not match the planned baseline.")
-        project = replace(original, root=restored, descriptor=core.local_path(restored, noop.DESCRIPTOR))
+        project = replace(original, root=restored, descriptor=core.local_path(restored,
+                          original.descriptor.relative_to(original.root).as_posix()))
         workspace = RunWorkspace(journal["run_id"], project, core.local_path(run, _BUILD),
-                                 core.local_path(run, _EVIDENCE), core.local_path(run, _CANDIDATE), prepared.plan_sha256)
+                                 core.local_path(run, _EVIDENCE),
+                                 core.local_path(run, _PENDING if native else _CANDIDATE), prepared.plan_sha256)
         workspace.build_root.mkdir()
         workspace.evidence_root.mkdir()
-        baseline_dir = core.local_path(restored, noop.BASELINE)
-        baseline_id = "baseline-" + prepared.plan_sha256[:24]
-        if baseline_id == plan.build_id:
-            baseline_id += "-source"
-        baseline = workspace.evidence_root / "baseline.json"
-        baseline_pin = integrity.create(baseline_dir, baseline_id, baseline, operation=operation)
-        baseline_ref = file_ref(baseline)
-        if baseline_ref.sha256 != baseline_pin["manifest_sha256"]:
-            raise Rejected("VERIFY_FAILED", "Baseline Manifest changed after creation.")
+        if native:
+            with new_file(workspace.evidence_root / "source-manifest.json") as output:
+                output.write(prepared.source_manifest)
+            with new_file(workspace.evidence_root / "plan.json") as output:
+                output.write(canonical_json({"plan_sha256": workspace.plan_sha256,
+                                             "plan": plan_document(prepared.detected, plan, run.parent)}))
+        baseline_dir = baseline_ref = baseline_id = None
+        if not native:
+            baseline_dir = core.local_path(restored, noop.BASELINE)
+            baseline_id = "baseline-" + prepared.plan_sha256[:24]
+            if baseline_id == plan.build_id:
+                baseline_id += "-source"
+            baseline = workspace.evidence_root / "baseline.json"
+            baseline_pin = integrity.create(baseline_dir, baseline_id, baseline, operation=operation)
+            baseline_ref = file_ref(baseline)
+            if baseline_ref.sha256 != baseline_pin["manifest_sha256"]:
+                raise Rejected("VERIFY_FAILED", "Baseline Manifest changed after creation.")
         history = [path.relative_to(restored).as_posix() for path in transactions.manifests(project)]
         operation.check_cancel()
         _record(run, journal, phase="hardening", write_started=True, prior_transactions=history)
         active = _take(adapter.before_build(PrepareBuildRequest(workspace, plan), operation=operation), "ADAPTER_FAILED")
         transaction = active.transaction_journal
         if transaction is None:
-            raise Rejected("ADAPTER_FAILED", "Noop did not record its required configuration transaction.")
-        _record(run, journal, phase="build", transaction=transaction.relative_to(restored).as_posix())
-        operation.step("building Noop fixture")
+            raise Rejected("ADAPTER_FAILED", "The adapter did not record its required configuration transaction.")
+        _record(run, journal, phase="encryption" if native else "build", transaction=transaction.relative_to(restored).as_posix())
+        operation.step("building protected Godot native PCK" if native else "building Noop fixture")
         built = _take(adapter.build(BuildRequest(active), operation=operation), "ADAPTER_FAILED")
         profile = prepared.configuration.profile
-        assets = _take(pack.classify(ClassificationRequest(project, built.generated_assets, profile.assets),
+        assets = _take(pack.classify(ClassificationRequest(project, built.generated_assets, profile.assets, plan.native_carrier),
                                      operation=operation), "PACK_INVALID")
         wanted = {(asset.file_id, asset.type, asset.relative_path, asset.rule_index, asset.source.size, asset.source.sha256)
                   for asset in plan.assets}
@@ -349,7 +407,11 @@ class P0Lifecycle:
                   for asset in assets.entries if asset.classification == "high_value"}
         if chosen != wanted:
             raise Rejected("PLAN_STALE", "Actual resource classification differs from the approved plan.")
+        if native and (built.native_carrier is None or built.native_carrier.identity != plan.native_carrier
+                       or assets.native_carrier != plan.native_carrier):
+            raise Rejected("PCK_EVIDENCE_MISMATCH", "The native carrier does not match the approved build and classification.")
 
+        mapping = built.obfuscation.mapping if built.obfuscation else None
         with ExitStack() as leases:
             def hold(result):
                 handle = _take(result, "KEY_UNAVAILABLE")
@@ -360,9 +422,10 @@ class P0Lifecycle:
                 return KeyRequest(profile.keys.keyring_ref, version.key_id, version.purpose, access, version.version)
 
             asset_version, signer_version = plan.key_versions
-            signer = hold(keys.acquire(request(signer_version, "build"), operation=operation))
-            if _take(keys.public_key(signer_version, operation=operation), "KEY_UNAVAILABLE") != _PIN:
-                raise Rejected("SIGN_FAILED", "Noop signing version does not match the independent fixture trust pin.")
+            if not native:
+                signer = hold(keys.acquire(request(signer_version, "build"), operation=operation))
+                if _take(keys.public_key(signer_version, operation=operation), "KEY_UNAVAILABLE") != _PIN:
+                    raise Rejected("SIGN_FAILED", "Noop signing version does not match the independent fixture trust pin.")
 
             def build_key(access):
                 master = hold(keys.acquire(request(asset_version, access), operation=operation))
@@ -381,19 +444,48 @@ class P0Lifecycle:
                 encrypted = _take(pack.seal(SealPackRequest(workspace, unsigned, signer,
                                                            core.local_path(built.raw_root, noop.PACK)), operation=operation), "SIGN_FAILED")
                 read_key = build_key("read")
-            _record(run, journal, phase="staging")
-            candidate = _take(adapter.after_build(FinishBuildRequest(active, built, encrypted), operation=operation), "STAGE_FAILED")
+            _record(run, journal, phase="after-build" if native else "staging")
+            candidate = _take(adapter.after_build(FinishBuildRequest(active, built, encrypted, built.native_carrier),
+                                                  operation=operation), "STAGE_FAILED")
             if candidate.root != workspace.candidate_root or candidate.build_id != plan.build_id:
                 raise Rejected("PLAN_STALE", "Candidate escaped or changed its planned identity.")
-            _record(run, journal, phase="release-signature")
-            operation.step("signing the Noop release manifest")
-            signed = self._sign_release(candidate, workspace, keys, signer, signer_version, operation)
+            binding = None
+            if native:
+                from .godot.formal import GodotVerifier
+                from .godot.release import release_binding
+                audit = workspace.evidence_root / "after-build.json"
+                scan_ref = next(ref for ref in candidate.private_evidence if ref.path == "candidate-scan.json")
+                scan = read_bounded(workspace.evidence_root / scan_ref.path, 32 * 1024)
+                inventory, _ = integrity.inventory(candidate.root, [], operation=operation)
+                files = {row["path"]: {"size": row["bytes"], "sha256": row["sha256"]} for row in inventory}
+                if core.digest(scan) != scan_ref.sha256 or json.loads(scan)["files"] != files:
+                    raise Rejected("PCK_EVIDENCE_MISMATCH", "The after_build distribution differs from the bound key residue scan.")
+                core.write_json(audit, {"status": "VERIFIED", "observed_utc": core.utc_now(),
+                                        "plan_sha256": workspace.plan_sha256, "carrier": asdict(plan.native_carrier),
+                                        "files": inventory,
+                                        "evidence": [asdict(item) for item in candidate.private_evidence],
+                                        "mapping_sha256": mapping.private_file.sha256})
+                binding = release_binding(plan, workspace.plan_sha256, signer_version, core.file_digest(audit))
+                _record(run, journal, phase="release-signature")
+                operation.step("signing the Godot P0 release manifest")
+                signer = hold(keys.acquire(request(signer_version, "build"), operation=operation))
+                if _take(keys.public_key(signer_version, operation=operation), "KEY_UNAVAILABLE") != self.godot.trust.get(signer_version):
+                    raise Rejected("SIGN_FAILED", "Godot signing material differs from the independently trusted signing version.")
+                verifier = GodotVerifier(self.godot, workspace, binding)
+            else:
+                _record(run, journal, phase="release-signature")
+                operation.step("signing the Noop release manifest")
+                verifier = NoopVerifier(workspace, profile, pack, self.backends, _TRUST, read_key)
+            signed = self._sign_release(candidate, workspace, keys, signer, signer_version, operation, binding=binding)
             _record(run, journal, phase="verification", release_sha256=signed.manifest.sha256)
-            verifier = NoopVerifier(workspace, profile, pack, self.backends, _TRUST, read_key)
-            mapping = built.obfuscation.mapping if built.obfuscation else None
+            if native:
+                operation.step("verifying the Godot P0 release")
             art = _take(verifier.verify_artifacts(ArtifactCheck(candidate, expected_pack, profile.assets.grgpack, signed,
-                                                                assets, mapping), operation=operation), "VERIFY_FAILED")
-            measurement = self._measurement(workspace)
+                                                                assets, mapping, plan.native_carrier), operation=operation), "VERIFY_FAILED")
+            if native:
+                from .godot.adapter import M3_ARTIFACT_CHECKS
+                _checks((art,), replace(plan, required_checks=M3_ARTIFACT_CHECKS))
+            measurement = None if native else self._measurement(workspace)
             runtime = _take(verifier.verify_runtime(RuntimeCheck(candidate, signed, baseline_dir, baseline_ref, baseline_id,
                                                                 profile.verify, workspace.evidence_root, measurement),
                                                     operation=operation), "VERIFY_FAILED")
@@ -403,12 +495,44 @@ class P0Lifecycle:
         if source_manifest(original.root, operation=operation) != prepared.source_manifest:
             raise Rejected("PLAN_STALE", "The original project changed before P0 could accept the candidate.")
         operation.check_cancel()
+        if native:
+            from .godot.release import verified_release
+            _record(run, journal, phase="promotion")
+            root = workspace.evidence_root
+            names = ("after-build.json", "release-signature.json", "release-verification.json", "runtime-gate.json",
+                     "runtime-spawn.json", "runtime.json", "runtime.log")
+            promotion = {name: core.file_digest(core.local_path(root, name)) for name in names}
+            destination = core.local_path(run, _CANDIDATE)
+            if destination.exists():
+                raise Rejected("OUTPUT_EXISTS", "The Godot local release destination is already occupied.")
+            # The Windows image loader can retain the directory that hosted the
+            # probe. Publish a freshly copied and reverified distribution.
+            staged = core.local_path(run, "private/promotion-inputs")
+            pins = {"plan_sha256": workspace.plan_sha256, "manifest_sha256": signed.manifest.sha256,
+                    "build_id": plan.build_id, "sodium": self.godot.sodium, "trust": self.godot.trust,
+                    "operation": operation, "expected_binding": binding}
+            with verified_release(candidate.root, signed.manifest.path, signed.signature.path, hold_files=True,
+                                  **pins) as (gate, _):
+                staged.mkdir()
+                for item in gate["files"]:
+                    operation.check_cancel()
+                    name = item["path"]
+                    shutil.copyfile(core.local_path(candidate.root, name), core.local_path(staged, name))
+            with verified_release(staged, signed.manifest.path, signed.signature.path, **pins) as (gate, _):
+                operation.check_cancel()
+                staged.rename(destination)
+            receipt = root / "promotion.json"
+            core.write_json(receipt, {"status": "PROMOTED", "promoted_utc": core.utc_now(),
+                                       "plan_sha256": workspace.plan_sha256, "manifest_sha256": signed.manifest.sha256,
+                                       "files": gate["files"], "evidence": promotion})
+            _record(run, journal, promotion_evidence={**promotion, "promotion.json": core.file_digest(receipt)})
+            operation.check_cancel()
         _record(run, journal, phase="accepted", status="ACCEPTED", original_unchanged=True)
 
-    def _sign_release(self, candidate, workspace, keys, signer, version, operation):
+    def _sign_release(self, candidate, workspace, keys, signer, version, operation, *, binding=None):
         manifest = core.local_path(workspace.evidence_root, "release.json")
         signature = core.local_path(workspace.evidence_root, "release.ed25519")
-        created = integrity.create(candidate.root, candidate.build_id, manifest, operation=operation)
+        created = integrity.create(candidate.root, candidate.build_id, manifest, operation=operation, protection=binding)
         data = read_bounded(manifest, 64 * 1024**2)
         if core.digest(data) != created["manifest_sha256"]:
             raise Rejected("VERIFY_FAILED", "Release Manifest changed before signing.")
@@ -420,6 +544,11 @@ class P0Lifecycle:
         manifest_ref, signature_ref = file_ref(manifest), file_ref(signature)
         if (manifest_ref.sha256, signature_ref.sha256) != (created["manifest_sha256"], core.digest(value)):
             raise Rejected("VERIFY_FAILED", "Signed release evidence changed during publication.")
+        if binding is not None:
+            core.write_json(workspace.evidence_root / "release-signature.json",
+                            {"status": "SIGNED", "signed_utc": core.utc_now(), "domain": RELEASE_DOMAIN[:-1].decode("ascii"),
+                             "algorithm": "Ed25519", "plan_sha256": workspace.plan_sha256, "signer": asdict(version),
+                             "manifest_sha256": manifest_ref.sha256, "signature_sha256": signature_ref.sha256})
         return SignedManifestRef(candidate.build_id, manifest_ref, signature_ref, version)
 
     def _measurement(self, workspace):
@@ -446,7 +575,7 @@ class P0Lifecycle:
 
     def _resume(self, run, journal):
         if journal["status"] in _TERMINAL:
-            return Result.success(_result(run, journal, self.backends))
+            return Result.success(_result(run, journal, self.backends, self.godot))
         return self._rollback_result(run, journal, journal["failure_code"] or "INTERRUPTED")
 
     def _rollback_result(self, run, journal, code):
@@ -462,7 +591,15 @@ class P0Lifecycle:
                 raise GuardError("Original changed outside the P0 operation.")
             if journal["write_started"]:
                 snapshot = _snapshot(run, journal)
-                self._rollback_stage(run, op)
+                if journal.get("engine") == "godot":
+                    candidate = core.local_path(run, _CANDIDATE)
+                    if candidate.exists():
+                        rejected = core.local_path(run, "rejected-candidate")
+                        if rejected.exists():
+                            raise GuardError("The native rejected candidate destination is occupied.")
+                        candidate.rename(rejected)
+                else:
+                    self._rollback_stage(run, op)
                 self._rollback_transaction(run, journal, op)
                 name = journal["recovery_target"]
                 path = core.local_path(run, name) if name is not None and re.fullmatch(r"recovered-[0-9a-f]{16}", name) else None
@@ -512,7 +649,8 @@ class P0Lifecycle:
 
     def _rollback_transaction(self, run, journal, operation):
         root = core.local_path(run, _COPY)
-        project = core.Project(root, "noop", noop.VERSION, core.local_path(root, noop.DESCRIPTOR))
+        project = core.Project(root, journal.get("engine", "noop"), journal.get("engine_version", noop.VERSION),
+                               core.local_path(root, journal.get("descriptor", noop.DESCRIPTOR)))
         original = set(journal["prior_transactions"])
         matches = [path for path in transactions.manifests(project) if path.relative_to(root).as_posix() not in original]
         if not matches and journal["transaction"] is None:

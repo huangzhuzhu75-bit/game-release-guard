@@ -566,9 +566,9 @@ class ArtifactCheck:
 class RuntimeCheck:
     candidate: CandidateBuild
     candidate_manifest: SignedManifestRef
-    baseline_root: Path
-    baseline_manifest: FileRef
-    baseline_build_id: str
+    baseline_root: Path | None
+    baseline_manifest: FileRef | None
+    baseline_build_id: str | None
     policy: VerifyPolicy
     evidence_root: Path
     measurement_record: EvidenceRef | None

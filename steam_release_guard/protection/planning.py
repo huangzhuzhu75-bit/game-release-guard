@@ -27,7 +27,7 @@ def source_manifest(root, *, operation=None):
     return inventory_bytes(records, directories)
 
 
-def plan_digest(detected, plan, work_root):
+def plan_document(detected, plan, work_root):
     assets = [{**asdict(replace(asset, source=None)), "source": (
         {"path": asset.source.path.relative_to(detected.project.root).as_posix(),
          "size": asset.source.size, "sha256": asset.source.sha256} if asset.source else None)}
@@ -38,6 +38,9 @@ def plan_digest(detected, plan, work_root):
     # This conditional preserves the canonical byte representation of P0 plans.
     if plan.native_carrier is not None:
         data["native_carrier"] = plan.native_carrier
-    return core.digest(canonical_json({**data, "assets": assets, "source": str(detected.project.root),
-                                      "engine": detected.project.engine, "engine_version": detected.project.version,
-                                      "work_root": str(work_root)}))
+    return {**data, "assets": assets, "source": str(detected.project.root),
+            "engine": detected.project.engine, "engine_version": detected.project.version, "work_root": str(work_root)}
+
+
+def plan_digest(detected, plan, work_root):
+    return core.digest(canonical_json(plan_document(detected, plan, work_root)))

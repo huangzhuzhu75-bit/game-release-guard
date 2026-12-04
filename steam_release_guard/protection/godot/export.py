@@ -16,7 +16,7 @@ from .._io import Rejected, file_ref
 from ..models import EvidenceRef, NativeCarrierEvidence, ObfuscationOutput, SymbolMapping
 from ..profile import canonical_json
 from ._process import run_private
-from .fork import ADDON, BANNER_VERSION, COMPLETION, GDMAIM, WHITELIST_FILE, install_fork
+from .fork import ADDON, ALLOWED_NAMES_FILE, BANNER_VERSION, COMPLETION, GDMAIM, MAP_READY, WHITELIST_FILE, install_fork
 from .lease import EXPORT_KEY, child_environment
 from .pck import inspect_encrypted_pck, inspect_plain_pck
 
@@ -38,7 +38,7 @@ def _godot_string(path):
     return json.dumps(host_path(path).replace("\\", "/"), ensure_ascii=False)
 
 
-def staged_changes(project, package, mappings, template, seed, whitelist, *, encryption=None):
+def staged_changes(project, package, mappings, template, seed, whitelist, *, encryption=None, rename_symbols=None):
     project_backup.disjoint(project.root, mappings)
     project_backup.disjoint(package.parent, mappings)
     project_backup.disjoint(project.root, package.parent)
@@ -102,14 +102,17 @@ custom_template/release={_godot_string(template)}
 binary_format/architecture="x86_64"
 binary_format/embed_pck=false
 """
-    changes = []
-    for name, content, purpose in (
+    entries = (
         ("project.godot", text, "Enable the pinned editor export hook in the restored copy"),
         ("export_presets.cfg", preset, description),
         (".gdmaim/.gdignore", "", "Exclude editor-only configuration"),
         (".gdmaim/export.cfg", cfg, "Set seed and out-of-project source map destination"),
         (WHITELIST_FILE, "".join(name + "\n" for name in whitelist), "Preserve explicit names"),
-    ):
+    )
+    if rename_symbols is not None:
+        entries += ((ALLOWED_NAMES_FILE, "\n".join(rename_symbols) + "\n", "Limit GDMaim to the approved explicit symbols"),)
+    changes = []
+    for name, content, purpose in entries:
         path = core.local_path(project.root, name)
         before = core.file_digest(path) if path.is_file() else None
         changes.append(core.Change(name, content.encode("utf-8"), purpose, before))
@@ -157,7 +160,7 @@ def evidence_file(path):
     return EvidenceRef(path.name, core.file_digest(path))
 
 
-def _invoke_encrypted_export(args, cwd, evidence, material, operation):
+def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal=False):
     profile = evidence / "godot-profile"
     env = dict(child_environment(), TMP=host_path(profile), TEMP=host_path(profile), TMPDIR=host_path(profile),
                APPDATA=host_path(profile), LOCALAPPDATA=host_path(profile))
@@ -172,6 +175,11 @@ def _invoke_encrypted_export(args, cwd, evidence, material, operation):
         counts = _COMPLETION_COUNT.findall(log)
         record.update(godot_banner_observed=f"Godot Engine v{BANNER_VERSION}" in log,
                       engine_error_observed=bool(_ENGINE_ERROR.search(log)), gdmaim_completion_observed=len(counts) == 1)
+        if formal:
+            record["private_map_before_pack_observed"] = (log.splitlines().count(MAP_READY) == 1
+                                                         and 0 <= log.find(MAP_READY) < log.find(COMPLETION))
+            if not record["private_map_before_pack_observed"]:
+                raise Rejected("EXPORT_INCOMPLETE", "The private mapping hook did not finish before native export.")
         return record["exit_code"], log
     finally:
         env.pop(EXPORT_KEY, None)
@@ -179,23 +187,26 @@ def _invoke_encrypted_export(args, cwd, evidence, material, operation):
         core.write_json(path, record)
 
 
-def _require_engine_success(status, log, phase):
-    if status != 0 or _ENGINE_ERROR.search(log) or f"Godot Engine v{BANNER_VERSION}" not in log:
+def _require_engine_success(status, log, phase, *, banner=BANNER_VERSION):
+    if status != 0 or _ENGINE_ERROR.search(log) or f"Godot Engine v{banner}" not in log:
         raise Rejected("GODOT_FAILED", f"Godot {phase} failed or emitted an engine error. Inspect the private evidence.")
 
 
-def export_pack(toolchain, stage, package, mappings, evidence, operation, *, material=None):
-    install_fork(toolchain.archive, stage)
+def export_pack(toolchain, stage, package, mappings, evidence, operation, *, material=None, formal=False):
+    if formal:
+        install_fork(toolchain.archive, stage, formal=True)
+    else:
+        install_fork(toolchain.archive, stage)
     cmd = (toolchain.editor_console, "--headless", "--path", stage)
     operation.step("importing restored Godot project")
     status, log = _invoke("import", (*cmd, "--editor", "--import"), stage, evidence, timeout=150)
     _require_engine_success(status, log, "import")
-    operation.step("exporting Godot Text PCK")
+    operation.step("exporting Godot native PCK" if formal else "exporting Godot Text PCK")
     if material is None:
         status, log = _invoke("export", (*cmd, "--export-pack", PRESET, package), stage, evidence, timeout=150)
     else:
         status, log = _invoke_encrypted_export((*cmd, "--export-pack", NATIVE_PRESET, package), stage, evidence,
-                                               material, operation)
+                                               material, operation, formal=formal)
     _require_engine_success(status, log, "export" if material is None else "native export")
     counts = _COMPLETION_COUNT.findall(log)
     maps = tuple(mappings.glob("*.gd.map"))
@@ -247,7 +258,10 @@ def verify_export(workspace, plan, package, mapping_path, exported_script_count,
     symbols = document["symbols"]["source"]
     if any(symbols.get(name, name) != name for name in whitelist):
         raise Rejected("WHITELIST_VIOLATION", "GDMaim changed a protected name.")
-    renamed = sum(old != new for old, new in symbols.items())
+    changed = {old for old, new in symbols.items() if old != new}
+    if "rename_symbols" in options and changed != set(options["rename_symbols"]):
+        raise Rejected("WHITELIST_VIOLATION", "Actual renamed GDMaim symbols differ from the approved scope.")
+    renamed = len(changed)
     if not renamed or all(core.file_digest(core.local_path(workspace.project.root, entry.path)) == entry.sha256
                           for entry in outputs):
         raise Rejected("EXPORT_INCOMPLETE", "No renamed symbols and changed script bytes were established.")
@@ -287,8 +301,8 @@ def launch_probe(toolchain, package, probe, evidence):
                               "--", *probe.arguments), runtime, evidence, timeout=30)
 
 
-def require_probe(status, log, probe):
-    _require_engine_success(status, log, "runtime probe")
+def require_probe(status, log, probe, *, banner=BANNER_VERSION):
+    _require_engine_success(status, log, "runtime probe", banner=banner)
     lines = iter(log.splitlines())
     if not all(any(line == expected for line in lines) for expected in probe.required_output):
         raise Rejected("PROBE_FAILED", "Runtime probe did not emit all required output in order.")

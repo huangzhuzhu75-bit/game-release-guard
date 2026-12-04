@@ -79,6 +79,17 @@ def _tokens(text):
     return result
 
 
+def declared_symbols(root, scripts):
+    """Count distinct declared names in the scope the Text fork can rename."""
+    names = set()
+    for path in scripts:
+        tokens = _tokens(core.local_path(root, path).read_text(encoding="utf-8-sig"))
+        names.update(name.value for keyword, name in zip(tokens, tokens[1:])
+                     if keyword.value in {"var", "const", "func", "signal", "class"}
+                     and name.kind == "word" and IDENTIFIER.fullmatch(name.value))
+    return names
+
+
 def _literal(tokens):
     if len(tokens) != 1 or tokens[0].kind != "string":
         return None

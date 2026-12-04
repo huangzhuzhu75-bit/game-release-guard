@@ -1,6 +1,7 @@
 """Scan complete lease material in our own candidate files without emitting it."""
 from __future__ import annotations
 
+from base64 import b64encode
 from hashlib import sha256
 
 from .._io import Rejected
@@ -8,10 +9,14 @@ from .._io import Rejected
 _BLOCK_BYTES = 1024 * 1024
 
 
-def residue_counts(path, material, *, operation, expected=None):
+def residue_counts(path, material, *, operation, expected=None, include_base64=False):
     lower = material.hex().encode("ascii")
     patterns = (material, lower, lower.upper())
-    totals = [0, 0, 0]
+    labels = ("raw", "hex_lower", "hex_upper")
+    if include_base64:
+        labels += ("base64",)
+        patterns += (b64encode(material),)
+    totals = [0] * len(patterns)
     tail = b""
     digest, size = sha256(), 0
     with path.open("rb") as source:
@@ -31,11 +36,11 @@ def residue_counts(path, material, *, operation, expected=None):
         totals[2] = 0
     if expected is not None and (digest.hexdigest(), size) != (expected.sha256, expected.size):
         raise Rejected("PCK_EVIDENCE_MISMATCH", "The scanned bytes differ from the approved candidate file.")
-    return dict(zip(("raw", "hex_lower", "hex_upper"), totals))
+    return dict(zip(labels, totals))
 
 
-def require_no_key_residue(path, material, *, operation, expected=None):
-    counts = residue_counts(path, material, operation=operation, expected=expected)
+def require_no_key_residue(path, material, *, operation, expected=None, include_base64=False):
+    counts = residue_counts(path, material, operation=operation, expected=expected, include_base64=include_base64)
     if any(counts.values()):
         raise Rejected("TEMPLATE_KEY_RESIDUE", "A candidate file contains complete asset key material.")
     return counts
