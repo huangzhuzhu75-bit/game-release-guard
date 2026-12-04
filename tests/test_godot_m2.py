@@ -8,15 +8,18 @@ import struct
 import tempfile
 import unittest
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
 
 from steam_release_guard import core, project_backup
 from steam_release_guard.operations import Cancelled, Operation
 from steam_release_guard.protection._io import Rejected, file_ref
+from steam_release_guard.protection.godot._candidate import stage_and_scan
+from steam_release_guard.protection.godot._pairing import _temporary_probe, require_pairing
+from steam_release_guard.protection.godot._residue import require_no_key_residue, residue_counts
 from steam_release_guard.protection.godot.adapter import M2_VERSION, GodotM1Adapter, NativePckExport
-from steam_release_guard.protection.godot.export import Probe, _invoke_encrypted_export, verify_export
+from steam_release_guard.protection.godot.export import Probe, _invoke_encrypted_export, evidence_file, verify_export
 from steam_release_guard.protection.godot.fork import BANNER_VERSION, COMPLETION, ENGINE
 from steam_release_guard.protection.godot.lease import (COMPILE_KEY, EXPORT_KEY, KEY_INPUT, VERSION_INPUT,
                                                      LocalGodotKeyProvider, asset_lease, key_request, key_version)
@@ -126,6 +129,14 @@ class NativePckTests(unittest.TestCase):
         self.template = tool_dir / TEMPLATE_NAME
         self.template.write_bytes(b"synthetic template identity")
         self.version = key_version(7)
+        notices = {}
+        for name in ("LICENSE.txt", "COPYRIGHT.txt"):
+            file = tool_dir / name
+            file.write_bytes(name.encode())
+            notices[name] = file_ref(file).sha256
+        patcher = patch("steam_release_guard.protection.godot.template.NOTICE_SHA256", notices)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.receipt = tool_dir / "template.json"
         core.write_json(self.receipt, _template_descriptor(file_ref(self.template), self.version))
         self.op = Operation()
@@ -163,6 +174,13 @@ class NativePckTests(unittest.TestCase):
         with self.assertRaises(Rejected) as error:
             template_binding(self.template, self.receipt, key_version(8))
         self.assertEqual(error.exception.code, "TEMPLATE_MISMATCH")
+        valid = _template_descriptor(file_ref(self.template), self.version)
+        for update in ({"schema": 1}, {"build_pairing_verified": False}, {"source_patch_sha256": "0" * 64}):
+            core.write_json(self.receipt, {**valid, **update})
+            with self.assertRaises(Rejected) as error:
+                template_binding(self.template, self.receipt, self.version)
+            self.assertEqual(error.exception.code, "TEMPLATE_MISMATCH")
+        core.write_json(self.receipt, valid)
         self.template.write_bytes(b"replacement")
         with self.assertRaises(Rejected) as error:
             template_binding(self.template, self.receipt, self.version)
@@ -206,14 +224,86 @@ class NativePckTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "PRIVATE_ARTIFACT")
         package.write_bytes(_pack(self.rows, True))
         observed, obfuscation = verify_export(workspace, plan, package, mapping, 1, material=self.material, operation=self.op)
-        output = BuildOutput(build, obfuscation, (), observed.artifact_evidence, observed)
+        pairing_path = evidence / "template-pairing.json"
+        core.write_json(pairing_path, {"template_sha256": file_ref(self.template).sha256,
+                                      "key_version": asdict(self.version), "exit_code": 0, "challenge_observed": True,
+                                      "mount_error_observed": False, "acknowledged_alerts": 0, "private_desktop": True})
+        scan_path = evidence / "candidate-scan.json"
+        inputs_root = work / "private/candidate-inputs"
+        sources = adapter._candidate_sources(file_ref(self.template), observed.artifact)
+        stage_and_scan(inputs_root, sources, scan_path, self.version, workspace.plan_sha256, self.material, operation=self.op)
+        proofs = (*observed.artifact_evidence, evidence_file(pairing_path), evidence_file(scan_path))
+        observed = replace(observed, artifact_evidence=proofs)
+        output = BuildOutput(build, obfuscation, (), proofs, observed)
         request = FinishBuildRequest(PreparedBuild(workspace, plan, None), output, None, observed)
-        self.assertTrue(adapter.after_build(request, operation=self.op).ok)
         for rejected in (replace(request, native_carrier=None), replace(request, encrypted=object()),
                          replace(request, prepared=replace(request.prepared, workspace=replace(workspace, run_id="other"))),
                          replace(request, prepared=replace(request.prepared, plan=replace(plan, key_versions=(key_version(8),))))):
             self.assertFalse(adapter.after_build(rejected, operation=self.op).ok)
+        scan_raw = scan_path.read_bytes()
+        altered = json.loads(scan_raw)
+        altered["residue"]["trial.exe"]["raw"] = 1
+        core.write_json(scan_path, altered)
+        altered_proofs = (*proofs[:-1], evidence_file(scan_path))
+        altered_observed = replace(observed, artifact_evidence=altered_proofs)
+        altered_built = replace(output, evidence=altered_proofs, native_carrier=altered_observed)
+        rejected = replace(request, built=altered_built, native_carrier=altered_observed)
+        self.assertEqual(adapter.after_build(rejected, operation=self.op).error.code, "PCK_EVIDENCE_MISMATCH")
+        self.assertFalse(workspace.candidate_root.exists())
+        scan_path.write_bytes(scan_raw)
+        self.assertTrue(adapter.after_build(request, operation=self.op).ok)
+        self.assertEqual({item.name for item in workspace.candidate_root.iterdir()}, set(sources))
+        self.assertFalse(inputs_root.exists())
         (evidence / "pck-index.json").write_bytes(b"{}")
         self.assertEqual(adapter.after_build(request, operation=self.op).error.code, "PCK_EVIDENCE_MISMATCH")
         package.unlink()
         self.assertEqual(adapter.after_build(request, operation=self.op).error.code, "PCK_EVIDENCE_MISMATCH")
+
+    def test_key_residue_counts_across_blocks_are_distinct_from_pairing(self):
+        path = self.root / "test-only.bin"
+        key = self.material.tobytes()
+        lower = key.hex().encode("ascii")
+        self.assertNotEqual(lower, lower.upper())
+        path.write_bytes(b"start" + key + b"\n" + lower + b"\n" + lower.upper() + b"end")
+        with patch("steam_release_guard.protection.godot._residue._BLOCK_BYTES", 13):
+            self.assertEqual(residue_counts(path, self.material, operation=self.op),
+                             {"raw": 1, "hex_lower": 1, "hex_upper": 1})
+            with self.assertRaises(Rejected) as error:
+                require_no_key_residue(path, self.material, operation=self.op)
+            self.assertEqual(error.exception.code, "TEMPLATE_KEY_RESIDUE")
+            self.assertNotIn(lower.decode(), str(error.exception))
+        self.assertEqual(require_no_key_residue(self.template, self.material, operation=self.op),
+                         {"raw": 0, "hex_lower": 0, "hex_upper": 0})
+
+    def test_live_pairing_reports_a_mount_failure_without_the_challenge(self):
+        token = "fixed-nonsecret-test-challenge"
+        module = "steam_release_guard.protection.godot._pairing"
+        for code, log, expected in (
+            (0, f"GRG_PAIRING_OK {token}\n".encode(), None),
+            (1, b"MD5 sum of the decrypted file does not match\nCan't open encrypted pack directory\n", "TEMPLATE_KEY_MISMATCH"),
+            (0, b"no challenge", "TEMPLATE_PAIRING_FAILED"),
+        ):
+            with self.subTest(code=code, result=expected), patch(module + ".token_hex", return_value=token), \
+                    patch(module + "._probe_pack", return_value=b"synthetic encrypted challenge"), \
+                    patch(module + ".run_pairing_process", return_value=(code, log, int(code == 1))):
+                if expected:
+                    with self.assertRaises(Rejected) as error:
+                        require_pairing(file_ref(self.template), self.version, self.material, self.root, operation=self.op)
+                    self.assertEqual(error.exception.code, expected)
+                else:
+                    pairing = require_pairing(file_ref(self.template), self.version, self.material, self.root, operation=self.op)
+                    self.assertTrue(pairing["challenge_observed"])
+                raw = (self.root / "template-pairing.json").read_bytes()
+                self.assertNotIn(token.encode(), raw)
+                self.assertFalse(list(self.root.glob("pairing-*")))
+
+    def test_probe_cleanup_retries_a_transient_image_lock(self):
+        module = "steam_release_guard.protection.godot._pairing"
+        with patch(module + ".TemporaryDirectory") as factory, patch(module + ".sleep") as wait:
+            temporary = factory.return_value
+            temporary.name = str(self.root / "probe")
+            temporary.cleanup.side_effect = (PermissionError, None)
+            with _temporary_probe(self.root) as directory:
+                self.assertEqual(directory, Path(temporary.name))
+            self.assertEqual(temporary.cleanup.call_count, 2)
+            wait.assert_called_once_with(0.15)

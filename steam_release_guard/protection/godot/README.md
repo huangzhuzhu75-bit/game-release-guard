@@ -18,7 +18,9 @@
 
 ## M2 Windows x64 原生 AES-256
 
-用官方 4.6.3-stable 源码包冷编 Windows x64 模板。构建入口校验 Godot、LLVM-MinGW 和 SCons 输入摘要，使用独立工作目录并附上 Godot 许可与第三方声明。模板编译和导出各使用同一资产密钥版本的单次 `IKeyProvider` 租约。由调用方在私有子进程中提供 `GRG_GODOT_ASSET_KEY_VERSION` 和 `GRG_GODOT_ASSET_KEY_HEX`。后者要求非零的 32 字节密钥，以 64 个十六进制字符输入。调用方应从同一版本提供同一份材料。预览可在没有密钥输入的进程执行。编译和导出子进程分别接收 Godot 支持的密钥环境变量。进程记录保存参数、时间、退出码和固定状态，原始输出留在进程内。定制模板及编译中间物含客户端解密材料，须保存在专用私有目录。 [Godot 4.6 编译密钥](https://docs.godotengine.org/en/4.6/engine_details/development/compiling/compiling_with_script_encryption_key.html) · [Windows 导出](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_windows.html)
+用官方 4.6.3-stable 源码包冷编 Windows x64 模板。构建入口校验 Godot、LLVM-MinGW 和 SCons 输入摘要，使用独立工作目录并附上 Godot 许可与第三方声明。模板构建和导出各使用同一资产密钥版本的单次 `IKeyProvider` 租约。由调用方在私有子进程中提供 `GRG_GODOT_ASSET_KEY_VERSION` 和 `GRG_GODOT_ASSET_KEY_HEX`。后者要求非零的 32 字节密钥，以 64 个十六进制字符输入。调用方应从同一版本提供同一份材料。预览可在没有密钥输入的进程执行。定制模板和编译中间物应保存在专用私有目录。 [Godot 4.6 编译密钥](https://docs.godotengine.org/en/4.6/engine_details/development/compiling/compiling_with_script_encryption_key.html) · [Windows 导出](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_windows.html)
+
+`0.2.1-m2` 的模板构建在摘要锁定的官方源码上应用小范围补丁。本机生成随机掩码和对应掩码片段，分别编译到两个 C++ 翻译单元。Godot 读取加密目录或加密文件时组装密钥，继续走原生 AES 路径。新收据绑定补丁摘要、编译参数、精确 EXE、引擎、平台和资产密钥版本。收据使用 schema 2。旧模板需以修订入口重新编译。
 
 ```powershell
 python -B -m steam_release_guard.protection.godot.template `
@@ -30,7 +32,9 @@ python -B -m steam_release_guard.protection.godot.template `
 
 使用构建成功后返回的 EXE 和 `template.json`。在上述 `plan` 和 `build` 命令中把 `--template` 改为该 EXE，并传入 `--template-receipt D:/Private/TemplateM2/template.json --key-version 1`。用同一组参数预览、处理扫描复核项，并按最新计划摘要批准构建。计划绑定精确编辑器、模板 EXE 及收据、密钥版本、全量文件加密范围、目录加密开关和 PCK 候选身份。需要核对明文目录的私有诊断工作单独预览和构建，传入 `--pck-directory-open`，状态为 `ENCRYPTION_DIAGNOSTIC_VERIFIED`。
 
-M2 复用固定 GDMaim Fork、Text 模式、保留名单、固定种子及恢复件配置事务。Godot 导出原生 PCK 时先接收插件改写的脚本和资源，再由引擎加密所有载荷及目录。校验用同一租约读取实际 PCK v3 索引，验证目录标记、逐条文件标记、载荷校验和、已计划脚本与资源、映射及插件隔离。`after_build` 核对 PCK 路径与 SHA-256、计划摘要、模板和版本证据。`ENCRYPTION_VERIFIED` 表示上述本地门槛通过。发行签名、正式 P0 生命周期以及发布流程归 M3。Windows CNG 提供同包 AES-CFB128 检查。 [Windows CNG](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-property-identifiers#bcrypt_message_block_length)
+模板编译完成后及编辑器导出前，工具分别检查模板完整字节中的密钥残留，并在 Windows 私有桌面使用同一租约保护的临时探针包启动精确模板。探针需成功解密目录和脚本并完成挑战。证据记录版本、模板 SHA-256、退出码和状态；临时探针与原始输出随检查目录清理。同版本材料不相符时，在编辑器导出前以 `TEMPLATE_KEY_MISMATCH` 阻断。
+
+M2 复用固定 GDMaim Fork、Text 模式、保留名单、固定种子及恢复件配置事务。Godot 导出原生 PCK 时先接收插件改写的脚本和资源，再由引擎加密所有载荷及目录。校验用同一租约读取实际 PCK v3 索引，验证目录标记、逐条文件标记、载荷校验和、已计划脚本与资源、映射及插件隔离。工具将匹配的模板、PCK 和两份官方许可通知复制到独立候选，按完整文件检查连续材料与十六进制表示。`after_build` 核对实际候选字节、计划、配对及残留证据后，返回单独的 `candidate` 目录。构建证据和映射继续保留在包外。`ENCRYPTION_VERIFIED` 对应本轮本地候选的检查结果。发行签名、正式 P0 生命周期以及发布流程归 M3。 [Windows CNG](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-property-identifiers#bcrypt_message_block_length)
 
 同一命令省略 M2 参数继续运行明文 M1。CI 在 Windows 和 Ubuntu 上检查格式边界、覆盖闸、异常进程记录、租约释放和 `after_build` 绑定。定制模板编译、原生 AES 和本地运行矩阵需要固定 Godot 及便携编译工具链，在 Windows x64 私有工作区验收。
 

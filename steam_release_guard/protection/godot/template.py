@@ -6,7 +6,6 @@ import json
 import os
 import platform
 import shutil
-import struct
 import sys
 import tarfile
 import zipfile
@@ -19,9 +18,12 @@ from ...advanced.common import read_bounded
 from ...operations import Cancelled, GuardError, Operation, safe_error
 from .._io import Rejected, file_ref
 from ..profile import canonical_json
+from ._pairing import require_pairing
 from ._process import run_private
+from ._residue import require_no_key_residue
+from ._template_source import SOURCE_PATCH_SHA256, prepare_split_source
 from .export import host_path
-from .lease import COMPILE_KEY, LocalGodotKeyProvider, asset_lease, child_environment, key_version
+from .lease import LocalGodotKeyProvider, asset_lease, child_environment, key_version
 
 TARGET = "windows-x86_64"
 SOURCE_NAME = "godot-4.6.3-stable"
@@ -34,6 +36,10 @@ PINS = {
     "llvm_mingw": "89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158",
     "scons": "bd9d1c52f908d874eba92a8c0c0a8dcf2ed9f3b88ab956d0fce1da479c4e7126",
 }
+NOTICE_SHA256 = {
+    "LICENSE.txt": "b0435e3b3e4e55238f05f4b306f30524a1b2e20147810d436eaa554fa6855c80",
+    "COPYRIGHT.txt": "b3330849267d56ddd3d62a513817506606c2195034411fe05859f0140bff9d8a",
+}
 BUILD_OPTIONS = (
     "platform=windows", "arch=x86_64", "target=template_release", "use_mingw=yes", "use_llvm=yes",
     "windows_subsystem=console", "optimize=none", "lto=none", "debug_symbols=no", "d3d12=no",
@@ -43,9 +49,11 @@ BUILD_OPTIONS = (
 
 
 def _template_descriptor(artifact, version):
-    return {"schema": 1, "engine": TEMPLATE_VERSION, "target": TARGET, "source_commit": SOURCE_COMMIT,
+    return {"schema": 2, "engine": TEMPLATE_VERSION, "target": TARGET, "source_commit": SOURCE_COMMIT,
             "input_sha256": PINS, "build_options": list(BUILD_OPTIONS), "key_version": asdict(version),
-            "template_sha256": artifact.sha256, "template_size": artifact.size}
+            "source_patch_sha256": SOURCE_PATCH_SHA256, "template_sha256": artifact.sha256, "template_size": artifact.size,
+            "build_pairing_verified": True, "key_residue": {"raw": 0, "hex_lower": 0, "hex_upper": 0},
+            "notice_sha256": NOTICE_SHA256}
 
 
 def template_binding(template, receipt, version):
@@ -64,36 +72,17 @@ def template_binding(template, receipt, version):
     return {**expected, "receipt_sha256": core.digest(raw)}
 
 
-def require_template_key(template, material, *, operation):
-    """Check the pinned compiler's Windows data section for the leased Godot key in memory."""
-    with template.open("rb") as binary:
-        header = binary.read(64)
-        if len(header) != 64 or header[:2] != b"MZ":
-            raise Rejected("TEMPLATE_MISMATCH", "The custom Godot template is not a Windows x64 PE image.")
-        binary.seek(int.from_bytes(header[60:64], "little"))
-        pe = binary.read(24)
-        if len(pe) != 24 or pe[:6] != b"PE\0\0\x64\x86":
-            raise Rejected("TEMPLATE_MISMATCH", "The custom Godot template is not a Windows x64 PE image.")
-        section_count = int.from_bytes(pe[6:8], "little")
-        binary.seek(int.from_bytes(pe[20:22], "little"), os.SEEK_CUR)
-        sections = [binary.read(40) for _ in range(min(section_count, 96))]
-        for section in sections:
-            if len(section) != 40 or section[:8].rstrip(b"\0") != b".data":
-                continue
-            size, offset = struct.unpack_from("<II", section, 16)
-            binary.seek(offset)
-            tail = b""
-            while size:
-                operation.check_cancel()
-                chunk = binary.read(min(size, 1024**2))
-                if not chunk:
-                    break
-                window = tail + chunk
-                if material in window:
-                    return
-                tail = window[-31:]
-                size -= len(chunk)
-    raise Rejected("TEMPLATE_KEY_MISMATCH", "The custom Godot template does not contain the leased asset key.")
+def template_notices(directory):
+    notices = []
+    for name, expected in NOTICE_SHA256.items():
+        path = core.local_path(directory, name)
+        if not path.is_file():
+            raise Rejected("TEMPLATE_MISMATCH", "A required Godot release notice is missing.", path=name)
+        item = file_ref(path)
+        if item.sha256 != expected:
+            raise Rejected("TEMPLATE_MISMATCH", "A required Godot release notice has changed.", path=name)
+        notices.append(item)
+    return tuple(notices)
 
 
 def _extract_source(archive, work, operation):
@@ -154,23 +143,23 @@ def build_template(source_archive, llvm_archive, scons_archive, work, provider, 
               "start_utc": datetime.now(timezone.utc).isoformat(), "exit_code": None}
     try:
         with asset_lease(provider, version, op) as material:
-            env[COMPILE_KEY] = material.hex()
-            try:
-                record["exit_code"], output = run_private(command, host_path(root), env, operation=op, timeout=1800)
-            finally:
-                env.pop(COMPILE_KEY, None)
-            record["key_option_observed"] = b"Compiling Godot with custom `SCRIPT_AES256_ENCRYPTION_KEY`" in output
+            prepare_split_source(root, material, operation=op)
+            record["source_patch_sha256"] = SOURCE_PATCH_SHA256
+            record["exit_code"], _ = run_private(command, host_path(root), env, operation=op, timeout=1800)
             template = root / "bin" / TEMPLATE_NAME
-            if record["exit_code"] != 0 or not record["key_option_observed"] or not template.is_file():
+            if record["exit_code"] != 0 or not template.is_file():
                 raise Rejected("TEMPLATE_BUILD_FAILED", "The pinned Godot build did not produce the requested keyed release template.")
-            require_template_key(template, material, operation=op)
-            version_code, banner = run_private([host_path(template), "--version"], host_path(tmp), env,
+            artifact = file_ref(template)
+            record["key_residue"] = require_no_key_residue(artifact.path, material, operation=op, expected=artifact)
+            version_code, banner = run_private([host_path(artifact.path), "--version"], host_path(tmp), env,
                                                operation=op, timeout=20)
             if version_code != 0 or banner.strip() != TEMPLATE_VERSION.encode("ascii"):
                 raise Rejected("TEMPLATE_MISMATCH", "The compiled Godot template reported an unexpected engine version.")
-            descriptor = _template_descriptor(file_ref(template), version)
-        for name in ("LICENSE.txt", "COPYRIGHT.txt"):
-            shutil.copyfile(root / name, work / name)
+            require_pairing(artifact, version, material, work, operation=op)
+            descriptor = _template_descriptor(artifact, version)
+        for notice in template_notices(root):
+            shutil.copyfile(notice.path, work / notice.path.name)
+        template_notices(work)
         receipt = work / "template.json"
         core.write_json(receipt, descriptor)
         record.update(status="BUILT", template=host_path(template), **descriptor)

@@ -1,4 +1,4 @@
-"""Windows AES-CFB128 primitive for the private Godot PCK observation."""
+"""Windows AES-CFB128 for local Godot PCK validation and template pairing."""
 from __future__ import annotations
 
 import ctypes as c
@@ -8,7 +8,7 @@ from .._io import Rejected
 
 
 @contextmanager
-def pck_decryptor(material):
+def _pck_cipher(material, action):
     try:
         bcrypt = c.WinDLL("bcrypt.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
     except (OSError, AttributeError):
@@ -27,8 +27,8 @@ def pck_decryptor(material):
     set_property = bind("SetProperty", handle, c.c_wchar_p, c.c_void_p, count, count)
     generate_key = bind("GenerateSymmetricKey", handle, ptr, c.c_void_p, count, c.c_void_p, count, count)
     destroy_key = bind("DestroyKey", handle)
-    decrypt = bind("Decrypt", handle, c.c_void_p, count, c.c_void_p, c.c_void_p, count, c.c_void_p,
-                   count, c.POINTER(count), count)
+    crypt = bind(action, handle, c.c_void_p, count, c.c_void_p, c.c_void_p, count, c.c_void_p,
+                 count, c.POINTER(count), count)
 
     def require(status):
         if status != 0:
@@ -47,17 +47,24 @@ def pck_decryptor(material):
         block_length = count(16)
         require(set_property(key, "MessageBlockLength", c.byref(block_length), c.sizeof(block_length), 0))
 
-        def decode(ciphertext, iv):
+        def transform(data, iv):
             feedback = c.create_string_buffer(iv, 16)
-            plain, size = c.create_string_buffer(len(ciphertext)), count()
-            require(decrypt(key, ciphertext, len(ciphertext), None, feedback, len(iv), plain,
-                            len(plain), c.byref(size), 0))
-            if size.value != len(ciphertext):
+            result, size = c.create_string_buffer(len(data)), count()
+            require(crypt(key, data, len(data), None, feedback, len(iv), result, len(result), c.byref(size), 0))
+            if size.value != len(data):
                 raise Rejected("PCK_INVALID", "Godot AES payload returned an unexpected length.")
-            return plain.raw
+            return result.raw
 
-        yield decode
+        yield transform
     finally:
         if key:
             destroy_key(key)
         close_algorithm(algorithm, 0)
+
+
+def pck_decryptor(material):
+    return _pck_cipher(material, "Decrypt")
+
+
+def pck_encryptor(material):
+    return _pck_cipher(material, "Encrypt")
