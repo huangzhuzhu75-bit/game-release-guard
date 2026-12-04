@@ -9,21 +9,21 @@ import struct
 import tempfile
 from contextlib import closing, nullcontext
 from dataclasses import asdict, fields, replace
-from fnmatch import fnmatchcase
 
 from .. import core, project_backup
 from ..advanced.integrity import build_id
 from ..operations import Cancelled, GuardError
 from ._io import Rejected, file_ref, new_file
 from ._native import IO_BLOCK
+from .assets import classify_assets
 from .contracts import IAssetEncryptor
 from .keys import encode_text
 from .models import (
-    AssetManifest, AssetPlan, AssetRecord, ClassifiedAsset, DecryptRequest, DeriveKeyRequest,
+    AssetManifest, AssetPlan, AssetRecord, DecryptRequest, DeriveKeyRequest,
     EncryptedAssets, EncryptRequest, KeyVersion, Result, SealPackRequest, SignRequest,
     UnsignedPack, VerifiedResource,
 )
-from .profile import ID, SLUG, bounded_json_depth, canonical_json, pack_policy_valid, resource_pattern
+from .profile import ID, SLUG, bounded_json_depth, canonical_json, pack_policy_valid
 
 MAGIC = b"GRGPACK\x00"
 HEADER = struct.Struct("<8sHHIQ")
@@ -194,35 +194,7 @@ class GRGPack(IAssetEncryptor):
 
     def classify(self, request, *, operation) -> Result[AssetPlan]:
         try:
-            root = project_backup.safe_path(request.project.root)
-            policy = request.policy
-            if (policy.mode not in {"grgpack", "engine-native", "disabled"}
-                    or any(not resource_pattern(rule.pattern) or rule.classification not in {"high_value", "ordinary"}
-                           or not _token(rule.type, SLUG) for rule in policy.rules)):
-                _reject("Invalid resource classification policy.")
-            seen, paths, entries = set(), set(), []
-            for asset in request.inputs:
-                operation.check_cancel()
-                name = project_backup.relative_name(asset.relative_path)
-                path = _local(asset.source.path, root)
-                if (not _token(asset.file_id) or not _token(asset.type, SLUG) or asset.file_id in seen
-                        or name.casefold() in paths or path != core.local_path(root, name)
-                        or not path.is_file() or path.stat().st_size != asset.source.size
-                        or not _token(asset.source.sha256, HEX_SHA)):
-                    _reject("Invalid, repeated or unbound asset input.")
-                seen.add(asset.file_id)
-                paths.add(name.casefold())
-                matches = [(index, rule) for index, rule in enumerate(policy.rules) if fnmatchcase(name, rule.pattern)]
-                if len(matches) > 1 or (matches and matches[0][1].type != asset.type):
-                    _reject("Ambiguous resource classification or type.")
-                index, classification = None, "ordinary"
-                if matches:
-                    index, rule = matches[0]
-                    classification = rule.classification
-                entries.append(ClassifiedAsset(asset.file_id, asset.type, name, asset.source, classification, index))
-            if policy.mode != "disabled" and not any(entry.classification == "high_value" for entry in entries):
-                _reject("Resource protection requires a selected high-value asset.")
-            return Result.success(AssetPlan(tuple(entries)))
+            return Result.success(classify_assets(request, operation=operation))
         except Exception as error:
             return _failure(error, "classification")
 
@@ -313,6 +285,8 @@ class GRGPack(IAssetEncryptor):
 
     def encrypt(self, request: EncryptRequest, *, operation) -> Result[UnsignedPack]:
         try:
+            if request.assets.native_carrier is not None:
+                _reject("Native carrier assets cannot be encrypted as GRGPack.")
             native = self._native()
             identity, policy = request.identity, request.policy
             _identity(identity)

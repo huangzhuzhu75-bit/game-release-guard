@@ -1,6 +1,7 @@
 """P0 v1 requests, public metadata and structured outcomes."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Generic, Literal, Mapping, TypeVar, Union
@@ -15,6 +16,13 @@ KeyPurpose = Literal["asset", "sign"]
 KeyAccess = Literal["build", "read"]
 Classification = Literal["high_value", "ordinary"]
 CheckStatus = Literal["PASS", "FAIL", "REVIEW", "NOT_VERIFIED", "RECORDED_PASS"]
+NativeCarrierKind = Literal["godot-pck", "unreal-pak"]
+NativeProtectionStage = Literal["build", "encrypt"]
+
+_CARRIERS = {
+    "godot-pck": ("godot", ".pck", ("build",)),
+    "unreal-pak": ("unreal", ".pak", ("build", "encrypt")),
+}
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,58 @@ class FileRef:
 class EvidenceRef:
     path: str
     sha256: str
+
+
+@dataclass(frozen=True)
+class NativeCarrierIdentity:
+    """One engine-owned container and the phase that can protect its contents."""
+
+    kind: NativeCarrierKind
+    protection_stage: NativeProtectionStage
+    project_id: str
+    build_id: str
+    relative_path: str
+
+    def __post_init__(self):
+        carrier = _CARRIERS.get(self.kind)
+        if carrier is None or self.protection_stage not in carrier[2]:
+            raise ValueError("Unsupported native carrier and protection stage.")
+        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", token)
+               for token in (self.project_id, self.build_id)):
+            raise ValueError("Invalid native carrier project or build ID.")
+        parts = self.relative_path.split("/")
+        if (not self.relative_path.endswith(carrier[1])
+                or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", part) or part.endswith(".")
+                       for part in parts)):
+            raise ValueError("Invalid native carrier relative path or extension.")
+
+    @property
+    def engine(self) -> str:
+        return _CARRIERS[self.kind][0]
+
+
+@dataclass(frozen=True)
+class NativeCarrierEvidence:
+    """An artifact observation. Release signatures remain independent of this record."""
+
+    identity: NativeCarrierIdentity
+    artifact: FileRef
+    observed_stage: NativeProtectionStage
+    encryption: Literal["plaintext", "not_verified", "encrypted_verified"]
+    artifact_evidence: tuple[EvidenceRef, ...] = ()
+
+    def __post_init__(self):
+        if (self.observed_stage not in {"build", "encrypt"}
+                or self.encryption not in {"plaintext", "not_verified", "encrypted_verified"}
+                or self.artifact.size <= 0 or not re.fullmatch(r"[0-9a-f]{64}", self.artifact.sha256)
+                or self.artifact.path.name != self.identity.relative_path.rsplit("/", 1)[-1]):
+            raise ValueError("Invalid native carrier artifact observation.")
+        if ((self.observed_stage == "encrypt" and self.identity.protection_stage != "encrypt")
+                or (self.encryption == "encrypted_verified" and self.observed_stage != self.identity.protection_stage)
+                or (self.encryption != "not_verified" and (not self.artifact_evidence
+                    or any(not item.path or not re.fullmatch(r"[0-9a-f]{64}", item.sha256)
+                           for item in self.artifact_evidence)))):
+            raise ValueError("A native carrier protection claim requires evidence from its protection stage.")
 
 
 @dataclass(frozen=True)
@@ -146,6 +206,7 @@ class AdapterCapabilities:
     stages: tuple[str, ...]
     strengths: tuple[Strength, ...] = ("safe", "standard", "strict")
     asset_modes: tuple[str, ...] = ("grgpack", "disabled")
+    native_carriers: tuple[NativeCarrierKind, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -288,11 +349,13 @@ class ClassificationRequest:
     project: Project
     inputs: tuple[AssetInput, ...]
     policy: AssetsPolicy
+    native_carrier: NativeCarrierIdentity | None = None
 
 
 @dataclass(frozen=True)
 class AssetPlan:
     entries: tuple[ClassifiedAsset, ...]
+    native_carrier: NativeCarrierIdentity | None = None
 
 
 @dataclass(frozen=True)
@@ -424,6 +487,7 @@ class ProtectionPlan:
     assets: tuple[PlannedAsset, ...]
     effective_options: Parameters
     required_checks: tuple[str, ...]
+    native_carrier: NativeCarrierIdentity | None = None
 
 
 @dataclass(frozen=True)
@@ -450,6 +514,7 @@ class BuildOutput:
     obfuscation: ObfuscationOutput | None
     generated_assets: tuple[AssetInput, ...]
     evidence: tuple[EvidenceRef, ...]
+    native_carrier: NativeCarrierEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -457,6 +522,7 @@ class FinishBuildRequest:
     prepared: PreparedBuild
     built: BuildOutput
     encrypted: EncryptedAssets | None
+    native_carrier: NativeCarrierEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -464,6 +530,7 @@ class CandidateBuild:
     root: Path
     build_id: str
     private_evidence: tuple[EvidenceRef, ...]
+    native_carrier: NativeCarrierEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -492,6 +559,7 @@ class ArtifactCheck:
     signed_release_manifest: SignedManifestRef
     asset_plan: AssetPlan
     private_map: SymbolMapping | None
+    expected_native_carrier: NativeCarrierIdentity | None = None
 
 
 @dataclass(frozen=True)

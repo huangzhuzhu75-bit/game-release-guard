@@ -21,6 +21,8 @@ class IObfuscator(ABC):
 
 
 class IAssetEncryptor(ABC):
+    """Classify either carrier; encrypt/seal/decrypt below implement the GRGPack lane."""
+
     @abstractmethod
     def classify(self, request: ClassificationRequest, *, operation: Operation) -> Result[AssetPlan]: ...
 
