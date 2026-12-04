@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -16,12 +15,16 @@ from ...advanced.common import read_bounded
 from .._io import Rejected, file_ref
 from ..models import EvidenceRef, NativeCarrierEvidence, ObfuscationOutput, SymbolMapping
 from ..profile import canonical_json
+from ._process import run_private
 from .fork import ADDON, BANNER_VERSION, COMPLETION, GDMAIM, WHITELIST_FILE, install_fork
-from .pck import inspect_plain_pck
+from .lease import EXPORT_KEY, child_environment
+from .pck import inspect_encrypted_pck, inspect_plain_pck
 
 PRESET = "Game Release Guard M1"
+NATIVE_PRESET = "Game Release Guard M2"
 _EDITOR_SECTION = re.compile(r"(?ms)^\[editor_plugins\][ \t]*\n(.*?)(?=^\[|\Z)")
 _ENGINE_ERROR = re.compile(r"(?m)^\s*(?:ERROR|SCRIPT ERROR|USER ERROR):")
+_COMPLETION_COUNT = re.compile(rf"(?m)^{re.escape(COMPLETION)}([1-9]\d{{0,6}})\s*$")
 
 
 def host_path(path):
@@ -35,7 +38,7 @@ def _godot_string(path):
     return json.dumps(host_path(path).replace("\\", "/"), ensure_ascii=False)
 
 
-def staged_changes(project, package, mappings, template, seed, whitelist):
+def staged_changes(project, package, mappings, template, seed, whitelist, *, encryption=None):
     project_backup.disjoint(project.root, mappings)
     project_backup.disjoint(package.parent, mappings)
     project_backup.disjoint(project.root, package.parent)
@@ -74,8 +77,13 @@ inject_name=false
 custom_tokens_enabled=true
 custom_tokens_as_regex_enabled=false
 """
+    preset_name = NATIVE_PRESET if encryption else PRESET
+    include = encryption["include"] if encryption else ""
+    encrypt_directory = bool(encryption and encryption["directory"])
+    description = "Create a standalone AES-256 PCK in Godot Text mode" if encryption else (
+        "Create a standalone plaintext PCK in Godot Text mode")
     preset = f"""[preset.0]
-name="{PRESET}"
+name="{preset_name}"
 platform="Windows Desktop"
 runnable=true
 export_filter="all_resources"
@@ -83,10 +91,10 @@ include_filter=""
 exclude_filter="addons/gdmaim/*,*.gd.map,*ignore_tokens.txt,export_presets.cfg"
 export_path={_godot_string(package)}
 patches=PackedStringArray()
-encryption_include_filters=""
+encryption_include_filters="{include}"
 encryption_exclude_filters=""
-encrypt_pck=false
-encrypt_directory=false
+encrypt_pck={str(bool(encryption)).lower()}
+encrypt_directory={str(encrypt_directory).lower()}
 script_export_mode=0
 
 [preset.0.options]
@@ -97,7 +105,7 @@ binary_format/embed_pck=false
     changes = []
     for name, content, purpose in (
         ("project.godot", text, "Enable the pinned editor export hook in the restored copy"),
-        ("export_presets.cfg", preset, "Create a standalone plaintext PCK in Godot Text mode"),
+        ("export_presets.cfg", preset, description),
         (".gdmaim/.gdignore", "", "Exclude editor-only configuration"),
         (".gdmaim/export.cfg", cfg, "Set seed and out-of-project source map destination"),
         (WHITELIST_FILE, "".join(name + "\n" for name in whitelist), "Preserve explicit names"),
@@ -126,9 +134,8 @@ class Probe:
 def _invoke(label, args, cwd, evidence, *, timeout):
     profile = evidence / "godot-profile"
     profile.mkdir(exist_ok=True)
-    env = dict(os.environ, TMP=host_path(profile), TEMP=host_path(profile), TMPDIR=host_path(profile),
+    env = dict(child_environment(), TMP=host_path(profile), TEMP=host_path(profile), TMPDIR=host_path(profile),
                APPDATA=host_path(profile), LOCALAPPDATA=host_path(profile))
-    env.pop("GODOT_SCRIPT_ENCRYPTION_KEY", None)
     command = [host_path(arg) for arg in args]
     log = evidence / f"{label}.log"
     start = datetime.now(timezone.utc).isoformat()
@@ -150,21 +157,47 @@ def evidence_file(path):
     return EvidenceRef(path.name, core.file_digest(path))
 
 
+def _invoke_encrypted_export(args, cwd, evidence, material, operation):
+    profile = evidence / "godot-profile"
+    env = dict(child_environment(), TMP=host_path(profile), TEMP=host_path(profile), TMPDIR=host_path(profile),
+               APPDATA=host_path(profile), LOCALAPPDATA=host_path(profile))
+    command = [host_path(arg) for arg in args]
+    path = evidence / "export.json"
+    record = {"argv": command, "cwd": host_path(cwd), "start_utc": datetime.now(timezone.utc).isoformat(),
+              "exit_code": None, "raw_output_retained": False}
+    env[EXPORT_KEY] = material.hex()
+    try:
+        record["exit_code"], data = run_private(command, host_path(cwd), env, operation=operation, timeout=150)
+        log = data.decode("utf-8", errors="replace")
+        counts = _COMPLETION_COUNT.findall(log)
+        record.update(godot_banner_observed=f"Godot Engine v{BANNER_VERSION}" in log,
+                      engine_error_observed=bool(_ENGINE_ERROR.search(log)), gdmaim_completion_observed=len(counts) == 1)
+        return record["exit_code"], log
+    finally:
+        env.pop(EXPORT_KEY, None)
+        record["end_utc"] = datetime.now(timezone.utc).isoformat()
+        core.write_json(path, record)
+
+
 def _require_engine_success(status, log, phase):
     if status != 0 or _ENGINE_ERROR.search(log) or f"Godot Engine v{BANNER_VERSION}" not in log:
-        raise Rejected("GODOT_FAILED", f"Godot {phase} failed or emitted an engine error. Inspect the private log.")
+        raise Rejected("GODOT_FAILED", f"Godot {phase} failed or emitted an engine error. Inspect the private evidence.")
 
 
-def export_pack(toolchain, stage, package, mappings, evidence, operation):
+def export_pack(toolchain, stage, package, mappings, evidence, operation, *, material=None):
     install_fork(toolchain.archive, stage)
     cmd = (toolchain.editor_console, "--headless", "--path", stage)
     operation.step("importing restored Godot project")
     status, log = _invoke("import", (*cmd, "--editor", "--import"), stage, evidence, timeout=150)
     _require_engine_success(status, log, "import")
     operation.step("exporting Godot Text PCK")
-    status, log = _invoke("export", (*cmd, "--export-pack", PRESET, package), stage, evidence, timeout=150)
-    _require_engine_success(status, log, "export")
-    counts = re.findall(rf"(?m)^{re.escape(COMPLETION)}([1-9]\d*)\s*$", log)
+    if material is None:
+        status, log = _invoke("export", (*cmd, "--export-pack", PRESET, package), stage, evidence, timeout=150)
+    else:
+        status, log = _invoke_encrypted_export((*cmd, "--export-pack", NATIVE_PRESET, package), stage, evidence,
+                                               material, operation)
+    _require_engine_success(status, log, "export" if material is None else "native export")
+    counts = _COMPLETION_COUNT.findall(log)
     maps = tuple(mappings.glob("*.gd.map"))
     if (len(counts) != 1 or len(maps) != 1 or not package.is_file()
             or tuple(package.parent.iterdir()) != (package,)):
@@ -172,18 +205,27 @@ def export_pack(toolchain, stage, package, mappings, evidence, operation):
     return int(counts[0]), maps[0]
 
 
-def verify_export(workspace, plan, package, mapping_path, exported_script_count):
+def verify_export(workspace, plan, package, mapping_path, exported_script_count, *, material=None, operation=None):
     options = plan.effective_options
     scripts, resources = set(options["scripts"]), set(options["resources"])
     whitelist = options["whitelist"]
     artifact, mapping = file_ref(package), file_ref(mapping_path)
-    indexed = {entry.path: entry for entry in inspect_plain_pck(artifact, mapping_name=mapping_path.name)}
+    if material is None:
+        entries = inspect_plain_pck(artifact, mapping_name=mapping_path.name)
     raw = read_bounded(mapping.path, 128 * 1024**2)
-    if not raw.startswith(b"\xff"):
-        raise Rejected("MAPPING_INVALID", "Expected the uncompressed GDMaim source map.")
+    if not raw.startswith(b"\xff") or core.digest(raw) != mapping.sha256:
+        raise Rejected("MAPPING_INVALID", "Expected the unchanged uncompressed GDMaim source map.")
+    if material is not None:
+        inspection = inspect_encrypted_pck(artifact, mapping_name=mapping_path.name,
+                                           directory_encrypted=options["pck"]["directory"], material=material,
+                                           operation=operation, map_prefix=raw[:128])
+        entries = inspection.entries
+        private_digests = {mapping.sha256, options["toolchain"]["sha256"]["gdbc_windows_x64"]}
+        if any(entry.sha256 in private_digests for entry in entries):
+            raise Rejected("PRIVATE_ARTIFACT", "PCK payload includes the private map or editor extension bytes.")
+    indexed = {entry.path: entry for entry in entries}
     document = json.loads(raw[1:])
-    if (document.get("version") != "2.0" or core.digest(raw) != mapping.sha256
-            or exported_script_count != len(scripts) or "project.binary" not in indexed):
+    if (document.get("version") != "2.0" or exported_script_count != len(scripts) or "project.binary" not in indexed):
         raise Rejected("EXPORT_INCOMPLETE", "GDMaim did not process the planned standalone scripts.")
     outputs = []
     for name in sorted(scripts):
@@ -209,12 +251,23 @@ def verify_export(workspace, plan, package, mapping_path, exported_script_count)
     if not renamed or all(core.file_digest(core.local_path(workspace.project.root, entry.path)) == entry.sha256
                           for entry in outputs):
         raise Rejected("EXPORT_INCOMPLETE", "No renamed symbols and changed script bytes were established.")
+    encrypted = material is not None
+    encryption = "encrypted_verified" if encrypted else "plaintext"
+    record = {"identity": asdict(plan.native_carrier), "encryption": encryption, "sha256": artifact.sha256,
+              "entries": [asdict(entry) for entry in indexed.values()], "script_count": len(outputs),
+              "mapping_sha256": mapping.sha256, "renamed_symbol_count": renamed, "private_entries": []}
+    if encrypted:
+        allowed = set(inspection.encrypted_paths)
+        record.update(schema=1, size=artifact.size, path=host_path(artifact.path), plan_sha256=workspace.plan_sha256,
+                      target=options["target"], key_version=asdict(plan.key_versions[0]), scope=options["pck"],
+                      template=options["template"], header_flags=inspection.header_flags,
+                      encrypted_paths=list(inspection.encrypted_paths), payload_checksums_verified=True)
+        for entry in record["entries"]:
+            entry["encrypted"] = entry["path"] in allowed
     path = workspace.evidence_root / "pck-index.json"
-    core.write_json(path, {"identity": asdict(plan.native_carrier), "encryption": "plaintext", "sha256": artifact.sha256,
-                           "entries": [asdict(entry) for entry in indexed.values()], "script_count": len(outputs),
-                           "mapping_sha256": mapping.sha256, "renamed_symbol_count": renamed, "private_entries": []})
+    core.write_json(path, record)
     evidence = evidence_file(path)
-    native = NativeCarrierEvidence(plan.native_carrier, artifact, "build", "plaintext", (evidence,))
+    native = NativeCarrierEvidence(plan.native_carrier, artifact, "build", encryption, (evidence,))
     obfuscation = ObfuscationOutput((artifact,), SymbolMapping(
         "gdmaim-2.0", mapping, f"0.4.0@{GDMAIM}", plan.source_manifest_sha256,
         core.digest(canonical_json(options)), renamed), (evidence,))

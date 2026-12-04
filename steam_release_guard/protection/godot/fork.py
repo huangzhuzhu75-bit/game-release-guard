@@ -136,8 +136,10 @@ class Toolchain:
     def template_console(self):
         return self.template.with_name(self.template.stem + "_console.exe")
 
-    def verify(self):
-        for role, expected in _PINNED_FILES.items():
+    def verify(self, *, custom_template=False):
+        pins = {role: digest for role, digest in _PINNED_FILES.items()
+                if not custom_template or role not in {"template", "template_console"}}
+        for role, expected in pins.items():
             path = project_backup.safe_path(getattr(self, role))
             if not path.is_file() or core.file_digest(path) != expected:
                 raise Rejected("DEPENDENCY_MISMATCH", f"Godot M1 requires the pinned {role} bytes.",
@@ -145,7 +147,7 @@ class Toolchain:
         return {
             "godot": BANNER_VERSION, "gdmaim": f"0.4.0@{GDMAIM}",
             "gdbc": f"1.2.0@{GDBC}", "godot_cpp": GODOT_CPP,
-            "sha256": {**_PINNED_FILES, "gdbc_windows_x64": _GDBC_SHA},
+            "sha256": {**pins, "gdbc_windows_x64": _GDBC_SHA},
             "fork_sha256": core.digest(canonical_json(_PATCHES)),
         }
 

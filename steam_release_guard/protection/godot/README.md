@@ -1,8 +1,10 @@
-# Godot M1 本地混淆试验
+# Godot 本地混淆与原生 PCK 加密
 
-此入口在核验过的工程恢复件上用固定版本的 GDMaim 改写 GDScript。验收通过后，输出明文 PCK、私有符号映射及探针日志。原生载体类型为 godot-pck，保护发生阶段为 build。P0 的正式入口仍执行 Noop。M1 的 OBFUSCATION_VERIFIED 表示下述本地检查通过。
+此入口在核验过的工程恢复件上用固定版本的 GDMaim 改写 GDScript。原生载体类型为 `godot-pck`，保护发生阶段为 `build`。P0 的正式入口仍执行 Noop。
 
-## 运行
+## M1 明文对照
+
+`OBFUSCATION_VERIFIED` 表示明文 PCK、私有符号映射及本地探针通过下述检查。
 
 准备 Windows x64 的 4.6.3 官方编辑器和发布模板。每个 GUI EXE 都需要同目录的 _console.exe。选择工程外的全新私有工作目录。源工程应禁用已有编辑器插件。准备项目自己的运行探针，可在用户参数中读取 --probe，并在实际场景、输入和资源检查通过时以 0 退出。用 JSON 声明探针的用户参数 arguments 和需要按顺序逐行匹配的 required_output。
 
@@ -14,8 +16,28 @@
 
 静态扫描覆盖可识别的 autoload、导出字段、信号、节点和资源路径及动态名称。它仅解析已识别的字面引用。二进制场景、计算名称与复杂脚本需要结合项目的运行探针复核。
 
+## M2 Windows x64 原生 AES-256
+
+用官方 4.6.3-stable 源码包冷编 Windows x64 模板。构建入口校验 Godot、LLVM-MinGW 和 SCons 输入摘要，使用独立工作目录并附上 Godot 许可与第三方声明。模板编译和导出各使用同一资产密钥版本的单次 `IKeyProvider` 租约。由调用方在私有子进程中提供 `GRG_GODOT_ASSET_KEY_VERSION` 和 `GRG_GODOT_ASSET_KEY_HEX`。后者要求非零的 32 字节密钥，以 64 个十六进制字符输入。调用方应从同一版本提供同一份材料。预览可在没有密钥输入的进程执行。编译和导出子进程分别接收 Godot 支持的密钥环境变量。进程记录保存参数、时间、退出码和固定状态，原始输出留在进程内。定制模板及编译中间物含客户端解密材料，须保存在专用私有目录。 [Godot 4.6 编译密钥](https://docs.godotengine.org/en/4.6/engine_details/development/compiling/compiling_with_script_encryption_key.html) · [Windows 导出](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_windows.html)
+
+```powershell
+python -B -m steam_release_guard.protection.godot.template `
+  --source-archive D:/Tools/Godot/godot-4.6.3-stable.tar.xz `
+  --llvm-zip D:/Tools/Godot/llvm-mingw-20261202-ucrt-x86_64.zip `
+  --scons-wheel D:/Tools/Godot/scons-4.10.1-py3-none-any.whl `
+  --work D:/Private/TemplateM2 --key-version 1
+```
+
+使用构建成功后返回的 EXE 和 `template.json`。在上述 `plan` 和 `build` 命令中把 `--template` 改为该 EXE，并传入 `--template-receipt D:/Private/TemplateM2/template.json --key-version 1`。用同一组参数预览、处理扫描复核项，并按最新计划摘要批准构建。计划绑定精确编辑器、模板 EXE 及收据、密钥版本、全量文件加密范围、目录加密开关和 PCK 候选身份。需要核对明文目录的私有诊断工作单独预览和构建，传入 `--pck-directory-open`，状态为 `ENCRYPTION_DIAGNOSTIC_VERIFIED`。
+
+M2 复用固定 GDMaim Fork、Text 模式、保留名单、固定种子及恢复件配置事务。Godot 导出原生 PCK 时先接收插件改写的脚本和资源，再由引擎加密所有载荷及目录。校验用同一租约读取实际 PCK v3 索引，验证目录标记、逐条文件标记、载荷校验和、已计划脚本与资源、映射及插件隔离。`after_build` 核对 PCK 路径与 SHA-256、计划摘要、模板和版本证据。`ENCRYPTION_VERIFIED` 表示上述本地门槛通过。发行签名、正式 P0 生命周期以及发布流程归 M3。Windows CNG 提供同包 AES-CFB128 检查。 [Windows CNG](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-property-identifiers#bcrypt_message_block_length)
+
+同一命令省略 M2 参数继续运行明文 M1。CI 在 Windows 和 Ubuntu 上检查格式边界、覆盖闸、异常进程记录、租约释放和 `after_build` 绑定。定制模板编译、原生 AES 和本地运行矩阵需要固定 Godot 及便携编译工具链，在 Windows x64 私有工作区验收。
+
 ## 固定版本与许可
 
 - Godot 4.6.3-stable，MIT。编辑器和模板版本为 4.6.3.stable.official.7d41c59c4。使用方在本地提供官方文件。 [官方资产和声明](https://github.com/godotengine/godot/releases/tag/4.6.3-stable) · [4.6 导出接口](https://docs.godotengine.org/en/4.6/classes/class_editorexportplugin.html)
 - GDMaim 0.4.0，MIT，提交 29b0badea3e6e58123549fa331b0cc439cd3405f。fork.py 校验本地 ZIP 后对已固定源码应用精确修改，保留上游符号重写器和导出 hook。修改包括无头导出时省略界面、过滤打包前的编辑器插件元数据，以及写完私有映射后发出完成记录。 [固定上游](https://github.com/cherriesandmochi/gdmaim/tree/29b0badea3e6e58123549fa331b0cc439cd3405f) · [MIT 许可](LICENSE.GDMaim.md)
 - gdbc 1.2.0，MIT，提交 dd07dc05952f08afd189f957f57de30e4502dedf。仅在恢复件中保留已核对的 Windows x64 扩展文件供编辑器加载。Text 模式无需调用 token 编译。其 godot-cpp 依赖为 MIT，提交 abe94570a16e38eec442d1c9acc0c518c479e725。 [固定 gdbc](https://github.com/CodeNameTwister/gdbc/tree/dd07dc05952f08afd189f957f57de30e4502dedf) · [固定 godot-cpp](https://github.com/godotengine/godot-cpp/tree/abe94570a16e38eec442d1c9acc0c518c479e725) · [gdbc 许可](LICENSE.gdbc.md)
+- M2 模板源包内嵌引擎修订 `7d41c59c457bd5a245092b4e7eb2d833e3b3f8c3`，定制模板报告 `4.6.3.stable.custom_build.7d41c59c4`。官方发行 TPZ 与本地编译采用的源包均按固定字节核对。Godot 为 MIT，模板附官方源码包的 `LICENSE.txt`、`COPYRIGHT.txt`。 [正式发行资产](https://github.com/godotengine/godot/releases/tag/4.6.3-stable)
+- 编译使用 LLVM-MinGW `20261202`、LLVM `23.1.7`，Apache-2.0 WITH LLVM-exception。MinGW-w64 含 ZPL-2.1 和分项声明。SCons `4.10.1` 为 MIT。Python 本机实测 `3.12.16`，采用 PSF 许可合集。`template.py` 固定源码包、工具链 ZIP 和 wheel 的摘要，复用本地资产，无安装步骤。 [LLVM-MinGW 发行](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261202) · [MinGW-w64 许可](https://github.com/mingw-w64/mingw-w64/blob/44440eafbd82db5accf0d0adb7ae07caf405a816/COPYING) · [SCons 4.10.1](https://scons.org/doc/4.10.1/HTML/scons-user.html) · [Python 许可](https://docs.python.org/3.12/license.html)

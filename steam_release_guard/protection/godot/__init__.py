@@ -1,1 +1,1 @@
-"""Local Godot 4.6.3 M1 obfuscation trial."""
+"""Local Godot 4.6.3 obfuscation and native PCK protection."""
