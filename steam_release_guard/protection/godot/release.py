@@ -17,7 +17,7 @@ from time import monotonic, perf_counter_ns
 from ... import core, project_backup
 from ...advanced import integrity
 from ...advanced.common import shape
-from ...operations import GuardError
+from ...operations import Cancelled, GuardError
 from .._io import Rejected, file_ref
 from .._native import SODIUM_VERSION, Sodium
 from ..grgpack import RELEASE_DOMAIN
@@ -397,6 +397,19 @@ def _request_window_close(pid: int) -> None:
         pass
 
 
+def _reap_windowed_child(proc) -> None:
+    """Close, terminate if needed, and wait for a spawned windowed child process."""
+    if proc.poll() is None:
+        _request_window_close(proc.pid)
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=5.0)
+    else:
+        proc.wait()
+
+
 def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution="800x600", timeout=None,
                  _verified_root=False):
     """Launch the verified Godot candidate in windowed mode while distribution handles remain held."""
@@ -440,9 +453,9 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
             stderr=subprocess.STDOUT,
         )
         attempt.update(start_count=1, process_id=proc.pid, started_utc=datetime.now(timezone.utc).isoformat())
-        core.write_json(evidence / "runtime-spawn.json", attempt)
-        deadline = None if timeout is None else monotonic() + float(timeout)
         try:
+            core.write_json(evidence / "runtime-spawn.json", attempt)
+            deadline = None if timeout is None else monotonic() + float(timeout)
             while True:
                 wait_slice = 0.2
                 if deadline is not None:
@@ -462,15 +475,28 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
                     break
                 except subprocess.TimeoutExpired:
                     operation.check_cancel()
-        except BaseException:
-            if proc.poll() is None:
-                _request_window_close(proc.pid)
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    proc.terminate()
-                    proc.wait(timeout=5.0)
-            raise
+        except BaseException as error:
+            _reap_windowed_child(proc)
+            attempt.update(
+                status="POST_SPAWN_FAILED",
+                exit_code=proc.returncode,
+                timed_out=timed_out,
+                ended_utc=datetime.now(timezone.utc).isoformat(),
+                elapsed_ms=(perf_counter_ns() - begin) / 1e6,
+                files=gate["files"],
+                failure_reason=type(error).__name__,
+            )
+            try:
+                core.write_json(evidence / "runtime.json", attempt)
+            except (OSError, GuardError):
+                pass
+            if isinstance(error, (Cancelled, KeyboardInterrupt)):
+                raise
+            raise Rejected(
+                "WINDOW_POST_SPAWN_FAILED",
+                f"Windowed launch failed after process start (pid={proc.pid}, start_count=1, exit_code={proc.returncode}); child process was reaped.",
+                path=str(evidence / "runtime-spawn.json"),
+            ) from None
     attempt.update(
         exit_code=proc.returncode,
         timed_out=timed_out,
@@ -480,6 +506,12 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
         files=gate["files"],
     )
     core.write_json(evidence / "runtime.json", attempt)
+    if proc.returncode != 0:
+        raise Rejected(
+            "WINDOW_EXIT_FAILED",
+            f"The verified windowed game exited with code {proc.returncode} (pid={proc.pid}, timed_out={timed_out}).",
+            path=str(evidence / "runtime.json"),
+        )
     return attempt
 
 

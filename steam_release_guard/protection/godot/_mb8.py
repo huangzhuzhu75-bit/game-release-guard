@@ -233,11 +233,12 @@ def _module_file_name(apis, hmodule: int) -> str:
 
 def _load_bound_win64(dll_path: Path, expected_sha256: str, *, _before_load=None) -> Sha256Mb8 | None:
     """Verify and load the pinned DLL while holding read-only locks on file and directory."""
-    apis = _win_apis()
-    path = project_backup.safe_path(dll_path)
+    apis = None
     hmodule = 0
     accepted = False
     try:
+        apis = _win_apis()
+        path = project_backup.safe_path(dll_path)
         with ExitStack() as holds:
             dir_handle = _open_held(apis, path.parent, directory=True, read_data=False)
             holds.callback(apis["CloseHandle"], dir_handle)
@@ -270,7 +271,7 @@ def _load_bound_win64(dll_path: Path, expected_sha256: str, *, _before_load=None
     except (OSError, AttributeError, ValueError, TypeError, Exception):
         return None
     finally:
-        if hmodule and not accepted:
+        if hmodule and not accepted and apis is not None:
             apis["FreeLibrary"](hmodule)
 
 

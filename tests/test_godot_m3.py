@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 
 from steam_release_guard import core
 from steam_release_guard.advanced import integrity
-from steam_release_guard.operations import Cancelled, Operation
+from steam_release_guard.operations import Cancelled, GuardError, Operation
 from steam_release_guard.protection._io import Rejected
 from steam_release_guard.protection._native import Sodium
 from steam_release_guard.protection.godot import _chunks, _mb8
@@ -200,6 +200,32 @@ class GodotChunkWorkerTests(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results = [f.result() for f in [pool.submit(_mb8.load) for _ in range(16)]]
             self.assertTrue(all(r is results[0] for r in results))
+
+    def test_mb8_preflight_guard_error_falls_back_to_hashlib_and_verifies_chunks(self):
+        # Optional helper path preflight rejection must never escape as GuardError;
+        # it falls back to standard hashlib.sha256 and completes full chunk verification.
+        size = _chunks.CHUNK_BYTES
+        data = bytearray(9 * size + 19)
+        data[0] = 0x11
+        data[-1] = 0x22
+        chunks = [
+            {"offset": off, "bytes": min(size, len(data) - off),
+             "sha256": hashlib.sha256(data[off:off + min(size, len(data) - off)]).hexdigest()}
+            for off in range(0, len(data), size)
+        ]
+        with patch.object(_mb8.project_backup, "safe_path", side_effect=GuardError("reparse helper path")):
+            self.assertIsNone(_mb8._load_bound_win64(_mb8._DLL_PATH, _mb8._WIN64_SHA256))
+            with patch.object(_mb8, "_LOADED", False), patch.object(_mb8, "_BACKEND", None):
+                self.assertIsNone(_mb8.load())
+                with memoryview(data) as view:
+                    _chunks._check_chunks(view, chunks, "trial.exe", Operation())
+                    data[0] ^= 1
+                    try:
+                        with self.assertRaises(Rejected) as err:
+                            _chunks._check_chunks(view, chunks, "trial.exe", Operation())
+                        self.assertEqual(err.exception.code, "RELEASE_FILE_CHANGED")
+                    finally:
+                        data[0] ^= 1
 
 
 class GodotReleaseGateTests(unittest.TestCase):
@@ -463,3 +489,110 @@ class GodotReleaseGateTests(unittest.TestCase):
                     evidence=self.manifest.parent / "win-cancel", operation=cancelled, **pins,
                 )
             popen.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows post-spawn cleanup and non-zero exit")
+    def test_windowed_launch_reaps_child_on_spawn_receipt_failure(self):
+        evidence = self.manifest.parent / "win-spawn-fail"
+        pins = {"build_id": "build", "plan_sha256": self.plan, "manifest_sha256": core.digest(self.raw),
+                "sodium": self.sodium, "trust": {self.version: self.public}}
+        events = {"wait": 0, "terminate": 0, "close": 0}
+
+        class HangingProc:
+            pid = 51515
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                events["wait"] += 1
+                if self.returncode is None:
+                    raise __import__("subprocess").TimeoutExpired("trial.exe", timeout)
+                return self.returncode
+
+            def terminate(self):
+                events["terminate"] += 1
+                self.returncode = 1
+
+        real_write = core.write_json
+
+        def fail_spawn_receipt(path, value):
+            if Path(path).name == "runtime-spawn.json":
+                raise OSError("injected spawn receipt failure")
+            return real_write(path, value)
+
+        with (patch("steam_release_guard.protection.godot.release.subprocess.Popen", return_value=HangingProc()) as popen,
+              patch("steam_release_guard.protection.godot.release._request_window_close",
+                    side_effect=lambda _pid: events.__setitem__("close", events["close"] + 1)),
+              patch.object(core, "write_json", side_effect=fail_spawn_receipt)):
+            with self.assertRaises(Rejected) as error:
+                verify_and_launch_window(
+                    self.candidate, self.manifest, self.signature,
+                    evidence=evidence, operation=Operation(), **pins,
+                )
+            popen.assert_called_once()
+        self.assertEqual(error.exception.code, "WINDOW_POST_SPAWN_FAILED")
+        self.assertIn("start_count=1", str(error.exception))
+        self.assertEqual(events["close"], 1)
+        self.assertEqual(events["terminate"], 1)
+        self.assertGreaterEqual(events["wait"], 2)
+        rt_doc = json.loads((evidence / "runtime.json").read_text(encoding="utf-8"))
+        self.assertEqual(rt_doc["status"], "POST_SPAWN_FAILED")
+        self.assertEqual(rt_doc["start_count"], 1)
+        self.assertEqual(rt_doc["process_id"], 51515)
+
+    @unittest.skipUnless(os.name == "nt", "Windows non-zero exit vs voluntary timeout close")
+    def test_windowed_launch_propagates_nonzero_exit_and_distinguishes_voluntary_close(self):
+        pins = {"build_id": "build", "plan_sha256": self.plan, "manifest_sha256": core.digest(self.raw),
+                "sodium": self.sodium, "trust": {self.version: self.public}}
+
+        # Case A: Game exits on its own with exit code 17 -> receipt keeps 17, raises WINDOW_EXIT_FAILED
+        class CrashProc:
+            pid = 61616
+            returncode = 17
+
+            def poll(self):
+                return 17
+
+            def wait(self, timeout=None):
+                return 17
+
+        ev_crash = self.manifest.parent / "win-crash-17"
+        with patch("steam_release_guard.protection.godot.release.subprocess.Popen", return_value=CrashProc()):
+            with self.assertRaises(Rejected) as err:
+                verify_and_launch_window(
+                    self.candidate, self.manifest, self.signature,
+                    evidence=ev_crash, operation=Operation(), **pins,
+                )
+        self.assertEqual(err.exception.code, "WINDOW_EXIT_FAILED")
+        self.assertIn("17", str(err.exception))
+        rt_crash = json.loads((ev_crash / "runtime.json").read_text(encoding="utf-8"))
+        self.assertEqual(rt_crash["exit_code"], 17)
+        self.assertFalse(rt_crash["timed_out"])
+        self.assertEqual(rt_crash["process_id"], 61616)
+
+        # Case B: Voluntary timeout close -> WM_CLOSE causes clean exit 0 -> succeeds with timed_out=True
+        class CleanCloseProc:
+            pid = 71717
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                if self.returncode is None:
+                    raise __import__("subprocess").TimeoutExpired("trial.exe", timeout)
+                return self.returncode
+
+        proc_b = CleanCloseProc()
+        ev_close = self.manifest.parent / "win-timeout-close"
+        with (patch("steam_release_guard.protection.godot.release.subprocess.Popen", return_value=proc_b),
+              patch("steam_release_guard.protection.godot.release._request_window_close",
+                    side_effect=lambda _pid: setattr(proc_b, "returncode", 0))):
+            _gate, attempt = verify_and_launch_window(
+                self.candidate, self.manifest, self.signature,
+                evidence=ev_close, operation=Operation(), timeout=0.05, **pins,
+            )
+        self.assertEqual(attempt["exit_code"], 0)
+        self.assertTrue(attempt["timed_out"])
+        self.assertEqual(attempt["process_id"], 71717)
