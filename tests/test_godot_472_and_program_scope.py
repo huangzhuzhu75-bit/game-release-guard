@@ -14,7 +14,7 @@ from steam_release_guard import core
 from steam_release_guard.operations import Operation
 from steam_release_guard.protection.godot._cng import pck_encryptor
 from steam_release_guard.protection._io import Rejected, file_ref
-from steam_release_guard.protection.godot import _template_source, export, fork, pck, scan, template
+from steam_release_guard.protection.godot import _template_source, export, fork, pck, release, scan, template
 from steam_release_guard.protection.godot.adapter import GodotM1Adapter, NativePckExport
 from steam_release_guard.protection.godot.export import Probe
 from steam_release_guard.protection.godot.lease import key_version
@@ -194,6 +194,74 @@ class Godot472AndProgramScopeTests(unittest.TestCase):
             self.assertIn("disable_3d=no", bound["build_options"])
             with self.assertRaises(Rejected):
                 template.template_binding(tpl_file, receipt, ver, engine="4.6.3")
+
+    def test_persistent_profile_dir_reuses_cache_and_rejects_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "dist"
+            root.mkdir()
+            (root / "trial.exe").write_bytes(b"EXE")
+            profile = base / "player-profile"
+            gate = {"manifest_sha256": "a" * 64, "plan_sha256": "b" * 64, "files": []}
+
+            seen_envs = []
+
+            class DummyProc:
+                pid = 4321
+                returncode = 0
+
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+            def fake_popen(cmd, *, cwd, env, stdin, stdout, stderr):
+                seen_envs.append(dict(env))
+                return DummyProc()
+
+            with mock.patch("steam_release_guard.protection.godot.release.subprocess.Popen", side_effect=fake_popen):
+                ev1 = base / "ev1"
+                ev1.mkdir()
+                core.write_json(ev1 / "runtime-gate.json", gate)
+                att1 = release.run_windowed(root, ev1, Operation(), gate=gate, profile_dir=profile, _verified_root=True)
+                self.assertEqual(att1["profile_mode"], "persistent")
+                self.assertTrue((profile / "tmp").is_dir())
+
+                ev2 = base / "ev2"
+                ev2.mkdir()
+                core.write_json(ev2 / "runtime-gate.json", gate)
+                att2 = release.run_windowed(root, ev2, Operation(), gate=gate, profile_dir=profile, _verified_root=True)
+                self.assertEqual(att2["profile_mode"], "persistent")
+                self.assertEqual(seen_envs[0]["APPDATA"], seen_envs[1]["APPDATA"])
+                self.assertEqual(seen_envs[0]["LOCALAPPDATA"], seen_envs[1]["LOCALAPPDATA"])
+                self.assertNotEqual(ev1, ev2)
+                self.assertTrue((ev1 / "runtime.json").is_file() and (ev2 / "runtime.json").is_file())
+
+                # Overlapping profile_dir inside root or evidence must be rejected
+                ev3 = base / "ev3"
+                ev3.mkdir()
+                core.write_json(ev3 / "runtime-gate.json", gate)
+                with self.assertRaises(Rejected) as bad_root:
+                    release.run_windowed(root, ev3, Operation(), gate=gate, profile_dir=root / "sub", _verified_root=True)
+                self.assertEqual(bad_root.exception.code, "INVALID_LAUNCH_OPTIONS")
+                with self.assertRaises(Rejected) as bad_ev:
+                    release.run_windowed(root, ev3, Operation(), gate=gate, profile_dir=ev3 / "sub", _verified_root=True)
+                self.assertEqual(bad_ev.exception.code, "INVALID_LAUNCH_OPTIONS")
+
+    def test_canonical_image_exclude_filter_matches_source_and_imported_artifacts(self):
+        canonical = (
+            "*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.svg,*.gif,"
+            "*.ctex,*.png.import,*.jpg.import,*.jpeg.import,*.webp.import,"
+            "*.bmp.import,*.tga.import,*.svg.import,*.gif.import"
+        )
+        patterns = pck.parse_exclude_filters(canonical)
+        self.assertTrue(pck.is_excluded_path("synthetic_raw.png", patterns))
+        self.assertTrue(pck.is_excluded_path(".godot/imported/synthetic_imported.png-abc123.ctex", patterns))
+        self.assertTrue(pck.is_excluded_path("synthetic_imported.png.import", patterns))
+        self.assertFalse(pck.is_excluded_path("scripts/table.gd", patterns))
+        self.assertFalse(pck.is_excluded_path("scenes/table.tscn", patterns))
+        self.assertFalse(pck.is_excluded_path("project.binary", patterns))
 
 
 if __name__ == "__main__":

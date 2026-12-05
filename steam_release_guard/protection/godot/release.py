@@ -415,8 +415,19 @@ def _reap_windowed_child(proc) -> None:
         proc.wait()
 
 
+def _checked_profile_dir(profile_dir, *disjoint_paths):
+    try:
+        resolved = project_backup.safe_path(profile_dir)
+        for other in disjoint_paths:
+            if other is not None:
+                project_backup.disjoint(resolved, project_backup.safe_path(other))
+    except (GuardError, OSError):
+        raise Rejected("INVALID_LAUNCH_OPTIONS", "Persistent player profile directory must be a safe path outside release, manifest and evidence.") from None
+    return resolved
+
+
 def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution="800x600", timeout=None,
-                 user_args=(), _verified_root=False):
+                 user_args=(), profile_dir=None, _verified_root=False):
     """Launch the verified Godot candidate in windowed mode while distribution handles remain held."""
     if not isinstance(resolution, str) or not _RESOLUTION.fullmatch(resolution):
         raise Rejected("INVALID_LAUNCH_OPTIONS", "Window resolution must look like 800x600.")
@@ -427,12 +438,27 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
     if not gate_path.is_file():
         raise Rejected("RECEIPT_MISSING", "Durable pre-launch verification receipt is missing.")
     gate_receipt_sha256 = core.file_digest(gate_path)
-    profile = evidence / "runtime-profile"
-    profile.mkdir()
-    env = {name: value for name, value in child_environment().items() if not name.upper().startswith("GODOT_")}
-    env.update({name: host_path(profile) for name in ("APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR")})
     if not _verified_root:
         root = project_backup.safe_path(root)
+    if profile_dir is None:
+        profile = evidence / "runtime-profile"
+        profile.mkdir()
+        tmp_dir = profile
+        profile_mode = "isolated"
+    else:
+        profile = _checked_profile_dir(profile_dir, root, evidence)
+        profile.mkdir(parents=True, exist_ok=True)
+        tmp_dir = profile / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        profile_mode = "persistent"
+    env = {name: value for name, value in child_environment().items() if not name.upper().startswith("GODOT_")}
+    env.update({
+        "APPDATA": host_path(profile),
+        "LOCALAPPDATA": host_path(profile),
+        "TEMP": host_path(tmp_dir),
+        "TMP": host_path(tmp_dir),
+        "TMPDIR": host_path(tmp_dir),
+    })
     command = [host_path(root / "trial.exe"), "--windowed", "--resolution", resolution]
     if user_args:
         command.extend(["--", *user_args])
@@ -440,6 +466,8 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
     begin = perf_counter_ns()
     attempt = {
         "mode": "windowed",
+        "profile_mode": profile_mode,
+        "profile_dir": host_path(profile),
         "start_count": 0,
         "argv": command,
         "cwd": host_path(root),
@@ -523,7 +551,7 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
 
 
 def verify_and_launch_window(root, manifest, signature, *, evidence, operation, new_evidence=True,
-                             resolution="800x600", timeout=None, user_args=(), **pins):
+                             resolution="800x600", timeout=None, user_args=(), profile_dir=None, **pins):
     """Verify Ed25519 + all distribution chunks, persist runtime-gate.json, and launch windowed under the same holds."""
     if os.name != "nt":
         raise Rejected("NOT_VERIFIED", "The Godot windowed launch gate requires a Windows x64 host.")
@@ -536,6 +564,9 @@ def verify_and_launch_window(root, manifest, signature, *, evidence, operation, 
     root, manifest, signature = _release_paths(root, manifest, signature)
     evidence = project_backup.safe_path(evidence)
     project_backup.disjoint(root, evidence)
+    resolved_profile = None
+    if profile_dir is not None:
+        resolved_profile = _checked_profile_dir(profile_dir, root, evidence, manifest, signature)
     if new_evidence:
         if evidence.exists():
             raise Rejected("OUTPUT_EXISTS", "Choose a new private launch evidence directory.")
@@ -547,7 +578,8 @@ def verify_and_launch_window(root, manifest, signature, *, evidence, operation, 
         _candidate_paths(root)
         operation.check_cancel()
         attempt = run_windowed(root, evidence, operation, gate=gate, started_ns=started,
-                               resolution=resolution, timeout=timeout, user_args=user_args, _verified_root=True)
+                               resolution=resolution, timeout=timeout, user_args=user_args,
+                               profile_dir=resolved_profile, _verified_root=True)
         _candidate_paths(root)
         return gate, attempt
 
