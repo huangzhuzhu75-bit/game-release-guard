@@ -24,14 +24,19 @@
 - 加载外来包前检查可信下载渠道、版本绑定与现有签名/来源验证。可一并替换的 hash 清单不是发布者认证；不要声称 Godot 自动验证所有 PCK 的签名。不发明加密器或擅自重写加载器，不删除用户模组功能。
 - 比较包顺序、补丁体积、旧版升级、密钥延续、资源加载和耗时。回退时恢复原 preset 与匹配模板到新副本，保留旧构建和符号。
 
-## 本地保护工具链（Godot 4.6.3 / 4.7.2 已实测）
+## 本地保护工具链（Godot 4.6.3 / 4.7.2）
 
-仓库中的专用本地模块 `python -m steam_release_guard.protection.godot`（含 `plan`、`build` 等命令）提供面向 Windows 的纯程序发布保护管线（已在真实 3D 项目 Godot 4.7.2 完成 M1–M3 端到端与独立复验），并可通过本地 MCP 工具 `grg_godot_scan` 只读扫描：
+仓库提供两套互补入口（区分清晰边界，不混用口径）：
 
-- **M1 扫描与混淆准备**：自动扫描 GDScript 并提取字典字面量键白名单，降低混淆破坏反射/字典访问的风险。
-- **M2 PCK v4 与 AES-256 3D 模板**：支持 Godot 4.6.3 / 4.7.2 PCK v4，`--enable-3d` 自编译 AES-256 模板，支持 `--exclude-assets` 过滤原图、`.ctex` 与 `.import`（纯程序保护、不触碰原美术）。
-- **M3 逐次签验与原生 Win64 启动器**：采用 Ed25519 独立签验清单与 57 KB 确定性原生 Win64 启动器（含路径长度边界检查，防越界写入），保留逐次完整签验并控制外部复开启动开销在 15% 门槛内。
-- **未验证与边界**：冷缓存首次启动性能仍标 `NOT_VERIFIED`；缺匹配编译工具链/自定义模板时 fail-closed，不宣称加密生效；仍不替代服务端校验。
+1. **零 Python 全平台单文件原生版（`grg`，纯 Go 标准库）**：
+   - `grg godot scan`（与 MCP `grg_godot_scan`）：只读扫描 GDScript 并提取字典字面量键白名单。
+   - `grg godot plan` / `grg godot build`：隔离副本导出 Windows PCK v3/v4（支持外部固定版本号 Ed25519 签名 `GRG_RELEASE_SIGNING_SEED_HEX` / `GRG_RELEASE_SIGNING_KEY_VERSION`，严禁临时生成密钥），支持加密/明文 PCK 检查与探针核验。
+   - `grg godot pck-inspect`：纯 Go `crypto/aes` 跨平台解析 PCK v3/v4（支持 `--exclude` 过滤）。
+   - `grg godot verify`：读取**包外独立保存的可信公钥**（`--trusted-public-key`），离线校验 Ed25519 签名、签名版本、清单及每个分发文件的大小与 SHA-256（拒绝包内/包旁公钥）。
+   - **原生版当前不包含**：GDMaim GDScript 符号混淆与玩家端“逐次签验后启动”启动器封装，这两项仍需下方旧 Python 流程。
+2. **旧 Python M1–M3 完整流程（`python -m steam_release_guard.protection.godot`）**：
+   - 包含 **M1 GDMaim 符号混淆**、**M2 `--enable-3d` AES-256 3D 模板编译与 `--exclude-assets`（原图/`.ctex`/`.import`）**、以及 **M3 逐次完整签验 + 57 KB 确定性原生 Win64 玩家启动器**（已在真实 3D 游戏 Godot 4.7.2 通过独立复验，外部复开开销 `< 15%`，17/17 路径边界单测通过）。
+- **未验证与边界**：冷缓存首次启动性能仍标 `NOT_VERIFIED`；缺匹配编译工具链/自定义模板或外部签名密钥时 fail-closed，不宣称加密或签名生效；仍不替代服务端校验。
 
 ## 官方参考
 

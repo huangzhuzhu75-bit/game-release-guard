@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -22,9 +21,11 @@ import (
 )
 
 const (
-	EnvKeyHex     = "GRG_GODOT_ASSET_KEY_HEX"
-	EnvKeyVersion = "GRG_GODOT_ASSET_KEY_VERSION"
-	GodotExportKV = "GODOT_SCRIPT_ENCRYPTION_KEY"
+	EnvKeyHex         = "GRG_GODOT_ASSET_KEY_HEX"
+	EnvKeyVersion     = "GRG_GODOT_ASSET_KEY_VERSION"
+	EnvSignSeedHex    = "GRG_RELEASE_SIGNING_SEED_HEX"
+	EnvSignKeyVersion = "GRG_RELEASE_SIGNING_KEY_VERSION"
+	GodotExportKV     = "GODOT_SCRIPT_ENCRYPTION_KEY"
 )
 
 var (
@@ -32,6 +33,7 @@ var (
 	reEngineErr   = regexp.MustCompile(`(?m)^\s*(?:ERROR|SCRIPT ERROR|USER ERROR):`)
 	reBenignLeak  = regexp.MustCompile(`^\s*ERROR:\s*(?:\d+\s+RID allocations of type .+ were leaked at exit\.|Texture with GL ID of \d+: leaked \d+ bytes\.)\s*$`)
 	reCleanID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	reHex64       = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 )
 
 type ProbeSpec struct {
@@ -40,38 +42,40 @@ type ProbeSpec struct {
 }
 
 type ReleaseOptions struct {
-	ProjectDir       string
-	WorkDir          string
-	EditorPath       string
-	TemplatePath     string
-	TemplateReceipt  string
-	ProbeSpecPath    string
-	ProjectID        string
-	BuildID          string
-	KeyVersion       int
-	PckDirectoryOpen bool
-	ExcludeAssets    string
+	ProjectDir        string
+	WorkDir           string
+	EditorPath        string
+	TemplatePath      string
+	TemplateReceipt   string
+	ProbeSpecPath     string
+	ProjectID         string
+	BuildID           string
+	KeyVersion        int
+	SigningKeyVersion int
+	PckDirectoryOpen  bool
+	ExcludeAssets     string
 }
 
 type ReleasePlan struct {
-	Schema           int         `json:"schema"`
-	ToolVersion      string      `json:"tool_version"`
-	ProjectID        string      `json:"project_id"`
-	BuildID          string      `json:"build_id"`
-	Engine           string      `json:"engine"`
-	EngineBanner     string      `json:"engine_banner"`
-	ProjectRoot      string      `json:"project_root"`
-	WorkDir          string      `json:"work_dir"`
-	EditorPath       string      `json:"editor_path"`
-	EditorSHA256     string      `json:"editor_sha256"`
-	TemplatePath     string      `json:"template_path"`
-	TemplateSHA256   string      `json:"template_sha256"`
-	Encrypted        bool        `json:"encrypted"`
-	KeyVersion       int         `json:"key_version"`
-	DirectoryEncrypt bool        `json:"directory_encrypted"`
-	ExcludeAssets    string      `json:"exclude_assets"`
-	ProbeSpec        *ProbeSpec  `json:"probe_spec,omitempty"`
-	Scan             *ScanResult `json:"scan"`
+	Schema            int         `json:"schema"`
+	ToolVersion       string      `json:"tool_version"`
+	ProjectID         string      `json:"project_id"`
+	BuildID           string      `json:"build_id"`
+	Engine            string      `json:"engine"`
+	EngineBanner      string      `json:"engine_banner"`
+	ProjectRoot       string      `json:"project_root"`
+	WorkDir           string      `json:"work_dir"`
+	EditorPath        string      `json:"editor_path"`
+	EditorSHA256      string      `json:"editor_sha256"`
+	TemplatePath      string      `json:"template_path"`
+	TemplateSHA256    string      `json:"template_sha256"`
+	Encrypted         bool        `json:"encrypted"`
+	KeyVersion        int         `json:"key_version"`
+	SigningKeyVersion int         `json:"signing_key_version"`
+	DirectoryEncrypt  bool        `json:"directory_encrypted"`
+	ExcludeAssets     string      `json:"exclude_assets"`
+	ProbeSpec         *ProbeSpec  `json:"probe_spec,omitempty"`
+	Scan              *ScanResult `json:"scan"`
 }
 
 func resolveConsoleEditor(editor string) string {
@@ -227,25 +231,32 @@ func PlanRelease(opts ReleaseOptions) (*ReleasePlan, string, error) {
 		return nil, "", err
 	}
 
+	if opts.SigningKeyVersion <= 0 {
+		opts.SigningKeyVersion = 1
+	}
+	if opts.SigningKeyVersion > 2147483647 {
+		return nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "Signing key version must be a positive 31-bit integer.")
+	}
 	plan := &ReleasePlan{
-		Schema:           1,
-		ToolVersion:      guard.Version,
-		ProjectID:        opts.ProjectID,
-		BuildID:          opts.BuildID,
-		Engine:           engVer,
-		EngineBanner:     banner,
-		ProjectRoot:      projRoot,
-		WorkDir:          workDir,
-		EditorPath:       editorPath,
-		EditorSHA256:     editorSha,
-		TemplatePath:     tplPath,
-		TemplateSHA256:   tplSha,
-		Encrypted:        opts.KeyVersion > 0,
-		KeyVersion:       opts.KeyVersion,
-		DirectoryEncrypt: opts.KeyVersion > 0 && !opts.PckDirectoryOpen,
-		ExcludeAssets:    strings.TrimSpace(opts.ExcludeAssets),
-		ProbeSpec:        probeSpec,
-		Scan:             scanned,
+		Schema:            1,
+		ToolVersion:       guard.Version,
+		ProjectID:         opts.ProjectID,
+		BuildID:           opts.BuildID,
+		Engine:            engVer,
+		EngineBanner:      banner,
+		ProjectRoot:       projRoot,
+		WorkDir:           workDir,
+		EditorPath:        editorPath,
+		EditorSHA256:      editorSha,
+		TemplatePath:      tplPath,
+		TemplateSHA256:    tplSha,
+		Encrypted:         opts.KeyVersion > 0,
+		KeyVersion:        opts.KeyVersion,
+		SigningKeyVersion: opts.SigningKeyVersion,
+		DirectoryEncrypt:  opts.KeyVersion > 0 && !opts.PckDirectoryOpen,
+		ExcludeAssets:     strings.TrimSpace(opts.ExcludeAssets),
+		ProbeSpec:         probeSpec,
+		Scan:              scanned,
 	}
 	canon, err := guard.CanonicalJSON(plan)
 	if err != nil {
@@ -341,9 +352,48 @@ func filteredChildEnv(profileDir string, extra map[string]string) []string {
 	return env
 }
 
+func consumeSigningKeyFromEnv(expectedVersion int) (ed25519.PrivateKey, ed25519.PublicKey, string, error) {
+	seedHex := strings.TrimSpace(os.Getenv(EnvSignSeedHex))
+	verStr := strings.TrimSpace(os.Getenv(EnvSignKeyVersion))
+	// Immediately remove signing secrets from process environment before any child spawns.
+	_ = os.Unsetenv(EnvSignSeedHex)
+	_ = os.Unsetenv(EnvSignKeyVersion)
+
+	if expectedVersion < 1 || expectedVersion > 2147483647 {
+		return nil, nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "Use a positive 31-bit Godot signing key version.")
+	}
+	if verStr != strconv.Itoa(expectedVersion) {
+		return nil, nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "External signing key version ("+EnvSignKeyVersion+") is missing or does not match --signing-key-version.")
+	}
+	if !reHex64.MatchString(seedHex) {
+		return nil, nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "External 64-hex Ed25519 signing seed ("+EnvSignSeedHex+") is missing or malformed.")
+	}
+	seed, err := hex.DecodeString(seedHex)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "Invalid Ed25519 signing seed.")
+	}
+	nonZero := false
+	for _, b := range seed {
+		if b != 0 {
+			nonZero = true
+			break
+		}
+	}
+	if !nonZero {
+		clear(seed)
+		return nil, nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "Refusing all-zero Ed25519 signing seed.")
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	clear(seed)
+	pub := make(ed25519.PublicKey, ed25519.PublicKeySize)
+	copy(pub, priv.Public().(ed25519.PublicKey))
+	return priv, pub, seedHex, nil
+}
+
 // BuildRelease executes the approved zero-Python Godot export pipeline in an isolated work directory,
 // verifies the exported PCK with pure-Go crypto/aes (or plaintext inspection), runs the optional
-// probe spec on the real exported EXE, and signs a release manifest with pure-Go crypto/ed25519.
+// probe spec on the real exported EXE, and signs the release manifest with an externally supplied
+// versioned Ed25519 signing seed (GRG_RELEASE_SIGNING_SEED_HEX / GRG_RELEASE_SIGNING_KEY_VERSION).
 func BuildRelease(opts ReleaseOptions, approvePlan string) (map[string]any, error) {
 	var result map[string]any
 	err := guard.WithWriterLock("", func() error {
@@ -355,11 +405,21 @@ func BuildRelease(opts ReleaseOptions, approvePlan string) (map[string]any, erro
 			return guard.NewCodedError("PLAN_MISMATCH", "Provided --approve-plan does not match the current plan SHA-256 ("+planSha+").")
 		}
 
+		// Validate external signing key & optional AES key BEFORE creating any work directory (zero leftovers on failure!)
+		signPriv, signPub, signSeedHex, err := consumeSigningKeyFromEnv(plan.SigningKeyVersion)
+		if err != nil {
+			return err
+		}
+		defer clear(signPriv)
+
 		var keyBytes []byte
 		var keyHex string
 		if plan.Encrypted {
 			keyHex = strings.TrimSpace(os.Getenv(EnvKeyHex))
-			if vStr := strings.TrimSpace(os.Getenv(EnvKeyVersion)); vStr != "" {
+			_ = os.Unsetenv(EnvKeyHex)
+			vStr := strings.TrimSpace(os.Getenv(EnvKeyVersion))
+			_ = os.Unsetenv(EnvKeyVersion)
+			if vStr != "" {
 				if v, err := strconv.Atoi(vStr); err != nil || v != plan.KeyVersion {
 					return guard.NewCodedError("KEY_VERSION_MISMATCH", EnvKeyVersion+" does not match --key-version.")
 				}
@@ -368,7 +428,19 @@ func BuildRelease(opts ReleaseOptions, approvePlan string) (map[string]any, erro
 			if err != nil || len(kb) != 32 {
 				return guard.NewCodedError("MISSING_KEY", "Encrypted Godot build requires a 64-hex AES-256 key in "+EnvKeyHex+".")
 			}
+			nonZeroAES := false
+			for _, b := range kb {
+				if b != 0 {
+					nonZeroAES = true
+					break
+				}
+			}
+			if !nonZeroAES {
+				clear(kb)
+				return guard.NewCodedError("MISSING_KEY", "Refusing all-zero AES-256 key.")
+			}
 			keyBytes = kb
+			defer clear(keyBytes)
 		}
 
 		// Require work dir to be absent or empty so prior builds are never clobbered
@@ -439,11 +511,13 @@ binary_format/embed_pck=false
 		exportCmd.Env = filteredChildEnv(envDir, extraEnv)
 		exportOut, exportErr := exportCmd.CombinedOutput()
 		exportLog := string(exportOut)
-		// Scrub key if somehow echoed
-		if keyHex != "" {
-			exportLog = strings.ReplaceAll(exportLog, keyHex, "[REDACTED]")
-			exportLog = strings.ReplaceAll(exportLog, strings.ToLower(keyHex), "[REDACTED]")
-			exportLog = strings.ReplaceAll(exportLog, strings.ToUpper(keyHex), "[REDACTED]")
+		// Scrub secrets if somehow echoed
+		for _, secret := range []string{keyHex, signSeedHex} {
+			if secret != "" {
+				exportLog = strings.ReplaceAll(exportLog, secret, "[REDACTED]")
+				exportLog = strings.ReplaceAll(exportLog, strings.ToLower(secret), "[REDACTED]")
+				exportLog = strings.ReplaceAll(exportLog, strings.ToUpper(secret), "[REDACTED]")
+			}
 		}
 		exportLogPath := filepath.Join(logsDir, "godot-export.log")
 		_ = guard.AtomicWrite(exportLogPath, []byte(exportLog))
@@ -533,25 +607,27 @@ binary_format/embed_pck=false
 			"created_utc":     guard.UTCNow(),
 			"files":           fileList,
 			"pck_entry_count": pckInsp.EntryCount,
+			"signer": map[string]any{
+				"key_id":  "godot-release",
+				"version": plan.SigningKeyVersion,
+				"purpose": "sign",
+			},
 		}
 		manifestBytes, err := guard.CanonicalJSON(manifestObj)
 		if err != nil {
 			return err
 		}
-		pub, priv, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			return err
-		}
 		domain := append([]byte("GRGRelease-v1\x00"), manifestBytes...)
-		sig := ed25519.Sign(priv, domain)
-		if err := VerifyEd25519Release(manifestBytes, sig, pub); err != nil {
+		sig := ed25519.Sign(signPriv, domain)
+		if err := VerifyEd25519Release(manifestBytes, sig, signPub); err != nil {
 			return err
 		}
 
 		manPath := filepath.Join(plan.WorkDir, "release-manifest.json")
 		sigPath := filepath.Join(plan.WorkDir, "release.ed25519")
 		pubPath := filepath.Join(plan.WorkDir, "release-public.json")
-		if err := guard.AtomicWrite(manPath, append(manifestBytes, '\n')); err != nil {
+		// Write exact signed canonical bytes so sha256(release-manifest.json) == manifest_sha256
+		if err := guard.AtomicWrite(manPath, manifestBytes); err != nil {
 			return err
 		}
 		if err := guard.AtomicWrite(sigPath, sig); err != nil {
@@ -560,7 +636,9 @@ binary_format/embed_pck=false
 		if err := guard.WriteJSON(pubPath, map[string]any{
 			"algorithm":       "Ed25519",
 			"domain":          "GRGRelease-v1",
-			"public_key_hex":  hex.EncodeToString(pub),
+			"key_id":          "godot-release",
+			"signer_version":  plan.SigningKeyVersion,
+			"public_key_hex":  hex.EncodeToString(signPub),
 			"manifest_sha256": guard.DigestBytes(manifestBytes),
 			"plan_sha256":     planSha,
 			"build_id":        plan.BuildID,
@@ -569,24 +647,238 @@ binary_format/embed_pck=false
 		}
 
 		result = map[string]any{
-			"status":          "COMPLETE",
-			"project_id":      plan.ProjectID,
-			"build_id":        plan.BuildID,
-			"engine":          plan.Engine,
-			"plan_sha256":     planSha,
-			"copied_sources":  copiedCount,
-			"dist_dir":        distDir,
-			"exe_path":        exePath,
-			"pck_path":        pckPath,
-			"pck_inspection":  pckInsp,
-			"probe":           probeResult,
-			"manifest_path":   manPath,
-			"manifest_sha256": guard.DigestBytes(manifestBytes),
-			"signature_path":  sigPath,
-			"public_key_path": pubPath,
-			"export_log":      exportLogPath,
+			"status":              "COMPLETE",
+			"project_id":          plan.ProjectID,
+			"build_id":            plan.BuildID,
+			"engine":              plan.Engine,
+			"plan_sha256":         planSha,
+			"signing_key_version": plan.SigningKeyVersion,
+			"public_key_hex":      hex.EncodeToString(signPub),
+			"copied_sources":      copiedCount,
+			"dist_dir":            distDir,
+			"exe_path":            exePath,
+			"pck_path":            pckPath,
+			"pck_inspection":      pckInsp,
+			"probe":               probeResult,
+			"manifest_path":       manPath,
+			"manifest_sha256":     guard.DigestBytes(manifestBytes),
+			"signature_path":      sigPath,
+			"public_key_path":     pubPath,
+			"export_log":          exportLogPath,
 		}
 		return nil
 	})
 	return result, err
+}
+
+// VerifyReleaseOptions configures offline cryptographic verification of a signed Godot release.
+type VerifyReleaseOptions struct {
+	DistDir                string
+	ManifestPath           string
+	SignaturePath          string
+	TrustedPublicKeyPath   string
+	ExpectedManifestSHA256 string
+	ExpectedBuildID        string
+}
+
+// VerifyRelease verifies a signed Godot distribution directory against an independently stored
+// external trusted-public.json file (rejecting any public key stored inside or alongside the package).
+func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
+	distDir, err := guard.SafePath(opts.DistDir)
+	if err != nil {
+		return nil, err
+	}
+	manPath, err := guard.SafePath(opts.ManifestPath)
+	if err != nil {
+		return nil, err
+	}
+	sigPath, err := guard.SafePath(opts.SignaturePath)
+	if err != nil {
+		return nil, err
+	}
+	pubPath, err := guard.SafePath(opts.TrustedPublicKeyPath)
+	if err != nil {
+		return nil, err
+	}
+
+	// Enforce external trust boundary: trusted public key must NEVER live inside distDir
+	// or in the same directory as the untrusted manifest/signature (prevents attacker key swap).
+	if guard.IsRelativeTo(pubPath, distDir) {
+		return nil, guard.NewCodedError("UNTRUSTED_KEY_LOCATION", "Trusted public key must be stored outside the distribution directory.")
+	}
+	sameDir := func(a, b string) bool {
+		return strings.EqualFold(filepath.Clean(filepath.Dir(a)), filepath.Clean(filepath.Dir(b)))
+	}
+	if sameDir(pubPath, manPath) || sameDir(pubPath, sigPath) {
+		return nil, guard.NewCodedError("UNTRUSTED_KEY_LOCATION", "Trusted public key must not be loaded from alongside the release manifest or signature.")
+	}
+	if fi, err := os.Stat(distDir); err != nil || !fi.IsDir() {
+		return nil, guard.NewCodedError("RELEASE_DIR_MISSING", "Distribution directory is missing.")
+	}
+
+	// 1) Parse external trusted-public.json
+	pubRaw, err := os.ReadFile(pubPath)
+	if err != nil {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Unable to read external trusted public key file.")
+	}
+	var pubDoc map[string]any
+	pDec := json.NewDecoder(bytes.NewReader(pubRaw))
+	pDec.UseNumber()
+	if err := pDec.Decode(&pubDoc); err != nil {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Invalid JSON in external trusted public key file.")
+	}
+	pubHex, _ := pubDoc["public_key_hex"].(string)
+	if !reHex64.MatchString(pubHex) {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Trusted public key file requires a 64-hex public_key_hex.")
+	}
+	pubBytes, err := hex.DecodeString(pubHex)
+	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Invalid Ed25519 public key bytes.")
+	}
+	nonZeroPub := false
+	for _, b := range pubBytes {
+		if b != 0 {
+			nonZeroPub = true
+			break
+		}
+	}
+	if !nonZeroPub {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Refusing all-zero Ed25519 public key.")
+	}
+	trustedSignerVer, okVer := guard.JSONInt64(pubDoc["signer_version"])
+	if !okVer || trustedSignerVer < 1 || trustedSignerVer > 2147483647 {
+		return nil, guard.NewCodedError("TRUSTED_KEY_INVALID", "Trusted public key file requires a positive integer signer_version.")
+	}
+	trustedBuildID, _ := pubDoc["build_id"].(string)
+	trustedManSha, _ := pubDoc["manifest_sha256"].(string)
+	trustedPlanSha, _ := pubDoc["plan_sha256"].(string)
+
+	// 2) Read manifest & signature (bounded <= 64 MiB)
+	manInfo, err := os.Stat(manPath)
+	if err != nil || manInfo.IsDir() || manInfo.Size() == 0 || manInfo.Size() > 64*1024*1024 {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest is missing, empty, or exceeds 64 MiB.")
+	}
+	manRaw, err := os.ReadFile(manPath)
+	if err != nil {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unable to read release manifest.")
+	}
+	actualManSha := guard.DigestBytes(manRaw)
+	if opts.ExpectedManifestSHA256 != "" {
+		if !reHex64.MatchString(opts.ExpectedManifestSHA256) || !strings.EqualFold(actualManSha, opts.ExpectedManifestSHA256) {
+			return nil, guard.NewCodedError("RELEASE_MANIFEST_PIN_MISMATCH", "Release manifest SHA-256 does not match --expected-manifest-sha256.")
+		}
+	}
+	if trustedManSha != "" && !strings.EqualFold(actualManSha, trustedManSha) {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_PIN_MISMATCH", "Release manifest SHA-256 does not match trusted-public.json manifest_sha256.")
+	}
+
+	sigRaw, err := os.ReadFile(sigPath)
+	if err != nil || len(sigRaw) != ed25519.SignatureSize {
+		return nil, guard.NewCodedError("RELEASE_SIGNATURE_INVALID", "Release signature file is missing or not 64 bytes.")
+	}
+	if err := VerifyEd25519Release(manRaw, sigRaw, pubBytes); err != nil {
+		return nil, err
+	}
+
+	// 3) Parse verified manifest and check schema, signer version, build_id, plan_sha256
+	var man map[string]any
+	mDec := json.NewDecoder(bytes.NewReader(manRaw))
+	mDec.UseNumber()
+	if err := mDec.Decode(&man); err != nil {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Invalid release manifest JSON.")
+	}
+	schema, okSch := guard.JSONInt64(man["schema"])
+	if !okSch || schema != 2 || man["algorithm"] != "SHA256" {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsupported release manifest schema or algorithm.")
+	}
+	signerMap, okSigner := man["signer"].(map[string]any)
+	if !okSigner {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest missing signer metadata.")
+	}
+	signerVer, okSV := guard.JSONInt64(signerMap["version"])
+	if signerMap["key_id"] != "godot-release" || !okSV || signerVer != trustedSignerVer {
+		return nil, guard.NewCodedError("SIGNER_VERSION_MISMATCH", "Manifest signer key_id or version does not match trusted public key.")
+	}
+	manBuildID, _ := man["build_id"].(string)
+	if opts.ExpectedBuildID != "" && manBuildID != opts.ExpectedBuildID {
+		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match --build-id.")
+	}
+	if trustedBuildID != "" && manBuildID != trustedBuildID {
+		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match trusted-public.json build_id.")
+	}
+	manPlanSha, _ := man["plan_sha256"].(string)
+	if trustedPlanSha != "" && !strings.EqualFold(manPlanSha, trustedPlanSha) {
+		return nil, guard.NewCodedError("RELEASE_PLAN_MISMATCH", "Manifest plan_sha256 does not match trusted-public.json plan_sha256.")
+	}
+
+	// 4) Compare distribution directory file-by-file (exact inventory, size, SHA-256)
+	rawFiles, okFiles := man["files"].([]any)
+	if !okFiles || len(rawFiles) == 0 {
+		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest contains no files.")
+	}
+	type expEntry struct {
+		path  string
+		bytes int64
+		sha   string
+	}
+	expected := map[string]expEntry{}
+	for _, rf := range rawFiles {
+		fm, ok := rf.(map[string]any)
+		if !ok {
+			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Malformed file entry in manifest.")
+		}
+		p, okP := fm["path"].(string)
+		sz, okSz := guard.JSONInt64(fm["bytes"])
+		sha, okSha := fm["sha256"].(string)
+		if !okP || !okSz || sz < 0 || !okSha || !reHex64.MatchString(sha) {
+			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Invalid file entry in manifest.")
+		}
+		if err := guard.ValidateRelativePOSIX(p); err != nil {
+			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsafe file path in manifest: "+p)
+		}
+		low := strings.ToLower(p)
+		if _, dup := expected[low]; dup {
+			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Duplicate file entry in manifest: "+p)
+		}
+		expected[low] = expEntry{path: p, bytes: sz, sha: strings.ToLower(sha)}
+	}
+
+	actualPaths, err := guard.WalkFiles(distDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	actualSet := map[string]string{}
+	for _, fp := range actualPaths {
+		rel, _ := filepath.Rel(distDir, fp)
+		posix := filepath.ToSlash(rel)
+		low := strings.ToLower(posix)
+		if _, ok := expected[low]; !ok {
+			return nil, guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Unexpected extra file in distribution directory: "+posix)
+		}
+		actualSet[low] = fp
+	}
+	for low, exp := range expected {
+		fp, ok := actualSet[low]
+		if !ok {
+			return nil, guard.NewCodedError("RELEASE_FILE_MISSING", "Missing file from distribution directory: "+exp.path)
+		}
+		st, err := os.Stat(fp)
+		if err != nil || st.Size() != exp.bytes {
+			return nil, guard.NewCodedError("RELEASE_FILE_CHANGED", "File size mismatch: "+exp.path)
+		}
+		gotSha, err := guard.FileDigest(fp)
+		if err != nil || !strings.EqualFold(gotSha, exp.sha) {
+			return nil, guard.NewCodedError("RELEASE_FILE_CHANGED", "File SHA-256 mismatch: "+exp.path)
+		}
+	}
+
+	return map[string]any{
+		"status":          "VERIFIED",
+		"build_id":        manBuildID,
+		"signer_version":  trustedSignerVer,
+		"public_key_hex":  strings.ToLower(pubHex),
+		"manifest_sha256": actualManSha,
+		"file_count":      len(expected),
+		"dist_dir":        distDir,
+	}, nil
 }

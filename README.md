@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.5.0-go-rc2 · 零 Python 全平台单文件原生版 (`grg`) + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 6–8 MB，无需安装 Python 或任何运行库）即可双击打开本地网页界面、运行 CLI（含 `godot plan/build`、`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 MCP；原有 Python 3.10+ 工具链继续兼容保留。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
+**v0.5.0-go-rc3 · 零 Python 全平台单文件原生版 (`grg`) + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 6–8 MB，无需安装 Python 或任何运行库）即可双击打开本地网页界面、运行 CLI（含 `godot scan/plan/build/verify/pck-inspect` 外部固定版本号 Ed25519 可信签名校验、`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 MCP；GDMaim 混淆与原生 Win64 玩家端“校验后启动”封装仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
 
 [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
@@ -175,7 +175,7 @@ MCP 客户端配置示例（推荐直接填**零 Python 单文件 `grg`**；也�
 
 ## Godot、Cocos Creator 与 GameMaker
 
-- [Godot 4.x](skills/game-release-guard/engines/godot.md)：仓库内置专用本地纯程序保护模块 `python -m steam_release_guard.protection.godot`（`plan`、`build` 等，支持 Godot 4.6.3 / 4.7.2 PCK v4、`--enable-3d` AES-256 模板、GDScript 字典键白名单、`--exclude-assets` 过滤原图/`.ctex`/`.import`、Ed25519 逐次签验与 57 KB 确定性原生 Win64 启动器）及只读 MCP 扫描工具 `grg_godot_scan`，并已通过真实 3D 游戏端到端与独立复验。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
+- [Godot 4.x](skills/game-release-guard/engines/godot.md)：零 Python 单文件 `grg` 提供 `godot scan`、`godot plan`、`godot build`（强制外部固定版本号 Ed25519 签名，支持 PCK v3/v4 导出与探针）、`godot pck-inspect` 与 `godot verify`（仅认包外独立可信公钥，校验签名、清单与全部分发文件）；GDMaim GDScript 混淆与 57 KB 原生 Win64 玩家端“逐次签验后启动”封装仍位于旧 Python 专用模块 `python -m steam_release_guard.protection.godot`（已在真实 3D 游戏 Godot 4.7.2 通过 M1–M3 独立复验），并配合只读 MCP 扫描 `grg_godot_scan`。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
 - [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：AI Skill 指引；Native Encrypt JS 要核验 JSC 与 script-backup 排除，不能套用 Web。
 - [GameMaker](skills/game-release-guard/engines/gamemaker.md)：AI Skill 指引；按 Runtime 和目标评估 YYC，原生编译不等于资源加密。
 

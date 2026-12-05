@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Version        = "0.5.0-go-rc2"
+	Version        = "0.5.0-go-rc3"
 	StateDir       = ".steam-release-guard"
 	PackagingSec   = "/Script/UnrealEd.ProjectPackagingSettings"
 	CryptoSec      = "/Script/CryptoKeys.CryptoKeysSettings"
