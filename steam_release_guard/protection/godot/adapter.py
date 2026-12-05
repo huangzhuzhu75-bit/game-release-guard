@@ -28,15 +28,15 @@ from ._pairing import require_pairing
 from ._pipeline import GodotPckEncryptor, GodotTextObfuscator
 from ._residue import require_no_key_residue
 from .export import evidence_file, export_pack, host_path, launch_probe, require_probe, staged_changes, verify_export
-from .fork import ADDON, ENGINE
+from .fork import ADDON, ENGINE, ENGINE_PROFILES, FEATURE_TO_ENGINE, SUPPORTED_ENGINES
 from .lease import asset_lease, key_version
-from .pck import require_directory_flag
+from .pck import is_excluded_path, parse_exclude_filters, require_directory_flag
 from .scan import IDENTIFIER, declared_symbols, scan_project
 from .template import TARGET, template_binding, template_notices
 
 VERSION = "0.1.0-m1"
 CAPABILITIES = AdapterCapabilities(
-    "godot", VERSION, {ENGINE: ("windows-x86_64",)}, {}, {}, ("before_build", "build"),
+    "godot", VERSION, {ver: ("windows-x86_64",) for ver in SUPPORTED_ENGINES}, {}, {}, ("before_build", "build"),
     asset_modes=("disabled",), native_carriers=("godot-pck",),
 )
 M2_VERSION = "0.2.1-m2"
@@ -51,7 +51,7 @@ _VALUES = {"type": "array", "maxItems": 512, "uniqueItems": True,
 _OPTIONS = {"reviewed": _VALUES, "probe_arguments": _VALUES,
             "probe_output": {**_VALUES, "minItems": 2}, "probe_scene": {"type": "string", "minLength": 1, "maxLength": 512}}
 M3_CAPABILITIES = replace(M2_CAPABILITIES, adapter_version=M3_VERSION, strengths=("safe",),
-                          targets={ENGINE: (M3_PROFILE_TARGET,)},
+                          targets={ver: (M3_PROFILE_TARGET,) for ver in SUPPORTED_ENGINES},
                           options_schema={"type": "object", "additionalProperties": False,
                                           "properties": _OPTIONS, "required": tuple(_OPTIONS)},
                           safe_values={"/strength": ("safe",), "/assets/mode": ("engine-native",),
@@ -74,14 +74,17 @@ class NativePckExport:
     version: KeyVersion
     template_receipt: Path
     directory_encrypted: bool = True
+    exclude_filters: str = ""
 
     def __post_init__(self):
-        if key_version(self.version.version) != self.version or type(self.directory_encrypted) is not bool:
-            raise ValueError("Invalid native PCK asset key version or directory scope.")
+        if (key_version(self.version.version) != self.version or type(self.directory_encrypted) is not bool
+                or not isinstance(self.exclude_filters, str) or any(c in self.exclude_filters for c in '\0\r\n"')):
+            raise ValueError("Invalid native PCK asset key version, directory scope or exclude filters.")
 
     @property
     def scope(self):
-        return {"scheme": "godot-aes-256", "include": "*", "exclude": "", "directory": self.directory_encrypted}
+        return {"scheme": "godot-aes-256", "include": "*", "exclude": self.exclude_filters,
+                "directory": self.directory_encrypted}
 
 
 def _take(result):
@@ -128,6 +131,7 @@ class GodotM1Adapter(IBuildAdapter):
         self.encryptor = GodotPckEncryptor() if formal_profile is not None else None
         self.capabilities = M3_CAPABILITIES if self.encryptor else M2_CAPABILITIES if native else CAPABILITIES
         self.version = self.capabilities.adapter_version
+        self._engine = ENGINE
 
     @property
     def copy_path(self):
@@ -141,19 +145,23 @@ class GodotM1Adapter(IBuildAdapter):
     def mappings(self):
         return core.local_path(self.root, "private/mappings")
 
-    def _toolchain_evidence(self):
+    def _toolchain_evidence(self, engine=None):
+        resolved = engine or self._engine
+        extra = {} if resolved == ENGINE else {"engine": resolved}
         if self.formal_profile:
-            return self.toolchain.verify(custom_template=True, formal=True)
-        return self.toolchain.verify(custom_template=True) if self.native else self.toolchain.verify()
+            return self.toolchain.verify(custom_template=True, formal=True, **extra)
+        return self.toolchain.verify(custom_template=True, **extra) if self.native else self.toolchain.verify(**extra)
 
-    def _template_binding(self):
+    def _template_binding(self, engine=None):
+        resolved = engine or self._engine
         receipt = project_backup.safe_path(self.native.template_receipt)
-        binding = template_binding(self.toolchain.template, receipt, self.native.version)
-        template_notices(receipt.parent)
+        binding = template_binding(self.toolchain.template, receipt, self.native.version, engine=resolved)
+        template_notices(receipt.parent, engine=resolved)
         return binding
 
-    def _candidate_sources(self, template, package):
-        notices = template_notices(project_backup.safe_path(self.native.template_receipt).parent)
+    def _candidate_sources(self, template, package, engine=None):
+        resolved = engine or self._engine
+        notices = template_notices(project_backup.safe_path(self.native.template_receipt).parent, engine=resolved)
         return {"trial.exe": template, _PACKAGE: package, **{notice.path.name: notice for notice in notices}}
 
     def detect(self, request, *, operation) -> Result[DetectedProject]:
@@ -169,10 +177,15 @@ class GodotM1Adapter(IBuildAdapter):
             if not re.search(r"(?m)^\s*config_version\s*=\s*5\s*$", source):
                 raise Rejected("UNSUPPORTED_PROJECT", "M1 requires a Godot project in config format 5.", path="project.godot")
             version = re.search(r'(?m)^\s*config/features\s*=\s*PackedStringArray\("(\d+\.\d+)"', source)
-            if version and version[1] != "4.6":
-                raise Rejected("UNSUPPORTED_PROJECT", "M1 does not migrate project engine versions.", path="project.godot")
-            self._toolchain_evidence()
-            return Result.success(DetectedProject(core.Project(root, "godot", ENGINE, descriptor), self.version, self.capabilities))
+            if version:
+                detected_engine = FEATURE_TO_ENGINE.get(version[1])
+                if detected_engine is None:
+                    raise Rejected("UNSUPPORTED_PROJECT", "M1 does not migrate project engine versions.", path="project.godot")
+            else:
+                detected_engine = ENGINE
+            self._toolchain_evidence(detected_engine)
+            self._engine = detected_engine
+            return Result.success(DetectedProject(core.Project(root, "godot", detected_engine, descriptor), self.version, self.capabilities))
         except (Rejected, GuardError, OSError, ValueError, KeyboardInterrupt) as error:
             return _fail(error, "detect", native=self.native is not None)
 
@@ -188,8 +201,9 @@ class GodotM1Adapter(IBuildAdapter):
         try:
             project = request.detected.project
             project_backup.disjoint(project.root, self.root)
-            if request.detected.adapter_version != self.version or (project.engine, project.version) != ("godot", ENGINE):
+            if request.detected.adapter_version != self.version or project.engine != "godot" or project.version not in SUPPORTED_ENGINES:
                 raise Rejected("PLAN_STALE", "Godot M1 project or adapter identity changed.")
+            self._engine = project.version
             if self.native:
                 project_backup.disjoint(project.root, project_backup.safe_path(self.toolchain.template))
                 project_backup.disjoint(project.root, project_backup.safe_path(self.native.template_receipt))
@@ -231,7 +245,7 @@ class GodotM1Adapter(IBuildAdapter):
             }
             options = {
                 "target": "windows-x86_64", "script_export_mode": "text", "encryption": "disabled", "seed": self.seed,
-                "toolchain": self._toolchain_evidence(), "scripts": scan.scripts, "resources": scan.resources,
+                "toolchain": self._toolchain_evidence(project.version), "scripts": scan.scripts, "resources": scan.resources,
                 "source_files": source_files,
                 "findings": [{**asdict(item), "review_id": item.review_id if item.review else None} for item in scan.findings],
                 "whitelist": whitelist, "manual_preserve": self.preserve, "reviewed": self.reviewed,
@@ -240,7 +254,7 @@ class GodotM1Adapter(IBuildAdapter):
             }
             versions, checks = (), _CHECKS
             if self.native:
-                options.update(encryption="engine-native", pck=self.native.scope, template=self._template_binding())
+                options.update(encryption="engine-native", pck=self.native.scope, template=self._template_binding(project.version))
                 versions, checks = (self.native.version,), (*_CHECKS[:-1], "template-lease", "native-pck-scope",
                                                             "candidate-key-residue", "after-build")
             project_id = request.profile.project_id if formal else request.project_id
@@ -304,8 +318,9 @@ class GodotM1Adapter(IBuildAdapter):
             if plan.native_carrier is None or plan.native_carrier != NativeCarrierIdentity(
                     "godot-pck", "build", plan.native_carrier.project_id, plan.build_id, _PACKAGE):
                 raise Rejected("PLAN_STALE", "Godot carrier identity changed.")
-            if plan.adapter_version != self.version or self._toolchain_evidence() != options["toolchain"]:
+            if plan.adapter_version != self.version or self._toolchain_evidence(workspace.project.version) != options["toolchain"]:
                 raise Rejected("PLAN_STALE", "Godot adapter or dependencies changed after approval.")
+            self._engine = workspace.project.version
             for change in plan.changes:
                 if core.file_digest(core.local_path(workspace.project.root, change.path)) != change.after_sha256:
                     raise Rejected("PLAN_STALE", "Staged Godot configuration changed.", path=change.path)
@@ -321,23 +336,24 @@ class GodotM1Adapter(IBuildAdapter):
             package = core.local_path(workspace.build_root, plan.native_carrier.relative_path)
             def build_and_verify(material=None):
                 count, mapping = export_pack(self.toolchain, staging, package, self.mappings, workspace.evidence_root,
-                                             operation, material=material)
+                                             operation, material=material, engine=workspace.project.version)
                 confirm_sources()
                 carrier, obfuscation = verify_export(workspace, plan, package, mapping, count,
-                                                     material=material, operation=operation)
+                                                     material=material, operation=operation, engine=workspace.project.version)
                 return BuildOutput(workspace.build_root, obfuscation, inputs, carrier.artifact_evidence, carrier)
 
             if not self.native:
                 return Result.success(build_and_verify())
             if self.key_provider is None:
                 raise Rejected("KEY_UNAVAILABLE", "The Godot M2 build requires a versioned asset lease.")
-            self._require_native_plan(plan)
+            self._require_native_plan(plan, workspace.project.version)
             template = file_ref(self.toolchain.template)
             if template.sha256 != options["template"]["template_sha256"]:
                 raise Rejected("TEMPLATE_MISMATCH", "The Godot template changed before export.")
             with asset_lease(self.key_provider, self.native.version, operation) as material:
                 require_no_key_residue(template.path, material, operation=operation, expected=template)
-                require_pairing(template, self.native.version, material, workspace.evidence_root, operation=operation)
+                require_pairing(template, self.native.version, material, workspace.evidence_root, operation=operation,
+                                engine=workspace.project.version)
                 if self.formal_profile:
                     profile = self.formal_profile
                     obfuscator = GodotTextObfuscator(self.toolchain, plan, self.encryptor, package, self.mappings, material)
@@ -351,7 +367,7 @@ class GodotM1Adapter(IBuildAdapter):
                 else:
                     built = build_and_verify(material)
                 inputs_root = core.local_path(self.root, "private/candidate-inputs")
-                sources = self._candidate_sources(template, built.native_carrier.artifact)
+                sources = self._candidate_sources(template, built.native_carrier.artifact, workspace.project.version)
                 stage_and_scan(inputs_root, sources, workspace.evidence_root / "candidate-scan.json",
                                self.native.version, workspace.plan_sha256, material, operation=operation,
                                include_base64=self.formal_profile is not None)
@@ -360,13 +376,13 @@ class GodotM1Adapter(IBuildAdapter):
             return Result.success(replace(built, evidence=evidence, native_carrier=carrier))
         except (Rejected, GuardError, OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
             return _fail(error, "build", native=self.native is not None)
-    def _require_native_plan(self, plan):
+    def _require_native_plan(self, plan, engine=None):
         options = plan.effective_options
         expected_keys = 2 if self.formal_profile else 1
         if (plan.adapter_version != self.version or len(plan.key_versions) != expected_keys
                 or plan.key_versions[0] != self.native.version
                 or options.get("pck") != self.native.scope or options.get("encryption") != "engine-native"
-                or options.get("target") != TARGET or options.get("template") != self._template_binding()):
+                or options.get("target") != TARGET or options.get("template") != self._template_binding(engine)):
             raise Rejected("PLAN_STALE", "The Godot native scope, key version or template differs from approval.")
 
     def after_build(self, request, *, operation):
@@ -375,7 +391,8 @@ class GodotM1Adapter(IBuildAdapter):
         try:
             operation.check_cancel()
             workspace, plan = request.prepared.workspace, request.prepared.plan
-            self._require_native_plan(plan)
+            self._engine = workspace.project.version
+            self._require_native_plan(plan, workspace.project.version)
             built, observed = request.built, request.native_carrier
             if (request.encrypted is not None or observed is None or observed != built.native_carrier
                     or observed.identity != plan.native_carrier or observed.identity.build_id != workspace.run_id
@@ -398,7 +415,8 @@ class GodotM1Adapter(IBuildAdapter):
             evidence = tuple(EvidenceRef(path.name, core.digest(raw)) for path, raw in zip(paths, payloads))
             if evidence != observed.artifact_evidence or evidence != built.evidence:
                 raise Rejected("PCK_EVIDENCE_MISMATCH", "The PCK inspection record differs from the build evidence.")
-            flags = require_directory_flag(observed.artifact, self.native.directory_encrypted)
+            flags = require_directory_flag(observed.artifact, self.native.directory_encrypted,
+                                           engine=workspace.project.version)
             record, pairing, scan = map(json.loads, payloads)
             expected = {"schema": 1, "identity": asdict(plan.native_carrier), "sha256": observed.artifact.sha256,
                         "size": observed.artifact.size, "path": host_path(package), "mapping_sha256": mapping.sha256,
@@ -407,9 +425,13 @@ class GodotM1Adapter(IBuildAdapter):
                         "header_flags": flags, "encryption": "encrypted_verified", "private_entries": [],
                         "payload_checksums_verified": True}
             entries = record["entries"]
+            excluded_patterns = parse_exclude_filters(self.native.scope.get("exclude", ""))
+            expected_encrypted = sorted(entry["path"] for entry in entries
+                                        if not is_excluded_path(entry["path"], excluded_patterns))
+            expected_encrypted_set = set(expected_encrypted)
             if (any(record.get(name) != value for name, value in expected.items()) or not entries
-                    or any(entry.get("encrypted") is not True for entry in entries)
-                    or record.get("encrypted_paths") != sorted(entry["path"] for entry in entries)):
+                    or any(entry.get("encrypted") is not (entry["path"] in expected_encrypted_set) for entry in entries)
+                    or record.get("encrypted_paths") != expected_encrypted):
                 raise Rejected("PCK_EVIDENCE_MISMATCH", "PCK scope, key version, flags or template evidence did not match the build.")
             template = file_ref(self.toolchain.template)
             version = asdict(self.native.version)
@@ -418,7 +440,7 @@ class GodotM1Adapter(IBuildAdapter):
                     "challenge_observed": True, "mount_error_observed": False, "private_desktop": True,
                     "acknowledged_alerts": 0}):
                 raise Rejected("PCK_EVIDENCE_MISMATCH", "The Godot candidate has no matching template pairing proof.")
-            sources = self._candidate_sources(template, observed.artifact)
+            sources = self._candidate_sources(template, observed.artifact, workspace.project.version)
             directory = core.local_path(self.root, "private/candidate-inputs")
             entries = inspect_inventory(directory, sources, operation=operation)
             zero = {"raw": 0, "hex_lower": 0, "hex_upper": 0}
@@ -512,7 +534,7 @@ class GodotM1Adapter(IBuildAdapter):
                 if carrier.encryption != "plaintext":
                     raise Rejected("PLAN_STALE", "M1 requires the approved plaintext carrier.")
                 status, log = launch_probe(self.toolchain, carrier.artifact.path, self.probe, workspace.evidence_root)
-                require_probe(status, log, self.probe)
+                require_probe(status, log, self.probe, banner=ENGINE_PROFILES[original.version]["banner"])
                 evidence = (*built.evidence, evidence_file(workspace.evidence_root / "runtime.log"))
                 state = "OBFUSCATION_VERIFIED"
                 require_preserved(carrier.artifact)

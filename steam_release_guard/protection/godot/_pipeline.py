@@ -21,7 +21,7 @@ class GodotPckEncryptor(IAssetEncryptor):
 
     def export(self, toolchain, workspace, package, mappings, material, operation):
         return export_pack(toolchain, workspace.project.root, package, mappings, workspace.evidence_root,
-                           operation, material=material, formal=True)
+                           operation, material=material, formal=True, engine=workspace.project.version)
 
     def encrypt(self, request, *, operation):
         return self._native_only()

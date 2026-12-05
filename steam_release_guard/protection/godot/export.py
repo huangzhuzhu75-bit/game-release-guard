@@ -16,15 +16,26 @@ from .._io import Rejected, file_ref
 from ..models import EvidenceRef, NativeCarrierEvidence, ObfuscationOutput, SymbolMapping
 from ..profile import canonical_json
 from ._process import run_private
-from .fork import ADDON, ALLOWED_NAMES_FILE, BANNER_VERSION, COMPLETION, GDMAIM, MAP_READY, WHITELIST_FILE, install_fork
+from .fork import ADDON, ALLOWED_NAMES_FILE, BANNER_VERSION, COMPLETION, ENGINE, ENGINE_PROFILES, GDMAIM, MAP_READY, WHITELIST_FILE, install_fork
 from .lease import EXPORT_KEY, child_environment
-from .pck import inspect_encrypted_pck, inspect_plain_pck
+from .pck import inspect_encrypted_pck, inspect_plain_pck, parse_exclude_filters
 
 PRESET = "Game Release Guard M1"
 NATIVE_PRESET = "Game Release Guard M2"
 _EDITOR_SECTION = re.compile(r"(?ms)^\[editor_plugins\][ \t]*\n(.*?)(?=^\[|\Z)")
 _ENGINE_ERROR = re.compile(r"(?m)^\s*(?:ERROR|SCRIPT ERROR|USER ERROR):")
+_BENIGN_SHUTDOWN_LEAK = re.compile(
+    r"^\s*ERROR:\s*(?:\d+\s+RID allocations of type .+ were leaked at exit\.|"
+    r"Texture with GL ID of \d+: leaked \d+ bytes\.)\s*$"
+)
 _COMPLETION_COUNT = re.compile(rf"(?m)^{re.escape(COMPLETION)}([1-9]\d{{0,6}})\s*$")
+
+
+def _has_fatal_engine_error(log: str) -> bool:
+    for line in log.splitlines():
+        if _ENGINE_ERROR.match(line) and not _BENIGN_SHUTDOWN_LEAK.match(line):
+            return True
+    return False
 
 
 def host_path(path):
@@ -79,6 +90,7 @@ custom_tokens_as_regex_enabled=false
 """
     preset_name = NATIVE_PRESET if encryption else PRESET
     include = encryption["include"] if encryption else ""
+    exclude = encryption.get("exclude", "") if encryption else ""
     encrypt_directory = bool(encryption and encryption["directory"])
     description = "Create a standalone AES-256 PCK in Godot Text mode" if encryption else (
         "Create a standalone plaintext PCK in Godot Text mode")
@@ -92,7 +104,7 @@ exclude_filter="addons/gdmaim/*,*.gd.map,*ignore_tokens.txt,export_presets.cfg"
 export_path={_godot_string(package)}
 patches=PackedStringArray()
 encryption_include_filters="{include}"
-encryption_exclude_filters=""
+encryption_exclude_filters="{exclude}"
 encrypt_pck={str(bool(encryption)).lower()}
 encrypt_directory={str(encrypt_directory).lower()}
 script_export_mode=0
@@ -160,7 +172,7 @@ def evidence_file(path):
     return EvidenceRef(path.name, core.file_digest(path))
 
 
-def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal=False):
+def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal=False, banner=BANNER_VERSION):
     profile = evidence / "godot-profile"
     env = dict(child_environment(), TMP=host_path(profile), TEMP=host_path(profile), TMPDIR=host_path(profile),
                APPDATA=host_path(profile), LOCALAPPDATA=host_path(profile))
@@ -173,8 +185,8 @@ def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal
         record["exit_code"], data = run_private(command, host_path(cwd), env, operation=operation, timeout=150)
         log = data.decode("utf-8", errors="replace")
         counts = _COMPLETION_COUNT.findall(log)
-        record.update(godot_banner_observed=f"Godot Engine v{BANNER_VERSION}" in log,
-                      engine_error_observed=bool(_ENGINE_ERROR.search(log)), gdmaim_completion_observed=len(counts) == 1)
+        record.update(godot_banner_observed=f"Godot Engine v{banner}" in log,
+                      engine_error_observed=_has_fatal_engine_error(log), gdmaim_completion_observed=len(counts) == 1)
         if formal:
             record["private_map_before_pack_observed"] = (log.splitlines().count(MAP_READY) == 1
                                                          and 0 <= log.find(MAP_READY) < log.find(COMPLETION))
@@ -188,11 +200,12 @@ def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal
 
 
 def _require_engine_success(status, log, phase, *, banner=BANNER_VERSION):
-    if status != 0 or _ENGINE_ERROR.search(log) or f"Godot Engine v{banner}" not in log:
+    if status != 0 or _has_fatal_engine_error(log) or f"Godot Engine v{banner}" not in log:
         raise Rejected("GODOT_FAILED", f"Godot {phase} failed or emitted an engine error. Inspect the private evidence.")
 
 
-def export_pack(toolchain, stage, package, mappings, evidence, operation, *, material=None, formal=False):
+def export_pack(toolchain, stage, package, mappings, evidence, operation, *, material=None, formal=False, engine=ENGINE):
+    banner = ENGINE_PROFILES[engine]["banner"]
     if formal:
         install_fork(toolchain.archive, stage, formal=True)
     else:
@@ -200,14 +213,14 @@ def export_pack(toolchain, stage, package, mappings, evidence, operation, *, mat
     cmd = (toolchain.editor_console, "--headless", "--path", stage)
     operation.step("importing restored Godot project")
     status, log = _invoke("import", (*cmd, "--editor", "--import"), stage, evidence, timeout=150)
-    _require_engine_success(status, log, "import")
+    _require_engine_success(status, log, "import", banner=banner)
     operation.step("exporting Godot native PCK" if formal else "exporting Godot Text PCK")
     if material is None:
         status, log = _invoke("export", (*cmd, "--export-pack", PRESET, package), stage, evidence, timeout=150)
     else:
         status, log = _invoke_encrypted_export((*cmd, "--export-pack", NATIVE_PRESET, package), stage, evidence,
-                                               material, operation, formal=formal)
-    _require_engine_success(status, log, "export" if material is None else "native export")
+                                               material, operation, formal=formal, banner=banner)
+    _require_engine_success(status, log, "export" if material is None else "native export", banner=banner)
     counts = _COMPLETION_COUNT.findall(log)
     maps = tuple(mappings.glob("*.gd.map"))
     if (len(counts) != 1 or len(maps) != 1 or not package.is_file()
@@ -216,20 +229,24 @@ def export_pack(toolchain, stage, package, mappings, evidence, operation, *, mat
     return int(counts[0]), maps[0]
 
 
-def verify_export(workspace, plan, package, mapping_path, exported_script_count, *, material=None, operation=None):
+def verify_export(workspace, plan, package, mapping_path, exported_script_count, *, material=None, operation=None,
+                  engine=None):
     options = plan.effective_options
+    resolved_engine = engine or options.get("engine_version") or workspace.project.version or ENGINE
     scripts, resources = set(options["scripts"]), set(options["resources"])
     whitelist = options["whitelist"]
     artifact, mapping = file_ref(package), file_ref(mapping_path)
     if material is None:
-        entries = inspect_plain_pck(artifact, mapping_name=mapping_path.name)
+        entries = inspect_plain_pck(artifact, mapping_name=mapping_path.name, engine=resolved_engine)
     raw = read_bounded(mapping.path, 128 * 1024**2)
     if not raw.startswith(b"\xff") or core.digest(raw) != mapping.sha256:
         raise Rejected("MAPPING_INVALID", "Expected the unchanged uncompressed GDMaim source map.")
     if material is not None:
+        excluded_patterns = parse_exclude_filters(options["pck"].get("exclude", ""))
         inspection = inspect_encrypted_pck(artifact, mapping_name=mapping_path.name,
                                            directory_encrypted=options["pck"]["directory"], material=material,
-                                           operation=operation, map_prefix=raw[:128])
+                                           operation=operation, map_prefix=raw[:128], engine=resolved_engine,
+                                           excluded_patterns=excluded_patterns)
         entries = inspection.entries
         private_digests = {mapping.sha256, options["toolchain"]["sha256"]["gdbc_windows_x64"]}
         if any(entry.sha256 in private_digests for entry in entries):

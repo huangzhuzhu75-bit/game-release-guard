@@ -29,6 +29,29 @@ _PINNED_FILES = {
     "template": "91724f15024a3a545e28ccd83134403d31ce2323a38e51c95e4dfa282f732ab6",
     "template_console": "8c0d228f34db4d6a191b9a2247ec8cb595ac33357ac20c985484f21dc845f69c",
 }
+_PINNED_FILES_472 = {
+    "archive": "9d526d3a71f86bc9213dc8a554859c868ec88e0569cd71de8e459be376549fec",
+    "editor": "ab1824f85bfd8e0e4128182c000c4003a3e042245b2967848d089b2a04b22424",
+    "editor_console": "c8f0a6bc45a19b33541501e57f6f7cd972ab18453743266339d495cbbe846643",
+}
+ENGINE_PROFILES = {
+    "4.6.3": {
+        "feature": "4.6",
+        "banner": BANNER_VERSION,
+        "pck_version": 3,
+        "pck_engine": (4, 6, 3),
+        "pins": _PINNED_FILES,
+    },
+    "4.7.2": {
+        "feature": "4.7",
+        "banner": "4.7.2.stable.official.ed1daf0bf",
+        "pck_version": 4,
+        "pck_engine": (4, 7, 2),
+        "pins": _PINNED_FILES_472,
+    },
+}
+FEATURE_TO_ENGINE = {profile["feature"]: version for version, profile in ENGINE_PROFILES.items()}
+SUPPORTED_ENGINES = tuple(ENGINE_PROFILES)
 _GDBC_DLL = "gdbc/windows/gdbc.windows.template_release.x86_64.dll"
 _GDBC_SHA = "6a53f7d9d7131f51a7fc6ddbae362bd698aba45cfb9cf672798ca3c2acac2d1f"
 
@@ -178,8 +201,14 @@ class Toolchain:
     def template_console(self):
         return self.template.with_name(self.template.stem + "_console.exe")
 
-    def verify(self, *, custom_template=False, formal=False):
-        pins = {role: digest for role, digest in _PINNED_FILES.items()
+    def verify(self, *, custom_template=False, formal=False, engine=ENGINE):
+        if engine not in ENGINE_PROFILES:
+            raise Rejected("UNSUPPORTED_PROJECT", f"Unsupported Godot engine version: {engine}")
+        profile = ENGINE_PROFILES[engine]
+        raw_pins = profile["pins"]
+        if not custom_template and "template" not in raw_pins:
+            raise Rejected("DEPENDENCY_MISMATCH", f"Godot {engine} requires a receipt-bound custom release template.", field="template")
+        pins = {role: digest for role, digest in raw_pins.items()
                 if not custom_template or role not in {"template", "template_console"}}
         for role, expected in pins.items():
             path = project_backup.safe_path(getattr(self, role))
@@ -187,7 +216,7 @@ class Toolchain:
                 raise Rejected("DEPENDENCY_MISMATCH", f"Godot M1 requires the pinned {role} bytes.",
                                field=role)
         return {
-            "godot": BANNER_VERSION, "gdmaim": f"0.4.0@{GDMAIM}",
+            "godot": profile["banner"], "gdmaim": f"0.4.0@{GDMAIM}",
             "gdbc": f"1.2.0@{GDBC}", "godot_cpp": GODOT_CPP,
             "sha256": {**pins, "gdbc_windows_x64": _GDBC_SHA},
             "fork_sha256": core.digest(canonical_json([_PATCHES, _FORMAL_PATCHES] if formal else _PATCHES)),

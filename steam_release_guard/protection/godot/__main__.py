@@ -34,17 +34,19 @@ def main(argv=None):
     parser.add_argument("--key-version", type=int, help="explicit version for the native Godot AES-256 trial")
     parser.add_argument("--template-receipt", type=Path, help="private receipt from the keyed template build")
     parser.add_argument("--pck-directory-open", action="store_true", help="encrypt files with a plaintext diagnostic index")
+    parser.add_argument("--exclude-assets", default="", help="comma-separated asset globs excluded from PCK encryption (e.g. *.png,*.jpg)")
     args = parser.parse_args(argv)
     if args.action == "build" and args.approve_plan is None:
         parser.error("build requires --approve-plan with the SHA-256 from plan")
     if (args.key_version is None) != (args.template_receipt is None) or (
-            args.pck_directory_open and args.key_version is None):
+            (args.pck_directory_open or args.exclude_assets) and args.key_version is None):
         parser.error("native PCK scope requires both --key-version and --template-receipt")
     provider = None
     try:
         native = None
         if args.key_version is not None:
-            native = NativePckExport(key_version(args.key_version), args.template_receipt, not args.pck_directory_open)
+            native = NativePckExport(key_version(args.key_version), args.template_receipt,
+                                     not args.pck_directory_open, args.exclude_assets)
             if args.action == "build":
                 provider = LocalGodotKeyProvider.consume_environment(args.key_version)
         spec = json.loads(read_bounded(args.probe_spec, 64 * 1024))

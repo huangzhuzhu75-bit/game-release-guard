@@ -28,9 +28,9 @@ from ._desktop import run_pairing_process
 from ._signing import signing_version
 from .adapter import M3_VERSION
 from .export import Probe, evidence_file, host_path, require_probe
-from .fork import ENGINE
+from .fork import ENGINE, ENGINE_PROFILES, SUPPORTED_ENGINES
 from .lease import child_environment, key_version
-from .template import TARGET, TEMPLATE_VERSION
+from .template import TARGET, TEMPLATE_VERSION, template_version_for
 
 MANIFEST = "release.json"
 SIGNATURE = "release.ed25519"
@@ -64,10 +64,14 @@ def _win_hold_apis():
     return _WIN_HOLD_APIS
 
 
-def release_binding(plan, plan_sha256, signer, after_build_sha256, file_chunks):
+def release_binding(plan, plan_sha256, signer, after_build_sha256, file_chunks, *, engine_version=None):
+    resolved_engine = engine_version
+    if resolved_engine is None:
+        banner = plan.effective_options.get("toolchain", {}).get("godot")
+        resolved_engine = next((ver for ver, prof in ENGINE_PROFILES.items() if prof["banner"] == banner), ENGINE)
     return {"plan_sha256": plan_sha256, "profile_sha256": plan.profile_sha256,
             "source_manifest_sha256": plan.source_manifest_sha256, "after_build_sha256": after_build_sha256,
-            "engine": "godot", "engine_version": ENGINE, "target": TARGET, "adapter_version": M3_VERSION,
+            "engine": "godot", "engine_version": resolved_engine, "target": TARGET, "adapter_version": M3_VERSION,
             "carrier": asdict(plan.native_carrier), "asset_key_version": asdict(plan.key_versions[0]),
             "signer": asdict(signer), "probe": {**plan.effective_options["probe"], "scene": plan.effective_options["scene"]},
             "file_chunks": file_chunks}
@@ -98,8 +102,8 @@ def _binding(document, build_id, plan_sha256):
     shape(metadata, digests | {"engine", "engine_version", "target", "adapter_version",
                                "carrier", "asset_key_version", "signer", "probe"}, {"file_chunks"})
     if (any(not isinstance(metadata[name], str) or not _SHA.fullmatch(metadata[name]) for name in digests)
-            or (metadata["engine"], metadata["engine_version"], metadata["target"], metadata["adapter_version"])
-            != ("godot", ENGINE, TARGET, M3_VERSION)):
+            or (metadata["engine"], metadata["target"], metadata["adapter_version"]) != ("godot", TARGET, M3_VERSION)
+            or metadata["engine_version"] not in SUPPORTED_ENGINES):
         raise ValueError("Invalid native release scope.")
     carrier = NativeCarrierIdentity(**metadata["carrier"])
     if (carrier.kind, carrier.protection_stage, carrier.build_id, carrier.relative_path) != ("godot-pck", "build", build_id, "trial.pck"):
@@ -370,7 +374,8 @@ def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None, _
     core.write_json(evidence / "runtime.json", attempt)
     if alerts or ready is None or attempt["start_count"] != 1:
         raise Rejected("PROBE_FAILED", "The verified candidate did not reach its approved main scene.")
-    require_probe(status, raw.decode("utf-8", errors="replace"), probe, banner=TEMPLATE_VERSION)
+    banner = template_version_for(gate["protection"]["engine_version"]) if gate is not None else TEMPLATE_VERSION
+    require_probe(status, raw.decode("utf-8", errors="replace"), probe, banner=banner)
     return attempt
 
 
@@ -411,7 +416,7 @@ def _reap_windowed_child(proc) -> None:
 
 
 def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution="800x600", timeout=None,
-                 _verified_root=False):
+                 user_args=(), _verified_root=False):
     """Launch the verified Godot candidate in windowed mode while distribution handles remain held."""
     if not isinstance(resolution, str) or not _RESOLUTION.fullmatch(resolution):
         raise Rejected("INVALID_LAUNCH_OPTIONS", "Window resolution must look like 800x600.")
@@ -429,6 +434,8 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
     if not _verified_root:
         root = project_backup.safe_path(root)
     command = [host_path(root / "trial.exe"), "--windowed", "--resolution", resolution]
+    if user_args:
+        command.extend(["--", *user_args])
     log = evidence / "runtime.log"
     begin = perf_counter_ns()
     attempt = {
@@ -516,7 +523,7 @@ def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution
 
 
 def verify_and_launch_window(root, manifest, signature, *, evidence, operation, new_evidence=True,
-                             resolution="800x600", timeout=None, **pins):
+                             resolution="800x600", timeout=None, user_args=(), **pins):
     """Verify Ed25519 + all distribution chunks, persist runtime-gate.json, and launch windowed under the same holds."""
     if os.name != "nt":
         raise Rejected("NOT_VERIFIED", "The Godot windowed launch gate requires a Windows x64 host.")
@@ -540,7 +547,7 @@ def verify_and_launch_window(root, manifest, signature, *, evidence, operation, 
         _candidate_paths(root)
         operation.check_cancel()
         attempt = run_windowed(root, evidence, operation, gate=gate, started_ns=started,
-                               resolution=resolution, timeout=timeout, _verified_root=True)
+                               resolution=resolution, timeout=timeout, user_args=user_args, _verified_root=True)
         _candidate_paths(root)
         return gate, attempt
 

@@ -176,6 +176,10 @@ def _script(path, text):
             yield _reference(path, token, "node_path", _literal([token]))
         elif token.kind == "string" and name.lstrip("&")[1:].startswith(("res://", "uid://")):
             yield _reference(path, token, "resource_path", _literal([token]))
+        elif token.kind == "string" and next_value == ":" and previous in {"{", ","}:
+            key = _literal([token])
+            if key and IDENTIFIER.fullmatch(key):
+                yield Finding(path, token.line, token.column, "dict_key", "Dictionary literal key", (key,), key)
         elif token.kind == "punct" and name in {'"', "'"}:
             yield Finding(path, token.line, token.column, "script_syntax", "Unrecognized string spelling", review=True)
         elif next_value == "(" and previous != "func" and name in _NAMES | _NODES | _RESOURCES | {"Callable"}:

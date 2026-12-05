@@ -36,7 +36,8 @@ def _temporary_probe(root):
                 sleep(0.15)
 
 
-def _probe_pack(marker, material):
+def _probe_pack(marker, material, *, engine="4.6.3"):
+    pck_ver, major, minor, patch = (4, 4, 7, 2) if engine == "4.7.2" else (3, 4, 6, 3)
     files = (
         (b"project.godot", b'config_version=5\n[application]\nrun/main_scene="res://probe.tscn"\n'
                             b'[rendering]\nrenderer/rendering_method="gl_compatibility"\n'),
@@ -59,11 +60,11 @@ def _probe_pack(marker, material):
             payload.extend(region(data, checksum))
         encrypted_index = region(bytes(directory), md5(directory, usedforsecurity=False).digest())
     base = 104
-    return (struct.pack("<4s5I2Q", b"GDPC", 3, 4, 6, 3, 3, base, base + len(payload)) + bytes(64)
+    return (struct.pack("<4s5I2Q", b"GDPC", pck_ver, major, minor, patch, 3, base, base + len(payload)) + bytes(64)
             + payload + struct.pack("<I", len(files)) + encrypted_index)
 
 
-def require_pairing(template, version, material, evidence_root, *, operation):
+def require_pairing(template, version, material, evidence_root, *, operation, engine="4.6.3"):
     """Run the exact template with a package protected by the active lease."""
     receipt = {"template_sha256": template.sha256, "key_version": asdict(version), "exit_code": None,
                "challenge_observed": False, "mount_error_observed": False, "private_desktop": True}
@@ -75,7 +76,7 @@ def require_pairing(template, version, material, evidence_root, *, operation):
             if core.file_digest(image) != template.sha256:
                 raise Rejected("TEMPLATE_MISMATCH", "The Godot template changed before its pairing probe.")
             marker = ("GRG_PAIRING_OK " + token_hex(16)).encode("ascii")
-            sidecar.write_bytes(_probe_pack(marker, material))
+            sidecar.write_bytes(_probe_pack(marker, material, engine=engine))
             path = host_path(folder)
             env = dict(child_environment(), APPDATA=path, LOCALAPPDATA=path, TEMP=path, TMP=path, TMPDIR=path)
             command = [host_path(image), "--headless", "--quit-after", "90"]
