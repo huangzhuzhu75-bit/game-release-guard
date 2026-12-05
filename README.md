@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.4.0rc2 · 三条交付线（本地工具链 + 五引擎 AI Skill + 零依赖本地 MCP）。** 已完成 Godot 4.7.2 真游戏 M1–M3 实测与独立复验、Unity 6 (`6000.6.6f1`) 真项目 P0/P3 实测、UE5 本地规格核验与 10 工具 MCP 协议自测；仍为 Release Candidate，不宣称 Stable / 全引擎全模块已验。通过 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 或 Git 获取源码。[Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 只展示实际发布内容。
+**v0.5.0-go-rc1 · 零 Python 全平台单文件原生版 (`grg`) + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 6–7 MB，无需安装 Python 或任何运行库）即可双击打开本地网页界面、运行 CLI 或接入 MCP；原有 Python 3.10+ 工具链继续兼容保留。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
 
 [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
@@ -33,7 +33,17 @@
 
 **只用 AI？下载 [完整 Skill ZIP](downloads/game-release-guard-skill.zip)，把下方 [通用提示词](#use-with-ai) 交给助手，无需 Python。**
 
-本地工具需要已有 **Python 3.10+**；GUI 另需 `tkinter`。标准库实现，无需 `pip install`，不会自动安装 Python、引擎或保护器。适配面向 Windows / Steam；Linux CI 验证工具逻辑，不代表支持 Linux 游戏构建。
+**想直接在本机任何系统运行（零 Python、单文件 6–7 MB）？** 从 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下载对应平台的单文件原生二进制（`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`）：
+
+```shell
+# Windows 直接双击 grg-windows-amd64.exe 打开本地网页界面，或命令行运行：
+./grg ui
+./grg plan "D:/Games/MyGame-Copy"
+./grg godot scan "D:/Games/MyGodotGame"
+./grg mcp
+```
+
+如需运行原有 Python 版工具链，需要已有 **Python 3.10+**（GUI 另需 `tkinter`），标准库实现无需 `pip install`。适配面向 Windows / Steam；Go 原生版与 Linux/macOS CI 验证工具逻辑，不代表自动安装游戏引擎。
 
 ```shell
 git clone https://github.com/huangzhuzhu75-bit/game-release-guard.git
@@ -134,15 +144,14 @@ python -m steam_release_guard mcp
 - **只读与宿主锁边界**：8 个只读工具均不修改受检工程/发布包，也不生成 HTML/JSON 报告文件；其中 `grg_audit` 为防止并发写入造成脏读，会在宿主锁目录 `SRG_LOCK_DIRECTORY`（默认 `<temp>/steam-release-guard-locks`）首次调用时创建并持有 0 字节协作锁文件 `writer.lock`。
 - **安全约束**：不联网、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
 
-MCP 客户端配置示例（把路径替换为你的本地仓库与 Python）：
+MCP 客户端配置示例（推荐直接填**零 Python 单文件 `grg`**；也可继续用 Python 版 `python -B -m steam_release_guard mcp`）：
 
 ```json
 {
   "mcpServers": {
     "game-release-guard": {
-      "command": "python",
-      "args": ["-B", "-m", "steam_release_guard", "mcp"],
-      "cwd": "D:/path/to/game-release-guard"
+      "command": "D:/path/to/grg-windows-amd64.exe",
+      "args": ["mcp"]
     }
   }
 }

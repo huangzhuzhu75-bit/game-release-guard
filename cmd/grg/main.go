@@ -1,0 +1,470 @@
+// Command grg is the zero-Python, single-binary cross-platform CLI, local MCP
+// server, and embedded local Web UI for Game Release Guard.
+package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/backup"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/godot"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/mcp"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/stage"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/webui"
+)
+
+func emitJSON(command, status string, result any, errMsg *string, code int) int {
+	b, _ := json.MarshalIndent(map[string]any{
+		"schema":       1,
+		"tool_version": guard.Version,
+		"command":      command,
+		"status":       status,
+		"result":       result,
+		"error":        errMsg,
+	}, "", "  ")
+	fmt.Println(string(b))
+	return code
+}
+
+func emitErr(command string, err error) int {
+	msg := err.Error()
+	return emitJSON(command, "ERROR", nil, &msg, 1)
+}
+
+func usage() {
+	fmt.Printf(`Game Release Guard %s — Zero-Python Native Single Binary (Win / macOS / Linux)
+
+Usage:
+  grg <command> [options]
+
+Core commands:
+  mcp                         Run the local zero-dependency MCP JSON-RPC 2.0 stdio server
+  ui [--no-open]              Launch the local loopback Web UI in your browser
+  plan <project> [--encrypt-pak-index]
+  audit <project> [--build <dir>]
+  apply <project> [--encrypt-pak-index] [--dry-run | --yes]
+  rollback <project> [--dry-run | --yes]
+  backup <project> [--backup-dir <dir>] [--dry-run | --yes]
+  backup-verify <backup-dir>
+  backup-restore <backup-dir> --output <new-dir> [--dry-run | --yes]
+  stage <build> --release <dir> --symbols <dir> [--project <dir>] [--dry-run | --yes]
+
+Advanced & engine commands:
+  advanced security-inspect <project>
+  advanced unity-inspect <project> --build <dir>
+  advanced integrity-create <build> --build-id <id> --output <file> [--yes]
+  advanced integrity-verify <build> --manifest <file> --build-id <id> --expected-manifest-sha256 <hex>
+  advanced unreal-plan <project> --config <policy.json>
+  advanced asset-plan <project> --config <policy.json>
+  godot scan <project>
+  godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]
+
+  version | --version         Print version
+`, guard.Version)
+}
+
+func splitFlagsAndPos(args []string, valueFlags map[string]bool) (map[string]string, map[string]bool, []string) {
+	vals := map[string]string{}
+	bools := map[string]bool{}
+	var pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "--") {
+			if k, v, hasEq := strings.Cut(a[2:], "="); hasEq {
+				vals[k] = v
+			} else if valueFlags[a[2:]] && i+1 < len(args) {
+				vals[a[2:]] = args[i+1]
+				i++
+			} else {
+				bools[a[2:]] = true
+			}
+		} else {
+			pos = append(pos, a)
+		}
+	}
+	return vals, bools, pos
+}
+
+func run(args []string) int {
+	if len(args) == 0 {
+		if err := webui.Serve(true); err != nil {
+			fmt.Fprintln(os.Stderr, "ERROR:", err)
+			return 1
+		}
+		return 0
+	}
+	cmd := args[0]
+	rest := args[1:]
+
+	switch cmd {
+	case "-h", "--help", "help":
+		usage()
+		return 0
+	case "--version", "version":
+		fmt.Println(guard.Version)
+		return 0
+	case "mcp":
+		if err := mcp.ServeStdio(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "ERROR:", err)
+			return 1
+		}
+		return 0
+	case "ui", "gui":
+		fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+		noOpen := fs.Bool("no-open", false, "Do not automatically open the browser")
+		_ = fs.Parse(rest)
+		if err := webui.Serve(!*noOpen); err != nil {
+			fmt.Fprintln(os.Stderr, "ERROR:", err)
+			return 1
+		}
+		return 0
+	case "plan":
+		_, bools, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if len(pos) < 1 {
+			return emitErr("plan", guard.NewError("Usage: grg plan <project> [--encrypt-pak-index]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("plan", err)
+		}
+		changes, err := guard.Plan(proj, bools["encrypt-pak-index"])
+		if err != nil {
+			return emitErr("plan", err)
+		}
+		return emitJSON("plan", "PREVIEW", map[string]any{"engine": proj.Engine, "version": proj.Version, "changes": changes}, nil, 0)
+
+	case "audit":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true})
+		if len(pos) < 1 {
+			return emitErr("audit", guard.NewError("Usage: grg audit <project> [--build <dir>]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("audit", err)
+		}
+		rep, err := guard.Audit(proj, vals["build"])
+		if err != nil {
+			return emitErr("audit", err)
+		}
+		code := 0
+		status := "REQUIRES_MANUAL_REVIEW"
+		if rep["automated_gate"] == "failed" {
+			code = 2
+			status = "BLOCKED"
+		}
+		return emitJSON("audit", status, map[string]any{"report": rep}, nil, code)
+
+	case "apply":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"backup-dir": true, "build": true, "report-dir": true})
+		if len(pos) < 1 {
+			return emitErr("apply", guard.NewError("Usage: grg apply <project> [--dry-run | --yes]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("apply", err)
+		}
+		changes, err := guard.Plan(proj, bools["encrypt-pak-index"])
+		if err != nil {
+			return emitErr("apply", err)
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("apply", st, map[string]any{"engine": proj.Engine, "version": proj.Version, "changes": changes}, nil, code)
+		}
+		var fullBkp any
+		if len(changes) > 0 {
+			bkp, err := backup.Create(proj, vals["backup-dir"])
+			if err != nil {
+				return emitErr("apply", err)
+			}
+			fullBkp = bkp
+		}
+		jPath, err := guard.Apply(proj, changes)
+		if err != nil {
+			return emitErr("apply", err)
+		}
+		return emitJSON("apply", "COMPLETE", map[string]any{"journal": jPath, "full_backup": fullBkp, "change_count": len(changes)}, nil, 0)
+
+	case "rollback":
+		_, bools, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if len(pos) < 1 {
+			return emitErr("rollback", guard.NewError("Usage: grg rollback <project> [--dry-run | --yes]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("rollback", err)
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("rollback", st, map[string]any{"project": proj.Root}, nil, code)
+		}
+		jPath, err := guard.Rollback(proj)
+		if err != nil {
+			return emitErr("rollback", err)
+		}
+		return emitJSON("rollback", "COMPLETE", map[string]any{"restored": jPath}, nil, 0)
+
+	case "backup":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"backup-dir": true})
+		if len(pos) < 1 {
+			return emitErr("backup", guard.NewError("Usage: grg backup <project> [--backup-dir <dir>] [--dry-run | --yes]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("backup", err)
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			prev, err := backup.Preview(proj, vals["backup-dir"])
+			if err != nil {
+				return emitErr("backup", err)
+			}
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("backup", st, prev, nil, code)
+		}
+		res, err := backup.Create(proj, vals["backup-dir"])
+		if err != nil {
+			return emitErr("backup", err)
+		}
+		return emitJSON("backup", "COMPLETE", res, nil, 0)
+
+	case "backup-verify":
+		_, _, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if len(pos) < 1 {
+			return emitErr("backup-verify", guard.NewError("Usage: grg backup-verify <backup-dir>"))
+		}
+		res, err := backup.Verify(pos[0])
+		if err != nil {
+			return emitErr("backup-verify", err)
+		}
+		return emitJSON("backup-verify", "VERIFIED", res, nil, 0)
+
+	case "backup-restore":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"output": true})
+		if len(pos) < 1 || vals["output"] == "" {
+			return emitErr("backup-restore", guard.NewError("Usage: grg backup-restore <backup-dir> --output <new-dir> [--dry-run | --yes]"))
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			ver, err := backup.Verify(pos[0])
+			if err != nil {
+				return emitErr("backup-restore", err)
+			}
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("backup-restore", st, map[string]any{"backup": ver, "output": vals["output"]}, nil, code)
+		}
+		res, err := backup.Restore(pos[0], vals["output"])
+		if err != nil {
+			return emitErr("backup-restore", err)
+		}
+		return emitJSON("backup-restore", "COMPLETE", res, nil, 0)
+
+	case "stage":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"release": true, "symbols": true, "project": true})
+		if len(pos) < 1 || vals["release"] == "" || vals["symbols"] == "" {
+			return emitErr("stage", guard.NewError("Usage: grg stage <build> --release <dir> --symbols <dir> [--dry-run | --yes]"))
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			prev, err := stage.Preview(pos[0], vals["release"], vals["symbols"])
+			if err != nil {
+				return emitErr("stage", err)
+			}
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("stage", st, prev, nil, code)
+		}
+		res, err := stage.Stage(pos[0], vals["release"], vals["symbols"], vals["project"])
+		if err != nil {
+			return emitErr("stage", err)
+		}
+		return emitJSON("stage", "COMPLETE", res, nil, 0)
+
+	case "advanced":
+		return runAdvanced(rest)
+
+	case "godot":
+		return runGodot(rest)
+
+	default:
+		return emitErr(cmd, guard.NewError("Unknown command: "+cmd+". Run 'grg --help' for supported commands."))
+	}
+}
+
+func runAdvanced(args []string) int {
+	if len(args) == 0 {
+		return emitErr("advanced", guard.NewError("Missing advanced subcommand."))
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "security-inspect":
+		_, _, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if len(pos) < 1 {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced security-inspect <project>"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		res, err := advanced.SecurityInspect(proj)
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		return emitJSON("advanced", "INSPECTED", res, nil, 0)
+
+	case "unity-inspect":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"build": true})
+		if len(pos) < 1 || vals["build"] == "" {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced unity-inspect <project> --build <dir>"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		res, err := advanced.UnityInspect(proj, vals["build"])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		return emitJSON("advanced", "INSPECTED", res, nil, 0)
+
+	case "integrity-create":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build-id": true, "output": true})
+		if len(pos) < 1 || vals["build-id"] == "" || vals["output"] == "" {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced integrity-create <build> --build-id <id> --output <file> --yes"))
+		}
+		if !bools["yes"] {
+			return emitJSON("advanced", "CONFIRMATION_REQUIRED", map[string]any{"build": pos[0], "output": vals["output"]}, nil, 3)
+		}
+		res, err := advanced.IntegrityCreate(pos[0], vals["build-id"], vals["output"], nil)
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		return emitJSON("advanced", "CREATED", res, nil, 0)
+
+	case "integrity-verify":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"manifest": true, "build-id": true, "expected-manifest-sha256": true})
+		if len(pos) < 1 || vals["manifest"] == "" || vals["build-id"] == "" || vals["expected-manifest-sha256"] == "" {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced integrity-verify <build> --manifest <file> --build-id <id> --expected-manifest-sha256 <hex>"))
+		}
+		res, err := advanced.IntegrityVerify(pos[0], vals["manifest"], vals["build-id"], vals["expected-manifest-sha256"])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		code := 0
+		if res["status"] != "INTEGRITY_MATCH" {
+			code = 2
+		}
+		return emitJSON("advanced", res["status"].(string), res, nil, code)
+
+	case "unreal-plan":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"config": true})
+		if len(pos) < 1 || vals["config"] == "" {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced unreal-plan <project> --config <policy.json>"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		pol, changes, err := advanced.UnrealPlan(proj, vals["config"])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		return emitJSON("advanced", "PREVIEW", map[string]any{"container_policy": pol.ContainerPolicy, "changes": changes}, nil, 0)
+
+	case "asset-plan":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"config": true})
+		if len(pos) < 1 || vals["config"] == "" {
+			return emitErr("advanced", guard.NewError("Usage: grg advanced asset-plan <project> --config <policy.json>"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		res, err := advanced.AssetPlan(proj, vals["config"])
+		if err != nil {
+			return emitErr("advanced", err)
+		}
+		return emitJSON("advanced", "PREVIEW", res, nil, 0)
+
+	default:
+		return emitErr("advanced", guard.NewError("Unknown advanced subcommand: "+sub))
+	}
+}
+
+func runGodot(args []string) int {
+	if len(args) == 0 {
+		return emitErr("godot", guard.NewError("Usage: grg godot <scan|pck-inspect> ..."))
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "scan":
+		_, _, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if len(pos) < 1 {
+			return emitErr("godot", guard.NewError("Usage: grg godot scan <project>"))
+		}
+		res, err := godot.ScanProject(pos[0])
+		if err != nil {
+			return emitErr("godot", err)
+		}
+		return emitJSON("godot", "SCANNED", res, nil, 0)
+
+	case "pck-inspect":
+		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"key-hex": true, "exclude": true})
+		if len(pos) < 1 {
+			return emitErr("godot", guard.NewError("Usage: grg godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]"))
+		}
+		var key []byte
+		if kh := vals["key-hex"]; kh != "" {
+			var err error
+			key, err = hex.DecodeString(kh)
+			if err != nil || len(key) != 32 {
+				return emitErr("godot", guard.NewError("--key-hex must be 64 hex characters (32-byte AES-256 key)."))
+			}
+		}
+		var excl []string
+		if ex := vals["exclude"]; ex != "" {
+			excl = strings.Split(ex, ",")
+		}
+		res, err := godot.InspectPCK(pos[0], key, excl)
+		if err != nil {
+			return emitErr("godot", err)
+		}
+		return emitJSON("godot", "INSPECTED", res, nil, 0)
+
+	default:
+		return emitErr("godot", guard.NewError("Unknown godot subcommand: "+sub))
+	}
+}
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}

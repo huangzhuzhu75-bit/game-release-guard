@@ -1,0 +1,252 @@
+package mcp
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
+)
+
+func sendJSONL(t *testing.T, msgs []any) []any {
+	t.Helper()
+	var in bytes.Buffer
+	for _, m := range msgs {
+		if s, ok := m.(string); ok {
+			in.WriteString(s + "\n")
+		} else {
+			b, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.Write(b)
+			in.WriteByte('\n')
+		}
+	}
+	var out bytes.Buffer
+	if err := ServeStdio(&in, &out); err != nil {
+		t.Fatalf("ServeStdio failed: %v", err)
+	}
+	var resps []any
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var v any
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatalf("invalid json reply %q: %v", line, err)
+		}
+		resps = append(resps, v)
+	}
+	return resps
+}
+
+func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
+	// 1) Protocol contract for both 2024-11-05 and 2025-03-26 (mirrors Astra's check_mcp_contract.py)
+	for _, ver := range []string{"2024-11-05", "2025-03-26"} {
+		msgs := []any{
+			map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": ver}},
+			map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"},
+		}
+		if ver == "2025-03-26" {
+			msgs = append(msgs,
+				[]any{
+					map[string]any{"jsonrpc": "2.0", "id": 401, "method": "ping"},
+					map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"},
+					map[string]any{"jsonrpc": "2.0", "id": 402, "method": "ping"},
+				},
+				[]any{map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}},
+				[]any{},
+			)
+		}
+		msgs = append(msgs,
+			map[string]any{"jsonrpc": "2.0", "id": 600, "method": "tools/call", "params": map[string]any{"name": "unlisted_local_tool", "arguments": map[string]any{}}},
+			map[string]any{"jsonrpc": "2.0", "id": 601, "method": "ping"},
+			map[string]any{"jsonrpc": "2.0", "id": 602, "method": "tools/list"},
+			"{not valid json",
+		)
+		resps := sendJSONL(t, msgs)
+		byID := map[int]map[string]any{}
+		for _, r := range resps {
+			switch v := r.(type) {
+			case map[string]any:
+				if id, ok := v["id"].(float64); ok {
+					byID[int(id)] = v
+				}
+			case []any:
+				for _, item := range v {
+					m := item.(map[string]any)
+					if id, ok := m["id"].(float64); ok {
+						byID[int(id)] = m
+					}
+				}
+			}
+		}
+		if got := byID[1]["result"].(map[string]any)["protocolVersion"]; got != ver {
+			t.Fatalf("version %s: got handshake %v", ver, got)
+		}
+		if ver == "2025-03-26" {
+			batch, ok := resps[1].([]any)
+			if !ok || len(batch) != 2 {
+				t.Fatalf("expected 2-item batch reply, got %#v", resps[1])
+			}
+			if _, ok := byID[401]["result"].(map[string]any); !ok {
+				t.Fatalf("missing 401 result: %#v", byID[401])
+			}
+			if _, ok := byID[402]["result"].(map[string]any); !ok {
+				t.Fatalf("missing 402 result: %#v", byID[402])
+			}
+			emptyErr := resps[2].(map[string]any)["error"].(map[string]any)["code"].(float64)
+			if int(emptyErr) != -32600 {
+				t.Fatalf("expected -32600 for empty batch, got %v", emptyErr)
+			}
+		}
+		// Unknown tool MUST be top-level JSON-RPC error -32602
+		if _, hasRes := byID[600]["result"]; hasRes {
+			t.Fatalf("version %s: unknown tool must not return result: %#v", ver, byID[600])
+		}
+		errObj, ok := byID[600]["error"].(map[string]any)
+		if !ok || int(errObj["code"].(float64)) != -32602 {
+			t.Fatalf("version %s: expected -32602 for unknown tool, got %#v", ver, byID[600])
+		}
+		if _, ok := byID[601]["result"].(map[string]any); !ok {
+			t.Fatalf("ping 601 failed: %#v", byID[601])
+		}
+		tools := byID[602]["result"].(map[string]any)["tools"].([]any)
+		if len(tools) != 10 {
+			t.Fatalf("expected 10 tools, got %d", len(tools))
+		}
+	}
+
+	// 2) Content-Length framed transport
+	req := `{"jsonrpc":"2.0","id":9,"method":"ping"}`
+	framed := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(req), req)
+	var out bytes.Buffer
+	if err := ServeStdio(strings.NewReader(framed), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "Content-Length: ") {
+		t.Fatalf("expected Content-Length response, got %q", out.String())
+	}
+}
+
+func TestMCPAll10ToolsConsentGatesAndAuditLock(t *testing.T) {
+	tmp := t.TempDir()
+	lockDir := filepath.Join(tmp, "locks")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SRG_LOCK_DIRECTORY", lockDir)
+
+	// 1) Godot project
+	gproj := filepath.Join(tmp, "godot_proj")
+	_ = os.MkdirAll(gproj, 0o755)
+	_ = os.WriteFile(filepath.Join(gproj, "project.godot"), []byte("config_version=5\n[application]\nrun/main_scene=\"res://main.tscn\"\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gproj, "main.gd"), []byte("extends Node3D\nfunc f(): return {\"kind\": 1, \"rank\": 2}\n"), 0o644)
+
+	gdPayload, gdErr := ExecuteTool("grg_godot_scan", map[string]any{"project": gproj})
+	if gdErr {
+		t.Fatalf("grg_godot_scan failed: %#v", gdPayload)
+	}
+	wl := gdPayload["whitelist"].([]string)
+	if !strings.Contains(strings.Join(wl, ","), "kind") || !strings.Contains(strings.Join(wl, ","), "rank") {
+		t.Fatalf("expected dict keys in whitelist, got %v", wl)
+	}
+
+	// 2) Unity 6 project + packaged build
+	uproj := filepath.Join(tmp, "unity6")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(uproj, "Assets", "Game.cs"), []byte("public class Game { public int coins = 10; void Add(){ coins += 5; } }\n"), 0o644)
+
+	// grg_plan, grg_security_inspect, grg_audit
+	if p, isErr := ExecuteTool("grg_plan", map[string]any{"project": uproj}); isErr || p["engine"] != "unity" {
+		t.Fatalf("grg_plan failed: %#v", p)
+	}
+	if p, isErr := ExecuteTool("grg_security_inspect", map[string]any{"project": uproj}); isErr {
+		t.Fatalf("grg_security_inspect failed: %#v", p)
+	}
+	if p, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj}); isErr || p["engine"] != "unity" {
+		t.Fatalf("grg_audit failed: %#v", p)
+	}
+	// Verify writer.lock is 0 bytes in lockDir and no reports written in uproj
+	st, err := os.Stat(filepath.Join(lockDir, "writer.lock"))
+	if err != nil || st.Size() != 0 {
+		t.Fatalf("expected 0-byte writer.lock, got err=%v size=%v", err, st)
+	}
+	if _, err := os.Stat(filepath.Join(uproj, guard.StateDir)); !os.IsNotExist(err) {
+		t.Fatalf("grg_audit must not create report state dir inside project")
+	}
+
+	// 3) grg_backup consent gate + dry_run + confirmed create + grg_backup_verify
+	bkpDir := filepath.Join(tmp, "backups")
+	if p, isErr := ExecuteTool("grg_backup", map[string]any{"project": uproj, "backup_dir": bkpDir, "dry_run": false}); !isErr || !strings.Contains(p["error"].(string), "confirm=true") {
+		t.Fatalf("expected consent refusal, got %#v", p)
+	}
+	if p, isErr := ExecuteTool("grg_backup", map[string]any{"project": uproj, "backup_dir": bkpDir, "dry_run": true}); isErr || p["status"] != "DRY_RUN" {
+		t.Fatalf("expected DRY_RUN, got %#v", p)
+	}
+	bkpRes, bkpErr := ExecuteTool("grg_backup", map[string]any{"project": uproj, "backup_dir": bkpDir, "dry_run": false, "confirm": true})
+	if bkpErr {
+		t.Fatalf("confirmed backup failed: %#v", bkpRes)
+	}
+	bkpPath := bkpRes["result"].(map[string]any)["backup_path"].(string)
+	if v, vErr := ExecuteTool("grg_backup_verify", map[string]any{"backup": bkpPath}); vErr || v["status"] != "VERIFIED" {
+		t.Fatalf("backup verify failed: %#v", v)
+	}
+
+	// 4) Unity build + grg_unity_inspect + grg_stage + grg_integrity_verify (pass + tamper)
+	ubuild := filepath.Join(tmp, "u6_build")
+	_ = os.MkdirAll(filepath.Join(ubuild, "Demo_Data", "Managed"), 0o755)
+	_ = os.MkdirAll(filepath.Join(ubuild, "Demo_BackUpThisFolder_ButDontShipItWithYourGame"), 0o755)
+	_ = os.WriteFile(filepath.Join(ubuild, "Demo.exe"), append([]byte("MZ"), make([]byte, 64)...), 0o644)
+	_ = os.WriteFile(filepath.Join(ubuild, "Demo_Data", "Managed", "Assembly-CSharp.dll"), append([]byte("MZ"), make([]byte, 64)...), 0o644)
+	_ = os.WriteFile(filepath.Join(ubuild, "Demo_BackUpThisFolder_ButDontShipItWithYourGame", "sym.pdb"), []byte("PDB"), 0o644)
+
+	if p, isErr := ExecuteTool("grg_unity_inspect", map[string]any{"project": uproj, "build": ubuild}); isErr {
+		t.Fatalf("grg_unity_inspect failed: %#v", p)
+	}
+	relDir := filepath.Join(tmp, "staged_release")
+	symDir := filepath.Join(tmp, "private_symbols")
+	if p, isErr := ExecuteTool("grg_stage", map[string]any{"build": ubuild, "release": relDir, "symbols": symDir, "dry_run": false}); !isErr {
+		t.Fatalf("expected grg_stage consent refusal, got %#v", p)
+	}
+	if p, isErr := ExecuteTool("grg_stage", map[string]any{"build": ubuild, "release": relDir, "symbols": symDir, "project": uproj, "dry_run": false, "confirm": true}); isErr || p["status"] != "COMPLETE" {
+		t.Fatalf("confirmed grg_stage failed: %#v", p)
+	}
+	if _, err := os.Stat(filepath.Join(symDir, "Demo_BackUpThisFolder_ButDontShipItWithYourGame", "sym.pdb")); err != nil {
+		t.Fatalf("expected symbol file separated into private_symbols: %v", err)
+	}
+
+	// Integrity create + verify pass + 1-byte tamper fail
+	manPath := filepath.Join(tmp, "rel.json")
+	created, err := advanced.IntegrityCreate(relDir, "rel-001", manPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manSha := created["manifest_sha256"].(string)
+	if p, isErr := ExecuteTool("grg_integrity_verify", map[string]any{"build": relDir, "manifest": manPath, "build_id": "rel-001", "expected_manifest_sha256": manSha}); isErr || p["status"] != "INTEGRITY_MATCH" {
+		t.Fatalf("expected INTEGRITY_MATCH, got %#v", p)
+	}
+	_ = os.WriteFile(filepath.Join(relDir, "Demo.exe"), []byte("TAMPERED"), 0o644)
+	if p, isErr := ExecuteTool("grg_integrity_verify", map[string]any{"build": relDir, "manifest": manPath, "build_id": "rel-001", "expected_manifest_sha256": manSha}); !isErr || p["status"] != "INTEGRITY_MISMATCH" {
+		t.Fatalf("expected INTEGRITY_MISMATCH on tamper, got %#v", p)
+	}
+
+	// 5) UE 5.6 policy + grg_unreal_plan
+	ue := filepath.Join(tmp, "ue56")
+	_ = os.MkdirAll(filepath.Join(ue, "Config"), 0o755)
+	_ = os.WriteFile(filepath.Join(ue, "Demo.uproject"), []byte(`{"FileVersion":3,"EngineAssociation":"5.6"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(ue, "Config", "DefaultCrypto.ini"), []byte("[/Script/CryptoKeys.CryptoKeysSettings]\nEncryptionKey=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n"), 0o644)
+	cfgP := filepath.Join(tmp, "ue_pol.json")
+	_ = os.WriteFile(cfgP, []byte(`{"schema":2,"engine_version":"5.6","container_policy":"pak+iostore","pak":{"index":true,"ini":true,"uasset":false,"all_assets":false,"signing":false},"assets":[{"path":"Content/*","grade":"B","loading":"startup"}]}`), 0o644)
+	if p, isErr := ExecuteTool("grg_unreal_plan", map[string]any{"project": ue, "config": cfgP}); isErr || p["container_policy"] != "pak+iostore" {
+		t.Fatalf("grg_unreal_plan failed: %#v", p)
+	}
+}

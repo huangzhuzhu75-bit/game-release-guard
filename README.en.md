@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.4.0rc2 · Three Delivery Lines (Local Toolkit + Five-Engine AI Skill + Zero-Dependency Local MCP).** Includes real-game Godot 4.7.2 M1–M3 verification (independently passed), real-engine Unity 6 (`6000.6.6f1`) P0/P3 verification, UE5 local specification verification, and 10-tool MCP protocol tests. Still a Release Candidate — not claimed Stable or fully verified across all engines/modules. Get the source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) or Git. [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) lists actual publications only.
+**v0.5.0-go-rc1 · Zero-Python Cross-Platform Single Binary (`grg`) + Five-Engine AI Skill + Zero-Dependency Local MCP.** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~6–7 MB, no Python or runtime needed) to launch the embedded local Web UI, run CLI checks, or connect MCP clients; the existing Python 3.10+ toolkit remains fully compatible. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
 
@@ -33,7 +33,17 @@
 
 **Just want the AI guidance? Download the [complete Skill ZIP](downloads/game-release-guard-skill.zip) and give your assistant the [universal prompt](#use-with-ai) below. No Python required.**
 
-The local toolkit requires an existing **Python 3.10+** installation, with `tkinter` for the GUI. It uses the standard library: no `pip install`, automatic Python download, engine installation or protector installation. Adapters target Windows / Steam; Linux CI tests toolkit logic, not Linux game builds.
+**Want to run locally on any machine with zero Python (single 6–7 MB binary)?** Download the native binary for your OS from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`):
+
+```shell
+# Double-click grg-windows-amd64.exe to open the local Web UI, or run from terminal:
+./grg ui
+./grg plan "D:/Games/MyGame-Copy"
+./grg godot scan "D:/Games/MyGodotGame"
+./grg mcp
+```
+
+To use the legacy Python toolkit instead, an existing **Python 3.10+** installation is required (`tkinter` for Tk GUI); standard library only, no `pip install`. Adapters target Windows / Steam; cross-platform Go binaries and CI verify toolkit logic without installing game engines.
 
 ```shell
 git clone https://github.com/huangzhuzhu75-bit/game-release-guard.git
@@ -134,15 +144,14 @@ python -m steam_release_guard mcp
 - **Read-only & host lock scope**: None of the 8 read-only tools modify inspected project/build files or create HTML/JSON report files. To prevent dirty reads during concurrent writes, `grg_audit` acquires the 0-byte host cooperative lock file `writer.lock` inside `SRG_LOCK_DIRECTORY` (default `<temp>/steam-release-guard-locks`) on first use.
 - **Safety boundary**: Offline only, never triggers engine builds, never prints keys, and never edits global client configs automatically.
 
-Example MCP client config (replace paths with your local checkout and Python):
+Example MCP client config (recommended: point directly to the **zero-Python single binary `grg`**; `python -B -m steam_release_guard mcp` also remains supported):
 
 ```json
 {
   "mcpServers": {
     "game-release-guard": {
-      "command": "python",
-      "args": ["-B", "-m", "steam_release_guard", "mcp"],
-      "cwd": "D:/path/to/game-release-guard"
+      "command": "D:/path/to/grg-windows-amd64.exe",
+      "args": ["mcp"]
     }
   }
 }
