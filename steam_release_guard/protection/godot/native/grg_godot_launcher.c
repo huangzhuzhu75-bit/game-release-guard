@@ -2,32 +2,37 @@
  * Deterministic Win64 verified windowed launcher for Godot M3 signed releases.
  *
  * Security contract (1-to-1 with steam_release_guard.protection.godot.release):
- *  1. Reject symlinks / junctions / reparse points on all path ancestors.
- *  2. Enforce disjointness between release dir, manifest, signature, evidence, and profile dir.
- *  3. Verify libsodium.dll (pinned SHA-256 + NTFS identity + version "1.0.21") and
+ *  1. Strictly check all path & string lengths BEFORE copying or joining; reject any
+ *     over-limit or truncated path/string with a readable JSON error (exit 2) before launch.
+ *  2. Reject symlinks / junctions / reparse points on all path ancestors.
+ *  3. Enforce disjointness between release dir, manifest, signature, evidence, and profile dir.
+ *  4. Verify libsodium.dll (pinned SHA-256 + NTFS identity + version "1.0.21") and
  *     grg_sha256_mb8_win64.dll (pinned SHA-256 + NTFS identity) under held FILE_SHARE_READ locks.
- *  4. Verify manifest bounded read + SHA-256 pin + detached Ed25519 signature in "GRGRelease-v1\0".
- *  5. Enumerate and exclusively hold (FILE_SHARE_READ) the exact 4 regular distribution files
+ *  5. Verify manifest bounded read + SHA-256 pin + detached Ed25519 signature in "GRGRelease-v1\0".
+ *  6. Enumerate and exclusively hold (FILE_SHARE_READ) the exact 4 regular distribution files
  *     (COPYRIGHT.txt, LICENSE.txt, trial.exe, trial.pck) across verification AND process lifetime.
- *  6. Verify every signed file and 1 MiB chunk (8-way AVX2 MB8 + FIPS 180-4 SHA-256 fallback).
- *  7. Write atomic runtime-gate.json BEFORE CreateProcessW, then runtime-spawn.json and runtime.json.
- *  8. Reuse persistent player-profile (or isolated runtime-profile with --isolated-profile).
+ *  7. Verify every signed file and 1 MiB chunk (8-way AVX2 MB8 + FIPS 180-4 SHA-256 fallback).
+ *  8. Write atomic runtime-gate.json BEFORE CreateProcessW, then runtime-spawn.json and runtime.json.
+ *  9. Reuse persistent player-profile (or isolated runtime-profile with --isolated-profile).
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
-#define CHUNK_BYTES      (1024U * 1024U)
-#define MANIFEST_LIMIT   (64U * 1024U * 1024U)
-#define MB8_MAX_BYTES    (256U * 1024U)
-#define SODIUM_VER_STR   "1.0.21"
-#define MB8_PINNED_SHA   "0176d7969ec2e5af9b658ca2d001ddfcf3da94b4095cbedc6e0134e0d4af80f8"
-#define RELEASE_DOMAIN   "GRGRelease-v1"
-#define RELEASE_DOM_LEN  14U /* includes trailing NUL */
+#define PATH_CAP            (MAX_PATH * 4U)  /* 1040 wchar_t (1039 chars + NUL) */
+#define CMD_CAP             (MAX_PATH * 8U)  /* 2080 wchar_t (2079 chars + NUL) */
+#define CHUNK_BYTES         (1024U * 1024U)
+#define MANIFEST_LIMIT      (64U * 1024U * 1024U)
+#define MB8_MAX_BYTES       (256U * 1024U)
+#define SODIUM_VER_STR      "1.0.21"
+#define MB8_PINNED_SHA      "0176d7969ec2e5af9b658ca2d001ddfcf3da94b4095cbedc6e0134e0d4af80f8"
+#define RELEASE_DOMAIN      "GRGRelease-v1"
+#define RELEASE_DOM_LEN     14U /* includes trailing NUL */
 #define MAX_CHUNKS_PER_FILE 4096U
 
 static const char *const REQUIRED_FILES[4] = {
@@ -37,6 +42,75 @@ static const char *const REQUIRED_FILES[4] = {
 static const wchar_t *const REQUIRED_FILES_W[4] = {
     L"COPYRIGHT.txt", L"LICENSE.txt", L"trial.exe", L"trial.pck"
 };
+
+/* ---------- Error reporting & bounds-checked string/path helpers ---------- */
+static void fail_json(const char *code, const char *msg) {
+    fprintf(stderr, "{\"status\":\"REJECTED\",\"code\":\"%s\",\"message\":\"%s\"}\n", code, msg);
+    ExitProcess(2);
+}
+
+static int try_wcopy(wchar_t *dst, size_t cap, const wchar_t *src) {
+    if (!dst || !src || cap == 0) return 0;
+    size_t n = wcslen(src);
+    if (n >= cap) {
+        dst[0] = L'\0';
+        return 0;
+    }
+    memcpy(dst, src, (n + 1U) * sizeof(wchar_t));
+    return 1;
+}
+
+static void safe_wcopy(wchar_t *dst, size_t cap, const wchar_t *src, const char *code, const char *msg) {
+    if (!try_wcopy(dst, cap, src)) fail_json(code, msg);
+}
+
+static int try_acopy(char *dst, size_t cap, const char *src) {
+    if (!dst || !src || cap == 0) return 0;
+    size_t n = strlen(src);
+    if (n >= cap) {
+        dst[0] = '\0';
+        return 0;
+    }
+    memcpy(dst, src, n + 1U);
+    return 1;
+}
+
+static int try_wfmt(wchar_t *dst, size_t cap, const wchar_t *fmt, ...) {
+    if (!dst || !fmt || cap == 0) return 0;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = _vsnwprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = L'\0';
+        return 0;
+    }
+    return 1;
+}
+
+static void safe_wfmt(wchar_t *dst, size_t cap, const char *code, const char *msg, const wchar_t *fmt, ...) {
+    if (!dst || !fmt || cap == 0) fail_json(code, msg);
+    va_list ap;
+    va_start(ap, fmt);
+    int n = _vsnwprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = L'\0';
+        fail_json(code, msg);
+    }
+}
+
+static void safe_sfmt(char *dst, size_t cap, const char *code, const char *msg, const char *fmt, ...) {
+    if (!dst || !fmt || cap == 0) fail_json(code, msg);
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = '\0';
+        fail_json(code, msg);
+    }
+}
 
 /* ---------- Inline FIPS 180-4 SHA-256 (for pre-DLL pin checks & fallback) ---------- */
 typedef struct {
@@ -154,48 +228,65 @@ static int is_lower_sha256(const char *s) {
     return 1;
 }
 
-/* ---------- Error reporting & UTF-8 / UTF-16 helpers ---------- */
-static void fail_json(const char *code, const char *msg) {
-    fprintf(stderr, "{\"status\":\"REJECTED\",\"code\":\"%s\",\"message\":\"%s\"}\n", code, msg);
-    ExitProcess(2);
-}
-
+/* ---------- UTF-8 / UTF-16 & JSON escaping (all rejection-on-truncation) ---------- */
 static int utf8_to_wide(const char *s, wchar_t *out, int cap) {
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, out, cap);
-    return n > 0;
+    if (!s || !out || cap <= 0) return 0;
+    int req = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+    if (req <= 0 || req > cap) return 0;
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, out, cap) == req;
 }
 
 static int wide_to_utf8(const wchar_t *w, char *out, int cap) {
-    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL);
-    return n > 0;
+    if (!w || !out || cap <= 0) return 0;
+    int req = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    if (req <= 0 || req > cap) return 0;
+    return WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL) == req;
 }
 
-static void json_escape(const char *in, char *out, size_t cap) {
+static int json_escape(const char *in, char *out, size_t cap) {
+    if (!in || !out || cap == 0) return 0;
     size_t j = 0;
-    for (size_t i = 0; in[i] && j + 6 < cap; ++i) {
+    for (size_t i = 0; in[i]; ++i) {
         unsigned char c = (unsigned char)in[i];
-        if (c == '\\' || c == '"') { out[j++] = '\\'; out[j++] = (char)c; }
-        else if (c == '\n') { out[j++] = '\\'; out[j++] = 'n'; }
-        else if (c == '\r') { out[j++] = '\\'; out[j++] = 'r'; }
-        else if (c == '\t') { out[j++] = '\\'; out[j++] = 't'; }
-        else if (c < 0x20) { j += (size_t)snprintf(out + j, cap - j, "\\u%04x", c); }
-        else { out[j++] = (char)c; }
+        if (c == '\\' || c == '"') {
+            if (j + 2 >= cap) return 0;
+            out[j++] = '\\'; out[j++] = (char)c;
+        } else if (c == '\n') {
+            if (j + 2 >= cap) return 0;
+            out[j++] = '\\'; out[j++] = 'n';
+        } else if (c == '\r') {
+            if (j + 2 >= cap) return 0;
+            out[j++] = '\\'; out[j++] = 'r';
+        } else if (c == '\t') {
+            if (j + 2 >= cap) return 0;
+            out[j++] = '\\'; out[j++] = 't';
+        } else if (c < 0x20) {
+            if (j + 6 >= cap) return 0;
+            int n = snprintf(out + j, cap - j, "\\u%04x", c);
+            if (n < 0 || (size_t)n >= cap - j) return 0;
+            j += (size_t)n;
+        } else {
+            if (j + 1 >= cap) return 0;
+            out[j++] = (char)c;
+        }
     }
     out[j] = '\0';
+    return 1;
 }
 
 static void utc_iso_now(char out[64]) {
     SYSTEMTIME st;
     GetSystemTime(&st);
-    snprintf(out, 64, "%04u-%02u-%02uT%02u:%02u:%02u.%03u000+00:00",
-             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    safe_sfmt(out, 64, "NOT_VERIFIED", "Failed formatting UTC timestamp.",
+              "%04u-%02u-%02uT%02u:%02u:%02u.%03u000+00:00",
+              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
 }
 
 static double qpc_ms(LARGE_INTEGER t0, LARGE_INTEGER t1, LARGE_INTEGER freq) {
     return (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
 }
 
-/* ---------- Path safety: no reparse points, disjointness ---------- */
+/* ---------- Path safety: length-checked, no reparse points, disjointness ---------- */
 static void strip_trailing_sep(wchar_t *p) {
     size_t len = wcslen(p);
     while (len > 3 && (p[len-1] == L'\\' || p[len-1] == L'/')) {
@@ -203,12 +294,16 @@ static void strip_trailing_sep(wchar_t *p) {
     }
 }
 
-static int safe_abs_path(const wchar_t *in, wchar_t out[MAX_PATH * 4]) {
-    DWORD n = GetFullPathNameW(in, MAX_PATH * 4, out, NULL);
-    if (n == 0 || n >= MAX_PATH * 4) return 0;
+static int safe_abs_path(const wchar_t *in, wchar_t out[PATH_CAP]) {
+    if (!in || !in[0] || wcslen(in) >= PATH_CAP) return 0;
+    DWORD n = GetFullPathNameW(in, (DWORD)PATH_CAP, out, NULL);
+    if (n == 0 || n >= PATH_CAP) {
+        out[0] = L'\0';
+        return 0;
+    }
     strip_trailing_sep(out);
-    wchar_t cur[MAX_PATH * 4];
-    wcscpy(cur, out);
+    wchar_t cur[PATH_CAP];
+    if (!try_wcopy(cur, PATH_CAP, out)) return 0;
     for (;;) {
         DWORD attrs = GetFileAttributesW(cur);
         if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
@@ -222,8 +317,8 @@ static int safe_abs_path(const wchar_t *in, wchar_t out[MAX_PATH * 4]) {
 }
 
 static int paths_disjoint(const wchar_t *a, const wchar_t *b) {
-    wchar_t la[MAX_PATH * 4], lb[MAX_PATH * 4];
-    wcscpy(la, a); wcscpy(lb, b);
+    wchar_t la[PATH_CAP], lb[PATH_CAP];
+    if (!try_wcopy(la, PATH_CAP, a) || !try_wcopy(lb, PATH_CAP, b)) return 0;
     strip_trailing_sep(la); strip_trailing_sep(lb);
     _wcslwr(la); _wcslwr(lb);
     size_t na = wcslen(la), nb = wcslen(lb);
@@ -234,10 +329,11 @@ static int paths_disjoint(const wchar_t *a, const wchar_t *b) {
 }
 
 static int create_dirs_recursive(const wchar_t *path) {
+    if (!path || !path[0] || wcslen(path) >= PATH_CAP) return 0;
     DWORD a = GetFileAttributesW(path);
     if (a != INVALID_FILE_ATTRIBUTES) return (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    wchar_t tmp[MAX_PATH * 4];
-    wcscpy(tmp, path);
+    wchar_t tmp[PATH_CAP];
+    if (!try_wcopy(tmp, PATH_CAP, path)) return 0;
     wchar_t *slash = wcsrchr(tmp, L'\\');
     if (slash && slash > tmp + 2) {
         *slash = L'\0';
@@ -249,6 +345,7 @@ static int create_dirs_recursive(const wchar_t *path) {
 
 /* ---------- Locked Win32 file handles & verified DLL loading ---------- */
 static HANDLE open_locked(const wchar_t *path, int is_dir) {
+    if (!path || !path[0] || wcslen(path) >= PATH_CAP) return INVALID_HANDLE_VALUE;
     DWORD access = is_dir ? FILE_READ_ATTRIBUTES : GENERIC_READ;
     DWORD flags  = FILE_FLAG_OPEN_REPARSE_POINT | (is_dir ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL);
     HANDLE h = CreateFileW(path, access, FILE_SHARE_READ, NULL, OPEN_EXISTING, flags, NULL);
@@ -314,10 +411,10 @@ static uint8_t *read_bounded_file(const wchar_t *path, size_t max_bytes, size_t 
 }
 
 static HMODULE load_verified_dll(const wchar_t *dll_path, const char *expected_sha_hex, uint64_t max_bytes) {
-    wchar_t safe[MAX_PATH * 4];
+    wchar_t safe[PATH_CAP];
     if (!safe_abs_path(dll_path, safe)) return NULL;
-    wchar_t parent[MAX_PATH * 4];
-    wcscpy(parent, safe);
+    wchar_t parent[PATH_CAP];
+    if (!try_wcopy(parent, PATH_CAP, safe)) return NULL;
     wchar_t *sl = wcsrchr(parent, L'\\');
     if (!sl) return NULL;
     *sl = L'\0';
@@ -337,10 +434,10 @@ static HMODULE load_verified_dll(const wchar_t *dll_path, const char *expected_s
     }
     HMODULE hm = LoadLibraryExW(safe, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!hm) { CloseHandle(hf); CloseHandle(hp); return NULL; }
-    wchar_t mod_path[MAX_PATH * 4];
-    DWORD mn = GetModuleFileNameW(hm, mod_path, MAX_PATH * 4);
+    wchar_t mod_path[PATH_CAP];
+    DWORD mn = GetModuleFileNameW(hm, mod_path, (DWORD)PATH_CAP);
     int same = 0;
-    if (mn > 0 && mn < MAX_PATH * 4) {
+    if (mn > 0 && mn < PATH_CAP) {
         HANDLE hmod = open_locked(mod_path, 0);
         if (hmod != INVALID_HANDLE_VALUE) {
             BY_HANDLE_FILE_INFORMATION mfi;
@@ -359,7 +456,7 @@ static HMODULE load_verified_dll(const wchar_t *dll_path, const char *expected_s
     return hm;
 }
 
-/* ---------- Minimal bounds-checked JSON helpers (for trusted-public.json & verified release.json) ---------- */
+/* ---------- Minimal bounds-checked JSON helpers (reject truncation!) ---------- */
 static const char *skip_ws(const char *p, const char *end) {
     while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
     return p;
@@ -381,7 +478,10 @@ static const char *parse_json_string(const char *p, const char *end, char *out, 
             else if (esc == 't') c = '\t';
             else return NULL;
         }
-        if (out && j + 1 < cap) out[j++] = c;
+        if (out) {
+            if (j + 1 >= cap) return NULL; /* reject truncation instead of silently cutting! */
+            out[j++] = c;
+        }
     }
     if (p >= end || *p != '"') return NULL;
     if (out) out[j] = '\0';
@@ -393,7 +493,9 @@ static const char *parse_json_uint64(const char *p, const char *end, uint64_t *v
     if (p >= end || *p < '0' || *p > '9') return NULL;
     uint64_t v = 0;
     while (p < end && *p >= '0' && *p <= '9') {
-        v = v * 10ULL + (uint64_t)(*p - '0');
+        uint64_t digit = (uint64_t)(*p - '0');
+        if (v > (UINT64_MAX - digit) / 10ULL) return NULL;
+        v = v * 10ULL + digit;
         ++p;
     }
     *val = v;
@@ -530,7 +632,6 @@ static int verify_mapped_chunks(const uint8_t *base, const dist_file_spec *spec,
             HANDLE t = CreateThread(NULL, 0, mb8_worker_proc, &work, 0, NULL);
             if (t) threads[started++] = t;
         }
-        /* Hash tail chunk on main thread while workers finish full chunks */
         if (full_count < spec->chunk_count) {
             const chunk_spec *tail = &spec->chunks[spec->chunk_count - 1];
             uint8_t dig[32];
@@ -546,7 +647,6 @@ static int verify_mapped_chunks(const uint8_t *base, const dist_file_spec *spec,
         }
         return work.failed == 0;
     }
-    /* Scalar fallback */
     for (size_t i = 0; i < spec->chunk_count; ++i) {
         uint8_t dig[32];
         sha256_bytes(base + spec->chunks[i].offset, (size_t)spec->chunks[i].bytes, dig);
@@ -562,8 +662,8 @@ static int atomic_write_text(const wchar_t *path, const char *text, char out_sha
     sha256_bytes((const uint8_t *)text, len, dig);
     if (out_sha_hex) hex_encode(dig, 32, out_sha_hex);
 
-    wchar_t tmp[MAX_PATH * 4];
-    swprintf(tmp, MAX_PATH * 4, L"%ls.tmp-%lu", path, (unsigned long)GetCurrentProcessId());
+    wchar_t tmp[PATH_CAP];
+    if (!try_wfmt(tmp, PATH_CAP, L"%ls.tmp-%lu", path, (unsigned long)GetCurrentProcessId())) return 0;
     HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return 0;
     DWORD written = 0;
@@ -612,8 +712,9 @@ static wchar_t *build_child_env(const wchar_t *prof, const wchar_t *tmp_dir) {
         size_t n = wcslen(p) + 1;
         while (used + n + 4096 > cap) {
             cap *= 2;
-            buf = (wchar_t *)realloc(buf, cap * sizeof(wchar_t));
-            if (!buf) { FreeEnvironmentStringsW(cur); return NULL; }
+            wchar_t *nb = (wchar_t *)realloc(buf, cap * sizeof(wchar_t));
+            if (!nb) { free(buf); FreeEnvironmentStringsW(cur); return NULL; }
+            buf = nb;
         }
         memcpy(buf + used, p, n * sizeof(wchar_t));
         used += n;
@@ -623,15 +724,20 @@ static wchar_t *build_child_env(const wchar_t *prof, const wchar_t *tmp_dir) {
     const wchar_t *keys[5] = { L"APPDATA", L"LOCALAPPDATA", L"TEMP", L"TMP", L"TMPDIR" };
     const wchar_t *vals[5] = { prof, prof, tmp_dir, tmp_dir, tmp_dir };
     for (int i = 0; i < 5; ++i) {
-        wchar_t line[MAX_PATH * 4 + 32];
-        int n = swprintf(line, MAX_PATH * 4 + 32, L"%ls=%ls", keys[i], vals[i]);
-        while (used + (size_t)n + 4 > cap) {
-            cap *= 2;
-            buf = (wchar_t *)realloc(buf, cap * sizeof(wchar_t));
-            if (!buf) return NULL;
+        wchar_t line[PATH_CAP + 32U];
+        if (!try_wfmt(line, PATH_CAP + 32U, L"%ls=%ls", keys[i], vals[i])) {
+            free(buf);
+            return NULL;
         }
-        memcpy(buf + used, line, ((size_t)n + 1) * sizeof(wchar_t));
-        used += (size_t)n + 1;
+        size_t n = wcslen(line) + 1U;
+        while (used + n + 4 > cap) {
+            cap *= 2;
+            wchar_t *nb = (wchar_t *)realloc(buf, cap * sizeof(wchar_t));
+            if (!nb) { free(buf); return NULL; }
+            buf = nb;
+        }
+        memcpy(buf + used, line, n * sizeof(wchar_t));
+        used += n;
     }
     buf[used++] = L'\0';
     return buf;
@@ -648,8 +754,11 @@ static int valid_resolution_w(const wchar_t *s) {
 }
 
 static int check_dist_dir_exact(const wchar_t *dist_dir, const char **err_code) {
-    wchar_t pat[MAX_PATH * 4];
-    swprintf(pat, MAX_PATH * 4, L"%ls\\*", dist_dir);
+    wchar_t pat[PATH_CAP];
+    if (!try_wfmt(pat, PATH_CAP, L"%ls\\*", dist_dir)) {
+        *err_code = "INVALID_LAUNCH_OPTIONS";
+        return 0;
+    }
     WIN32_FIND_DATAW fd;
     HANDLE hf = FindFirstFileW(pat, &fd);
     if (hf == INVALID_HANDLE_VALUE) { *err_code = "RELEASE_FILE_MISSING"; return 0; }
@@ -686,29 +795,42 @@ int wmain(int argc, wchar_t **argv) {
 
     double timeout_sec = 0.0;
     int isolated_profile = 0;
-    wchar_t root_arg[MAX_PATH * 4] = {0};
-    wchar_t profile_override[MAX_PATH * 4] = {0};
-    wchar_t evidence_override[MAX_PATH * 4] = {0};
-    wchar_t capture_arg[MAX_PATH * 4] = {0};
+    wchar_t root_arg[PATH_CAP] = {0};
+    wchar_t profile_override[PATH_CAP] = {0};
+    wchar_t evidence_override[PATH_CAP] = {0};
+    wchar_t capture_arg[PATH_CAP] = {0};
     wchar_t resolution[32] = L"1280x800";
+
+    const char *PATH_TOO_LONG = "Path argument exceeds supported maximum length (1039 characters); choose a shorter path.";
 
     for (int i = 1; i < argc; ++i) {
         if (wcscmp(argv[i], L"--isolated-profile") == 0) {
             isolated_profile = 1;
-        } else if (wcscmp(argv[i], L"--root") == 0 && i + 1 < argc) {
-            wcscpy(root_arg, argv[++i]);
-        } else if (wcscmp(argv[i], L"--profile-dir") == 0 && i + 1 < argc) {
-            wcscpy(profile_override, argv[++i]);
-        } else if (wcscmp(argv[i], L"--evidence") == 0 && i + 1 < argc) {
-            wcscpy(evidence_override, argv[++i]);
-        } else if (wcscmp(argv[i], L"--capture") == 0 && i + 1 < argc) {
-            wcscpy(capture_arg, argv[++i]);
+        } else if (wcscmp(argv[i], L"--root") == 0) {
+            if (i + 1 >= argc) fail_json("INVALID_LAUNCH_OPTIONS", "Missing value for --root.");
+            safe_wcopy(root_arg, PATH_CAP, argv[++i], "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcsncmp(argv[i], L"--root=", 7) == 0) {
+            safe_wcopy(root_arg, PATH_CAP, argv[i] + 7, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcscmp(argv[i], L"--profile-dir") == 0) {
+            if (i + 1 >= argc) fail_json("INVALID_LAUNCH_OPTIONS", "Missing value for --profile-dir.");
+            safe_wcopy(profile_override, PATH_CAP, argv[++i], "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcsncmp(argv[i], L"--profile-dir=", 14) == 0) {
+            safe_wcopy(profile_override, PATH_CAP, argv[i] + 14, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcscmp(argv[i], L"--evidence") == 0) {
+            if (i + 1 >= argc) fail_json("INVALID_LAUNCH_OPTIONS", "Missing value for --evidence.");
+            safe_wcopy(evidence_override, PATH_CAP, argv[++i], "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcsncmp(argv[i], L"--evidence=", 11) == 0) {
+            safe_wcopy(evidence_override, PATH_CAP, argv[i] + 11, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcscmp(argv[i], L"--capture") == 0) {
+            if (i + 1 >= argc) fail_json("INVALID_LAUNCH_OPTIONS", "Missing value for --capture.");
+            safe_wcopy(capture_arg, PATH_CAP, argv[++i], "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
         } else if (wcsncmp(argv[i], L"--capture=", 10) == 0) {
-            wcscpy(capture_arg, argv[i] + 10);
-        } else if (wcscmp(argv[i], L"--resolution") == 0 && i + 1 < argc) {
-            wcsncpy(resolution, argv[++i], 31); resolution[31] = 0;
+            safe_wcopy(capture_arg, PATH_CAP, argv[i] + 10, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else if (wcscmp(argv[i], L"--resolution") == 0) {
+            if (i + 1 >= argc) fail_json("INVALID_LAUNCH_OPTIONS", "Missing value for --resolution.");
+            safe_wcopy(resolution, 32, argv[++i], "INVALID_LAUNCH_OPTIONS", "Invalid window resolution.");
         } else if (wcsncmp(argv[i], L"--resolution=", 13) == 0) {
-            wcsncpy(resolution, argv[i] + 13, 31); resolution[31] = 0;
+            safe_wcopy(resolution, 32, argv[i] + 13, "INVALID_LAUNCH_OPTIONS", "Invalid window resolution.");
         } else if (argv[i][0] != L'-') {
             wchar_t *ep = NULL;
             timeout_sec = wcstod(argv[i], &ep);
@@ -719,49 +841,53 @@ int wmain(int argc, wchar_t **argv) {
     }
     if (!valid_resolution_w(resolution)) fail_json("INVALID_LAUNCH_OPTIONS", "Invalid window resolution.");
 
-    wchar_t exe_path[MAX_PATH * 4], exe_dir[MAX_PATH * 4];
-    DWORD en = GetModuleFileNameW(NULL, exe_path, MAX_PATH * 4);
-    if (en == 0 || en >= MAX_PATH * 4) fail_json("NOT_VERIFIED", "Cannot determine launcher path.");
-    wcscpy(exe_dir, exe_path);
+    wchar_t exe_path[PATH_CAP], exe_dir[PATH_CAP];
+    DWORD en = GetModuleFileNameW(NULL, exe_path, (DWORD)PATH_CAP);
+    if (en == 0 || en >= PATH_CAP) fail_json("INVALID_LAUNCH_OPTIONS", "Launcher executable path exceeds supported length.");
+    safe_wcopy(exe_dir, PATH_CAP, exe_path, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
     wchar_t *esl = wcsrchr(exe_dir, L'\\');
     if (!esl) fail_json("NOT_VERIFIED", "Invalid launcher directory.");
     *esl = L'\0';
 
-    wchar_t root_dir[MAX_PATH * 4];
+    wchar_t root_dir[PATH_CAP];
     if (!safe_abs_path(root_arg[0] ? root_arg : exe_dir, root_dir)) {
-        fail_json("RELEASE_MANIFEST_INVALID", "Root directory contains symlink or junction.");
+        fail_json("INVALID_LAUNCH_OPTIONS", "Root directory is too long, invalid, or contains a symlink/junction.");
     }
 
-    wchar_t dist_dir[MAX_PATH * 4], auth_dir[MAX_PATH * 4], man_path[MAX_PATH * 4], sig_path[MAX_PATH * 4], pub_path[MAX_PATH * 4];
-    swprintf(dist_dir, MAX_PATH * 4, L"%ls\\m3-signed-release", root_dir);
-    swprintf(auth_dir, MAX_PATH * 4, L"%ls\\m3-authority", root_dir);
-    swprintf(man_path, MAX_PATH * 4, L"%ls\\release.json", auth_dir);
-    swprintf(sig_path, MAX_PATH * 4, L"%ls\\release.ed25519", auth_dir);
-    swprintf(pub_path, MAX_PATH * 4, L"%ls\\trusted-public.json", auth_dir);
+    wchar_t dist_dir[PATH_CAP], auth_dir[PATH_CAP], man_path[PATH_CAP], sig_path[PATH_CAP], pub_path[PATH_CAP];
+    safe_wfmt(dist_dir, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\m3-signed-release", root_dir);
+    safe_wfmt(auth_dir, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\m3-authority", root_dir);
+    safe_wfmt(man_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\release.json", auth_dir);
+    safe_wfmt(sig_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\release.ed25519", auth_dir);
+    safe_wfmt(pub_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\trusted-public.json", auth_dir);
 
-    wchar_t s_dist[MAX_PATH * 4], s_man[MAX_PATH * 4], s_sig[MAX_PATH * 4], s_pub[MAX_PATH * 4];
+    wchar_t s_dist[PATH_CAP], s_man[PATH_CAP], s_sig[PATH_CAP], s_pub[PATH_CAP];
     if (!safe_abs_path(dist_dir, s_dist) || !safe_abs_path(man_path, s_man) ||
         !safe_abs_path(sig_path, s_sig) || !safe_abs_path(pub_path, s_pub)) {
-        fail_json("RELEASE_MANIFEST_INVALID", "Release or authority path contains symlink or junction.");
+        fail_json("INVALID_LAUNCH_OPTIONS", "Release or authority path exceeds supported length or contains symlink/junction.");
     }
     if (!paths_disjoint(s_dist, s_man) || !paths_disjoint(s_dist, s_sig)) {
         fail_json("RELEASE_MANIFEST_INVALID", "Authority files must be outside release directory.");
     }
 
     /* Evidence directory (brand-new per launch) */
-    wchar_t s_ev[MAX_PATH * 4];
+    wchar_t s_ev[PATH_CAP];
     if (evidence_override[0]) {
-        if (!safe_abs_path(evidence_override, s_ev)) fail_json("RELEASE_MANIFEST_INVALID", "Invalid evidence path.");
+        if (!safe_abs_path(evidence_override, s_ev)) {
+            fail_json("INVALID_LAUNCH_OPTIONS", "Evidence path exceeds supported length or contains symlink/junction.");
+        }
     } else {
-        wchar_t ev_root[MAX_PATH * 4];
-        swprintf(ev_root, MAX_PATH * 4, L"%ls\\manual-launch-evidence", root_dir);
+        wchar_t ev_root[PATH_CAP], ev_raw[PATH_CAP];
+        safe_wfmt(ev_root, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\manual-launch-evidence", root_dir);
         SYSTEMTIME st; GetSystemTime(&st);
         LARGE_INTEGER now_q; QueryPerformanceCounter(&now_q);
-        wchar_t ev_raw[MAX_PATH * 4];
-        swprintf(ev_raw, MAX_PATH * 4, L"%ls\\run-%04u%02u%02uT%02u%02u%02u%03uZ-%lu-%llu",
-                 ev_root, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
-                 (unsigned long)GetCurrentProcessId(), (unsigned long long)(now_q.QuadPart & 0xFFFFFu));
-        if (!safe_abs_path(ev_raw, s_ev)) fail_json("RELEASE_MANIFEST_INVALID", "Invalid evidence path.");
+        safe_wfmt(ev_raw, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG,
+                  L"%ls\\run-%04u%02u%02uT%02u%02u%02u%03uZ-%lu-%llu",
+                  ev_root, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+                  (unsigned long)GetCurrentProcessId(), (unsigned long long)(now_q.QuadPart & 0xFFFFFu));
+        if (!safe_abs_path(ev_raw, s_ev)) {
+            fail_json("INVALID_LAUNCH_OPTIONS", "Evidence path exceeds supported length or contains symlink/junction.");
+        }
     }
     if (GetFileAttributesW(s_ev) != INVALID_FILE_ATTRIBUTES) {
         fail_json("OUTPUT_EXISTS", "Evidence directory already exists.");
@@ -770,17 +896,56 @@ int wmain(int argc, wchar_t **argv) {
         fail_json("RELEASE_MANIFEST_INVALID", "Evidence directory must be disjoint from release and authority.");
     }
 
-    /* Profile directory validation */
-    wchar_t s_prof[MAX_PATH * 4] = {0};
-    if (!isolated_profile) {
-        wchar_t prof_raw[MAX_PATH * 4];
-        if (profile_override[0]) wcscpy(prof_raw, profile_override);
-        else swprintf(prof_raw, MAX_PATH * 4, L"%ls\\player-profile", root_dir);
-        if (!safe_abs_path(prof_raw, s_prof)) fail_json("INVALID_LAUNCH_OPTIONS", "Profile path contains symlink or junction.");
+    /* Pre-validate derived receipt paths fit within PATH_CAP before any I/O */
+    wchar_t gate_path[PATH_CAP], spawn_path[PATH_CAP], runtime_path[PATH_CAP], log_path[PATH_CAP];
+    safe_wfmt(gate_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\runtime-gate.json", s_ev);
+    safe_wfmt(spawn_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\runtime-spawn.json", s_ev);
+    safe_wfmt(runtime_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\runtime.json", s_ev);
+    safe_wfmt(log_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\runtime.log", s_ev);
+    {
+        wchar_t tmp_probe[PATH_CAP];
+        safe_wfmt(tmp_probe, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls.tmp-%lu", spawn_path, (unsigned long)GetCurrentProcessId());
+    }
+
+    /* Profile directory validation (including derived \tmp / \runtime-profile length check) */
+    wchar_t s_prof[PATH_CAP] = {0};
+    wchar_t prof_use[PATH_CAP], tmp_use[PATH_CAP];
+    const char *prof_mode;
+    if (isolated_profile) {
+        safe_wfmt(prof_use, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\runtime-profile", s_ev);
+        safe_wcopy(tmp_use, PATH_CAP, prof_use, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        prof_mode = "isolated";
+    } else {
+        wchar_t prof_raw[PATH_CAP];
+        if (profile_override[0]) {
+            safe_wcopy(prof_raw, PATH_CAP, profile_override, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        } else {
+            safe_wfmt(prof_raw, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\player-profile", root_dir);
+        }
+        if (!safe_abs_path(prof_raw, s_prof)) {
+            fail_json("INVALID_LAUNCH_OPTIONS", "Profile path exceeds supported length or contains symlink/junction.");
+        }
         if (!paths_disjoint(s_prof, s_dist) || !paths_disjoint(s_prof, s_ev) ||
             !paths_disjoint(s_prof, s_man) || !paths_disjoint(s_prof, s_sig)) {
             fail_json("INVALID_LAUNCH_OPTIONS", "Persistent profile directory must be disjoint from release, authority and evidence.");
         }
+        safe_wcopy(prof_use, PATH_CAP, s_prof, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        safe_wfmt(tmp_use, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\tmp", prof_use);
+        prof_mode = "persistent";
+    }
+
+    /* Pre-validate trial.exe + full child command line fit within bounds before verification */
+    wchar_t exe_trial[PATH_CAP], cmdline[CMD_CAP];
+    safe_wfmt(exe_trial, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\trial.exe", s_dist);
+    if (capture_arg[0]) {
+        wchar_t cap_posix[PATH_CAP];
+        safe_wcopy(cap_posix, PATH_CAP, capture_arg, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG);
+        for (wchar_t *q = cap_posix; *q; ++q) if (*q == L'\\') *q = L'/';
+        safe_wfmt(cmdline, CMD_CAP, "INVALID_LAUNCH_OPTIONS", "Launch command line exceeds supported maximum length.",
+                  L"\"%ls\" --windowed --resolution %ls -- \"--capture=%ls\"", exe_trial, resolution, cap_posix);
+    } else {
+        safe_wfmt(cmdline, CMD_CAP, "INVALID_LAUNCH_OPTIONS", "Launch command line exceeds supported maximum length.",
+                  L"\"%ls\" --windowed --resolution %ls", exe_trial, resolution);
     }
 
     /* Parse trusted-public.json */
@@ -797,12 +962,16 @@ int wmain(int argc, wchar_t **argv) {
         !(v = find_key_in_span(ps, pe, "signer_version")) || !parse_json_uint64(v, pe, &signer_ver) ||
         !(v = find_key_in_span(ps, pe, "public_key_hex")) || !parse_json_string(v, pe, pk_hex, sizeof(pk_hex)) ||
         !(v = find_key_in_span(ps, pe, "libsodium_sha256")) || !parse_json_string(v, pe, sod_sha, sizeof(sod_sha))) {
-        fail_json("RELEASE_MANIFEST_INVALID", "trusted-public.json missing required fields.");
+        fail_json("RELEASE_MANIFEST_INVALID", "trusted-public.json missing or overlong required fields.");
     }
     if ((v = find_key_in_span(ps, pe, "libsodium_rel")) != NULL) {
-        parse_json_string(v, pe, sod_rel, sizeof(sod_rel));
+        if (!parse_json_string(v, pe, sod_rel, sizeof(sod_rel))) {
+            fail_json("RELEASE_MANIFEST_INVALID", "Invalid or overlong libsodium_rel in trusted-public.json.");
+        }
     } else {
-        strcpy(sod_rel, "runtime-deps/libsodium.dll");
+        if (!try_acopy(sod_rel, sizeof(sod_rel), "runtime-deps/libsodium.dll")) {
+            fail_json("RELEASE_MANIFEST_INVALID", "Invalid default libsodium_rel.");
+        }
     }
     free(pub_raw);
 
@@ -829,10 +998,10 @@ int wmain(int argc, wchar_t **argv) {
     hex_encode(sig_dig, 32, sig_hex);
 
     /* Load verified libsodium.dll (1.0.21) & verify Ed25519 in GRGRelease-v1\0 domain */
-    wchar_t sod_rel_w[512], sod_path[MAX_PATH * 4];
-    if (!utf8_to_wide(sod_rel, sod_rel_w, 512)) fail_json("NOT_VERIFIED", "Invalid libsodium_rel path.");
+    wchar_t sod_rel_w[512], sod_path[PATH_CAP];
+    if (!utf8_to_wide(sod_rel, sod_rel_w, 512)) fail_json("INVALID_LAUNCH_OPTIONS", "Invalid or overlong libsodium_rel path.");
     for (wchar_t *q = sod_rel_w; *q; ++q) if (*q == L'/') *q = L'\\';
-    swprintf(sod_path, MAX_PATH * 4, L"%ls\\%ls", root_dir, sod_rel_w);
+    safe_wfmt(sod_path, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\%ls", root_dir, sod_rel_w);
     HMODULE h_sod = load_verified_dll(sod_path, sod_sha, 0);
     if (!h_sod) fail_json("NOT_VERIFIED", "Failed to verify and load pinned libsodium.dll.");
     sodium_ver_fn fn_sver = (sodium_ver_fn)GetProcAddress(h_sod, "sodium_version_string");
@@ -844,7 +1013,7 @@ int wmain(int argc, wchar_t **argv) {
 
     uint8_t *dom_msg = (uint8_t *)malloc(RELEASE_DOM_LEN + man_len);
     if (!dom_msg) fail_json("NOT_VERIFIED", "Out of memory.");
-    memcpy(dom_msg, RELEASE_DOMAIN, RELEASE_DOM_LEN); /* copies "GRGRelease-v1\0" */
+    memcpy(dom_msg, RELEASE_DOMAIN, RELEASE_DOM_LEN);
     memcpy(dom_msg + RELEASE_DOM_LEN, man_raw, man_len);
     int vrc = fn_verify(sig_raw, dom_msg, (uint64_t)(RELEASE_DOM_LEN + man_len), pub_key);
     free(dom_msg);
@@ -882,7 +1051,6 @@ int wmain(int argc, wchar_t **argv) {
         fail_json("RELEASE_SIGNER_UNTRUSTED", "Manifest signer version mismatch.");
     }
 
-    /* Top-level "files" array (before "protection" in canonical JSON since "files" < "protection") */
     const char *files_arr = find_key_in_span(ms, prot_start, "files");
     const char *files_end = files_arr ? skip_balanced(files_arr, prot_start, '[', ']') : NULL;
     if (!files_arr || !files_end) fail_json("RELEASE_MANIFEST_INVALID", "Missing top-level files array.");
@@ -904,7 +1072,6 @@ int wmain(int argc, wchar_t **argv) {
         if (fp < files_end && *fp == ',') fp = skip_ws(fp + 1, files_end);
     }
 
-    /* Parse file_chunks */
     const char *fc_obj = find_key_in_span(prot_start, prot_end, "file_chunks");
     const char *fc_end = fc_obj ? skip_balanced(fc_obj, prot_end, '{', '}') : NULL;
     if (!fc_obj || !fc_end) fail_json("RELEASE_MANIFEST_INVALID", "Missing file_chunks policy.");
@@ -931,6 +1098,7 @@ int wmain(int argc, wchar_t **argv) {
         size_t expected_cnt = (size_t)((specs[i].bytes + CHUNK_BYTES - 1ULL) / CHUNK_BYTES);
         if (expected_cnt == 0 || expected_cnt > MAX_CHUNKS_PER_FILE) fail_json("RELEASE_MANIFEST_INVALID", "Chunk count out of bounds.");
         specs[i].chunks = (chunk_spec *)calloc(expected_cnt, sizeof(chunk_spec));
+        if (!specs[i].chunks) fail_json("NOT_VERIFIED", "Out of memory.");
         specs[i].chunk_count = expected_cnt;
         const char *ep = skip_ws(carr + 1, cend);
         for (size_t ci = 0; ci < expected_cnt; ++ci) {
@@ -955,7 +1123,6 @@ int wmain(int argc, wchar_t **argv) {
         if (cp < fcf_end && *cp == ',') cp = skip_ws(cp + 1, fcf_end);
     }
 
-    /* Check exact 4 files in dist dir and lock dir + all 4 files with FILE_SHARE_READ */
     const char *dir_err = NULL;
     if (!check_dist_dir_exact(s_dist, &dir_err)) {
         fail_json(dir_err, "Distribution directory missing required file or contains unexpected entry.");
@@ -963,13 +1130,14 @@ int wmain(int argc, wchar_t **argv) {
 
     /* Load verified AVX2 MB8 helper next to launcher EXE (fallback to scalar SHA-256 if unsupported) */
     mb8_equal_fn fn_mb8 = NULL;
-    wchar_t mb8_path[MAX_PATH * 4];
-    swprintf(mb8_path, MAX_PATH * 4, L"%ls\\grg_sha256_mb8_win64.dll", exe_dir);
-    HMODULE h_mb8 = load_verified_dll(mb8_path, MB8_PINNED_SHA, MB8_MAX_BYTES);
-    if (h_mb8) {
-        mb8_supported_fn fn_sup = (mb8_supported_fn)GetProcAddress(h_mb8, "grg_sha256_mb8_supported");
-        mb8_equal_fn fn_eq = (mb8_equal_fn)GetProcAddress(h_mb8, "grg_sha256_mb8_equal");
-        if (fn_sup && fn_eq && fn_sup() == 1) fn_mb8 = fn_eq;
+    wchar_t mb8_path[PATH_CAP];
+    if (try_wfmt(mb8_path, PATH_CAP, L"%ls\\grg_sha256_mb8_win64.dll", exe_dir)) {
+        HMODULE h_mb8 = load_verified_dll(mb8_path, MB8_PINNED_SHA, MB8_MAX_BYTES);
+        if (h_mb8) {
+            mb8_supported_fn fn_sup = (mb8_supported_fn)GetProcAddress(h_mb8, "grg_sha256_mb8_supported");
+            mb8_equal_fn fn_eq = (mb8_equal_fn)GetProcAddress(h_mb8, "grg_sha256_mb8_equal");
+            if (fn_sup && fn_eq && fn_sup() == 1) fn_mb8 = fn_eq;
+        }
     }
 
     HANDLE h_dir = open_locked(s_dist, 1);
@@ -981,8 +1149,8 @@ int wmain(int argc, wchar_t **argv) {
     int read_calls = 0;
 
     for (int i = 0; i < 4; ++i) {
-        wchar_t fp_w[MAX_PATH * 4];
-        swprintf(fp_w, MAX_PATH * 4, L"%ls\\%ls", s_dist, REQUIRED_FILES_W[i]);
+        wchar_t fp_w[PATH_CAP];
+        safe_wfmt(fp_w, PATH_CAP, "INVALID_LAUNCH_OPTIONS", PATH_TOO_LONG, L"%ls\\%ls", s_dist, REQUIRED_FILES_W[i]);
         h_files[i] = open_locked(fp_w, 0);
         if (h_files[i] == INVALID_HANDLE_VALUE) fail_json("RELEASE_FILE_CHANGED", "Cannot lock distribution file.");
         BY_HANDLE_FILE_INFORMATION fi_before, fi_after;
@@ -1029,7 +1197,7 @@ int wmain(int argc, wchar_t **argv) {
     if (!create_dirs_recursive(s_ev)) fail_json("NOT_VERIFIED", "Cannot create evidence directory.");
     char verified_utc[64]; utc_iso_now(verified_utc);
     char gate_json[8192];
-    snprintf(gate_json, sizeof(gate_json),
+    safe_sfmt(gate_json, sizeof(gate_json), "NOT_VERIFIED", "runtime-gate.json buffer overflow.",
         "{\n"
         "  \"status\": \"VERIFIED\",\n"
         "  \"domain\": \"GRGRelease-v1\",\n"
@@ -1071,45 +1239,21 @@ int wmain(int argc, wchar_t **argv) {
         specs[2].path, (unsigned long long)specs[2].bytes, specs[2].sha256_hex,
         specs[3].path, (unsigned long long)specs[3].bytes, specs[3].sha256_hex
     );
-    wchar_t gate_path[MAX_PATH * 4], spawn_path[MAX_PATH * 4], runtime_path[MAX_PATH * 4], log_path[MAX_PATH * 4];
-    swprintf(gate_path, MAX_PATH * 4, L"%ls\\runtime-gate.json", s_ev);
-    swprintf(spawn_path, MAX_PATH * 4, L"%ls\\runtime-spawn.json", s_ev);
-    swprintf(runtime_path, MAX_PATH * 4, L"%ls\\runtime.json", s_ev);
-    swprintf(log_path, MAX_PATH * 4, L"%ls\\runtime.log", s_ev);
 
     char gate_sha[65];
     if (!atomic_write_text(gate_path, gate_json, gate_sha)) fail_json("NOT_VERIFIED", "Failed writing runtime-gate.json.");
     if (!check_dist_dir_exact(s_dist, &dir_err)) fail_json(dir_err, "Distribution directory changed before spawn.");
 
-    /* Prepare profile dir */
-    wchar_t prof_use[MAX_PATH * 4], tmp_use[MAX_PATH * 4];
-    const char *prof_mode;
+    /* Create profile directories after gate passes */
     if (isolated_profile) {
-        swprintf(prof_use, MAX_PATH * 4, L"%ls\\runtime-profile", s_ev);
         if (!CreateDirectoryW(prof_use, NULL)) fail_json("NOT_VERIFIED", "Cannot create runtime-profile.");
-        wcscpy(tmp_use, prof_use);
-        prof_mode = "isolated";
     } else {
-        wcscpy(prof_use, s_prof);
         if (!create_dirs_recursive(prof_use)) fail_json("NOT_VERIFIED", "Cannot create player-profile.");
-        swprintf(tmp_use, MAX_PATH * 4, L"%ls\\tmp", prof_use);
         if (!create_dirs_recursive(tmp_use)) fail_json("NOT_VERIFIED", "Cannot create player-profile tmp.");
-        prof_mode = "persistent";
     }
 
     wchar_t *child_env = build_child_env(prof_use, tmp_use);
     if (!child_env) fail_json("NOT_VERIFIED", "Failed building child environment.");
-
-    wchar_t exe_trial[MAX_PATH * 4], cmdline[MAX_PATH * 8];
-    swprintf(exe_trial, MAX_PATH * 4, L"%ls\\trial.exe", s_dist);
-    if (capture_arg[0]) {
-        wchar_t cap_posix[MAX_PATH * 4];
-        wcscpy(cap_posix, capture_arg);
-        for (wchar_t *q = cap_posix; *q; ++q) if (*q == L'\\') *q = L'/';
-        swprintf(cmdline, MAX_PATH * 8, L"\"%ls\" --windowed --resolution %ls -- \"--capture=%ls\"", exe_trial, resolution, cap_posix);
-    } else {
-        swprintf(cmdline, MAX_PATH * 8, L"\"%ls\" --windowed --resolution %ls", exe_trial, resolution);
-    }
 
     SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
     HANDLE h_log = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -1132,13 +1276,17 @@ int wmain(int argc, wchar_t **argv) {
     if (!spawned) fail_json("WINDOW_POST_SPAWN_FAILED", "CreateProcessW failed for trial.exe.");
 
     char started_utc[64]; utc_iso_now(started_utc);
-    char ev_u8[MAX_PATH * 4], ev_esc[MAX_PATH * 8], prof_u8[MAX_PATH * 4], prof_esc[MAX_PATH * 8], dist_u8[MAX_PATH * 4], dist_esc[MAX_PATH * 8];
-    wide_to_utf8(s_ev, ev_u8, sizeof(ev_u8)); json_escape(ev_u8, ev_esc, sizeof(ev_esc));
-    wide_to_utf8(prof_use, prof_u8, sizeof(prof_u8)); json_escape(prof_u8, prof_esc, sizeof(prof_esc));
-    wide_to_utf8(s_dist, dist_u8, sizeof(dist_u8)); json_escape(dist_u8, dist_esc, sizeof(dist_esc));
+    char ev_u8[PATH_CAP * 3U], ev_esc[PATH_CAP * 6U];
+    char prof_u8[PATH_CAP * 3U], prof_esc[PATH_CAP * 6U];
+    char dist_u8[PATH_CAP * 3U], dist_esc[PATH_CAP * 6U];
+    if (!wide_to_utf8(s_ev, ev_u8, (int)sizeof(ev_u8)) || !json_escape(ev_u8, ev_esc, sizeof(ev_esc)) ||
+        !wide_to_utf8(prof_use, prof_u8, (int)sizeof(prof_u8)) || !json_escape(prof_u8, prof_esc, sizeof(prof_esc)) ||
+        !wide_to_utf8(s_dist, dist_u8, (int)sizeof(dist_u8)) || !json_escape(dist_u8, dist_esc, sizeof(dist_esc))) {
+        fail_json("NOT_VERIFIED", "UTF-8/JSON encoding overflow for launch receipt paths.");
+    }
 
-    char spawn_json[4096];
-    snprintf(spawn_json, sizeof(spawn_json),
+    char spawn_json[16384];
+    safe_sfmt(spawn_json, sizeof(spawn_json), "NOT_VERIFIED", "runtime-spawn.json buffer overflow.",
         "{\n"
         "  \"mode\": \"windowed\",\n"
         "  \"profile_mode\": \"%s\",\n"
@@ -1180,7 +1328,6 @@ int wmain(int argc, wchar_t **argv) {
     double elapsed_ms = qpc_ms(t_spawn, t_end, freq);
     char ended_utc[64]; utc_iso_now(ended_utc);
 
-    /* Hash runtime.log */
     char log_sha[65] = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     HANDLE h_log_r = open_locked(log_path, 0);
     if (h_log_r != INVALID_HANDLE_VALUE) {
@@ -1189,8 +1336,8 @@ int wmain(int argc, wchar_t **argv) {
         CloseHandle(h_log_r);
     }
 
-    char runtime_json[4096];
-    snprintf(runtime_json, sizeof(runtime_json),
+    char runtime_json[16384];
+    safe_sfmt(runtime_json, sizeof(runtime_json), "NOT_VERIFIED", "runtime.json buffer overflow.",
         "{\n"
         "  \"mode\": \"windowed\",\n"
         "  \"profile_mode\": \"%s\",\n"

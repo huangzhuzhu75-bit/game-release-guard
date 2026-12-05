@@ -20,6 +20,7 @@ def build(compiler: Path, output: Path) -> str:
         "-municode",
         "-Wall",
         "-Wextra",
+        "-Werror",
         "-Wl,--no-insert-timestamp",
         "-Wl,--nxcompat",
         "-Wl,--dynamicbase",

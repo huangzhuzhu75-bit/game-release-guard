@@ -476,6 +476,125 @@ class Godot472AndProgramScopeTests(unittest.TestCase):
             (dist / "trial.pck").unlink()
             self.assertEqual(run_refuse(), "RELEASE_FILE_MISSING")
 
+    def test_native_win64_launcher_normal_path_and_length_boundaries(self):
+        import os
+        import subprocess
+        if os.name != "nt":
+            self.skipTest("Windows x64 only")
+        launcher = Path(__file__).resolve().parents[1] / "steam_release_guard" / "protection" / "godot" / "native" / "grg_godot_launcher_win64.exe"
+        if not launcher.is_file():
+            self.skipTest("Native Win64 launcher binary not built")
+        from steam_release_guard.protection._native import SODIUM_VERSION, Sodium, _byte, _load_library
+        from steam_release_guard.protection.godot._signing import signing_version
+        from steam_release_guard.protection.grgpack import RELEASE_DOMAIN
+
+        dll_candidates = [
+            Path(r"D:\grg-ag-animal47-20261205\runtime-deps\libsodium.dll"),
+            Path(r"D:\ocra工作区\GameReleaseGuard-children\godot-feasibility-20261204-isolated\.local\godot-poc\vendor\libsodium-1.0.21-msvc\x64\Release\v143\dynamic\libsodium.dll"),
+        ]
+        dll_path = next((p for p in dll_candidates if p.is_file()), None)
+        if dll_path is None:
+            self.skipTest("Pinned libsodium.dll not present in test environment")
+
+        # 1) Exhaustive CLI path-length, join-overflow, truncation, and missing-value boundary tests
+        over_1040 = "D:\\" + "a" * 1037
+        over_2048 = "D:\\" + "b" * 2045
+        over_4096 = "D:\\" + "c" * 4093
+        join_root_1030 = "D:\\" + "r" * 1027          # fits PATH_CAP, but + \m3-signed-release overflows PATH_CAP
+        join_prof_1037 = "D:\\" + "p" * 1034          # fits PATH_CAP, but + \tmp overflows PATH_CAP
+        join_ev_1022   = "D:\\" + "e" * 1019          # fits PATH_CAP, but + \runtime-spawn.json.tmp-<pid> overflows PATH_CAP
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "m3-signed-release"
+            auth = root / "m3-authority"
+            deps = root / "runtime-deps"
+            dist.mkdir(); auth.mkdir(); deps.mkdir()
+            (deps / "libsodium.dll").write_bytes(dll_path.read_bytes())
+            # Use system cmd.exe as a real harmless Win64 executable that exits 0 immediately when stdin=NULL
+            cmd_sys = Path(os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"))
+            (dist / "COPYRIGHT.txt").write_bytes(b"COPYRIGHT")
+            (dist / "LICENSE.txt").write_bytes(b"LICENSE")
+            (dist / "trial.exe").write_bytes(cmd_sys.read_bytes())
+            (dist / "trial.pck").write_bytes(b"GDPC_BOUNDARY_OK")
+
+            sodium = Sodium(_load_library(dll_path))
+            dll_sha = hashlib.sha256(dll_path.read_bytes()).hexdigest()
+            seed = (_byte * 32)(*range(21, 53))
+            pub, sec = (_byte * 32)(), (_byte * 64)()
+            sodium.seed_keypair(seed, pub, sec)
+            pub_hex = bytes(pub).hex()
+
+            files, chunks = release.snapshot_distribution(dist, operation=Operation())
+            sv = signing_version(1)
+            plan_sha = "f" * 64
+            binding = {
+                "plan_sha256": plan_sha, "profile_sha256": "e" * 64,
+                "source_manifest_sha256": "d" * 64, "after_build_sha256": "c" * 64,
+                "engine": "godot", "engine_version": "4.7.2", "target": "windows-x86_64",
+                "adapter_version": "0.3.0-m3",
+                "carrier": {"kind": "godot-pck", "protection_stage": "build", "project_id": "p", "build_id": "b-len", "relative_path": "trial.pck"},
+                "asset_key_version": {"key_id": "godot-pck", "version": 1, "purpose": "asset"},
+                "signer": {"key_id": sv.key_id, "version": sv.version, "purpose": sv.purpose},
+                "probe": {"scene": "res://scenes/table.tscn", "arguments": ["--p"], "required_output": ["PROBE_MAIN scene=res://scenes/table.tscn ok=1", "PROBE_END PASS"]},
+                "file_chunks": chunks,
+            }
+            man_bytes = release.native_manifest("b-len", files, binding)
+            sig_bytes = sodium.sign(sec, RELEASE_DOMAIN + man_bytes)
+            sodium.wipe(seed); sodium.wipe(sec)
+            (auth / "release.json").write_bytes(man_bytes)
+            (auth / "release.ed25519").write_bytes(sig_bytes)
+            (auth / "trusted-public.json").write_text(json.dumps({
+                "build_id": "b-len", "plan_sha256": plan_sha,
+                "manifest_sha256": hashlib.sha256(man_bytes).hexdigest(),
+                "signer_version": 1, "public_key_hex": pub_hex,
+                "libsodium_rel": "runtime-deps/libsodium.dll", "libsodium_sha256": dll_sha,
+            }), encoding="utf-8")
+
+            # Positive normal-path launch: must verify Ed25519 + chunks, write all 3 receipts, and exit 0
+            ev_ok = root / "ev-normal-ok"
+            prof_ok = root / "player-profile-ok"
+            ok_res = subprocess.run(
+                [str(launcher), "--root", str(root), "--evidence", str(ev_ok), "--profile-dir", str(prof_ok), "10"],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(ok_res.returncode, 0, (ok_res.stdout, ok_res.stderr))
+            ok_out = json.loads(ok_res.stdout)
+            self.assertEqual(ok_out["status"], "VERIFIED_AND_EXITED")
+            self.assertEqual(ok_out["libsodium"], SODIUM_VERSION)
+            self.assertEqual(ok_out["profile_mode"], "persistent")
+            self.assertTrue((ev_ok / "runtime-gate.json").is_file())
+            self.assertTrue((ev_ok / "runtime-spawn.json").is_file())
+            self.assertTrue((ev_ok / "runtime.json").is_file())
+
+            # Negative boundary & over-limit path cases: ALL must cleanly return exit 2 + readable INVALID_LAUNCH_OPTIONS JSON
+            bad_cases = [
+                ["--root", over_1040],
+                ["--root=" + over_2048],
+                ["--root", over_4096],
+                ["--root", join_root_1030],
+                ["--root", str(root), "--profile-dir", over_1040],
+                ["--root", str(root), "--profile-dir=" + over_2048],
+                ["--root", str(root), "--profile-dir", join_prof_1037],
+                ["--root", str(root), "--evidence", over_1040],
+                ["--root", str(root), "--evidence=" + over_2048],
+                ["--root", str(root), "--evidence", join_ev_1022],
+                ["--root", str(root), "--capture", over_1040],
+                ["--root", str(root), "--capture=" + over_2048],
+                ["--root", str(root), "--resolution", "1" * 64],
+                ["--root"],
+                ["--root", str(root), "--profile-dir"],
+                ["--root", str(root), "--evidence"],
+                ["--root", str(root), "--capture"],
+            ]
+            for argv in bad_cases:
+                res = subprocess.run([str(launcher), *argv], capture_output=True, text=True, timeout=10)
+                self.assertEqual(res.returncode, 2, f"Expected exit 2 for {argv[:2]}: rc={res.returncode} err={res.stderr}")
+                payload = json.loads(res.stderr)
+                self.assertEqual(payload["status"], "REJECTED")
+                self.assertEqual(payload["code"], "INVALID_LAUNCH_OPTIONS", payload)
+                self.assertTrue(len(payload["message"]) > 10, payload)
+
 
 if __name__ == "__main__":
     unittest.main()
