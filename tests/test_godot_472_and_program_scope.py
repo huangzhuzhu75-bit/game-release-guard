@@ -376,6 +376,106 @@ class Godot472AndProgramScopeTests(unittest.TestCase):
                     fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r5", **common)
                 self.assertEqual(r5.exception.code, "RELEASE_FILE_CHANGED")
 
+    def test_native_win64_launcher_refuses_all_tamper_cases(self):
+        import os
+        import subprocess
+        if os.name != "nt":
+            self.skipTest("Windows x64 only")
+        launcher = Path(__file__).resolve().parents[1] / "steam_release_guard" / "protection" / "godot" / "native" / "grg_godot_launcher_win64.exe"
+        if not launcher.is_file():
+            self.skipTest("Native Win64 launcher binary not built")
+        from steam_release_guard.protection._native import Sodium, _byte, _load_library
+        from steam_release_guard.protection.godot._signing import signing_version
+        from steam_release_guard.protection.grgpack import RELEASE_DOMAIN
+
+        dll_candidates = [
+            Path(r"D:\grg-ag-animal47-20261205\runtime-deps\libsodium.dll"),
+            Path(r"D:\ocra工作区\GameReleaseGuard-children\godot-feasibility-20261204-isolated\.local\godot-poc\vendor\libsodium-1.0.21-msvc\x64\Release\v143\dynamic\libsodium.dll"),
+        ]
+        dll_path = next((p for p in dll_candidates if p.is_file()), None)
+        if dll_path is None:
+            self.skipTest("Pinned libsodium.dll not present in test environment")
+
+        sodium = Sodium(_load_library(dll_path))
+        dll_sha = hashlib.sha256(dll_path.read_bytes()).hexdigest()
+        seed1 = (_byte * 32)(*range(11, 43))
+        pub1, sec1 = (_byte * 32)(), (_byte * 64)()
+        sodium.seed_keypair(seed1, pub1, sec1)
+        pub1_hex = bytes(pub1).hex()
+        seed2 = (_byte * 32)(*range(51, 83))
+        pub2, sec2 = (_byte * 32)(), (_byte * 64)()
+        sodium.seed_keypair(seed2, pub2, sec2)
+        pub2_hex = bytes(pub2).hex()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "m3-signed-release"
+            auth = root / "m3-authority"
+            deps = root / "runtime-deps"
+            dist.mkdir(); auth.mkdir(); deps.mkdir()
+            (deps / "libsodium.dll").write_bytes(dll_path.read_bytes())
+            (dist / "COPYRIGHT.txt").write_bytes(b"COPYRIGHT")
+            (dist / "LICENSE.txt").write_bytes(b"LICENSE")
+            (dist / "trial.exe").write_bytes(b"E" * (2 * 1024 * 1024 + 33))
+            (dist / "trial.pck").write_bytes(b"GDPC_NATIVE_TEST")
+            files, chunks = release.snapshot_distribution(dist, operation=Operation())
+            sv = signing_version(1)
+            plan_sha = "a" * 64
+            binding = {
+                "plan_sha256": plan_sha, "profile_sha256": "b" * 64,
+                "source_manifest_sha256": "c" * 64, "after_build_sha256": "d" * 64,
+                "engine": "godot", "engine_version": "4.7.2", "target": "windows-x86_64",
+                "adapter_version": "0.3.0-m3",
+                "carrier": {"kind": "godot-pck", "protection_stage": "build", "project_id": "p", "build_id": "b-nat", "relative_path": "trial.pck"},
+                "asset_key_version": {"key_id": "godot-pck", "version": 1, "purpose": "asset"},
+                "signer": {"key_id": sv.key_id, "version": sv.version, "purpose": sv.purpose},
+                "probe": {"scene": "res://scenes/table.tscn", "arguments": ["--p"], "required_output": ["PROBE_MAIN scene=res://scenes/table.tscn ok=1", "PROBE_END PASS"]},
+                "file_chunks": chunks,
+            }
+            man_bytes = release.native_manifest("b-nat", files, binding)
+            sig_bytes = sodium.sign(sec1, RELEASE_DOMAIN + man_bytes)
+            sodium.wipe(seed1); sodium.wipe(sec1); sodium.wipe(seed2); sodium.wipe(sec2)
+            (auth / "release.json").write_bytes(man_bytes)
+            (auth / "release.ed25519").write_bytes(sig_bytes)
+            pub_base = {
+                "build_id": "b-nat", "plan_sha256": plan_sha,
+                "manifest_sha256": hashlib.sha256(man_bytes).hexdigest(),
+                "signer_version": 1, "public_key_hex": pub1_hex,
+                "libsodium_rel": "runtime-deps/libsodium.dll", "libsodium_sha256": dll_sha,
+            }
+
+            def run_refuse(extra_args=()):
+                res = subprocess.run([str(launcher), "--root", str(root), *extra_args], capture_output=True, text=True, timeout=15)
+                self.assertEqual(res.returncode, 2, (res.stdout, res.stderr))
+                return json.loads(res.stderr)["code"]
+
+            # 1) Wrong public key
+            (auth / "trusted-public.json").write_text(json.dumps({**pub_base, "public_key_hex": pub2_hex}), encoding="utf-8")
+            self.assertEqual(run_refuse(), "RELEASE_SIGNATURE_INVALID")
+            (auth / "trusted-public.json").write_text(json.dumps(pub_base), encoding="utf-8")
+
+            # 2) Tampered libsodium SHA-256
+            (auth / "trusted-public.json").write_text(json.dumps({**pub_base, "libsodium_sha256": "0" * 64}), encoding="utf-8")
+            self.assertEqual(run_refuse(), "NOT_VERIFIED")
+            (auth / "trusted-public.json").write_text(json.dumps(pub_base), encoding="utf-8")
+
+            # 3) Overlapping profile dir inside release dir
+            self.assertEqual(run_refuse(["--profile-dir", str(dist / "bad-prof")]), "INVALID_LAUNCH_OPTIONS")
+
+            # 4) Dirty extra file
+            (dist / "injected.dll").write_bytes(b"NO")
+            self.assertEqual(run_refuse(), "RELEASE_CANDIDATE_DIRTY")
+            (dist / "injected.dll").unlink()
+
+            # 5) Tampered trial.pck 1-bit
+            (dist / "trial.pck").write_bytes(b"GDPC_NATIVE_TESU")
+            self.assertEqual(run_refuse(), "RELEASE_FILE_CHANGED")
+            (dist / "trial.pck").write_bytes(b"GDPC_NATIVE_TEST")
+
+            # 6) Missing trial.pck
+            (dist / "trial.pck").unlink()
+            self.assertEqual(run_refuse(), "RELEASE_FILE_MISSING")
+
 
 if __name__ == "__main__":
     unittest.main()
