@@ -42,7 +42,12 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_audit",
-            "description": "Read-only release readiness audit of a Unity 6 or UE 5.x project and optional packaged build directory.",
+            "description": (
+                "Read-only release readiness audit of a Unity 6 or UE 5.x project and optional packaged build directory. "
+                "Never modifies inspected project/build files and never writes HTML/JSON report files; acquires the 0-byte "
+                "host cooperative lock file writer.lock under SRG_LOCK_DIRECTORY (default <temp>/steam-release-guard-locks) "
+                "on first call to serialize against concurrent write operations."
+            ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -389,7 +394,14 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
                 "id": req_id,
                 "error": {"code": -32602, "message": "tools/call requires a string 'name' parameter."},
             }
-        payload, is_error = execute_tool(params["name"], params.get("arguments"))
+        tool_name = params["name"]
+        if tool_name not in TOOL_MAP:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
+            }
+        payload, is_error = execute_tool(tool_name, params.get("arguments"))
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -405,6 +417,24 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
         "id": req_id,
         "error": {"code": -32601, "message": f"Method not found: {method}"},
     }
+
+
+def handle_payload(payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+    """Process one JSON-RPC 2.0 request/notification or JSON-RPC batch array."""
+    if isinstance(payload, list):
+        if not payload:
+            return {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: empty batch."},
+            }
+        replies: list[dict[str, Any]] = []
+        for item in payload:
+            reply = handle_message(item)
+            if reply is not None:
+                replies.append(reply)
+        return replies if replies else None
+    return handle_message(payload)
 
 
 def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
@@ -439,7 +469,7 @@ def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
             return None, "jsonl", False
 
 
-def _write_message(stream, payload: dict[str, Any], framing: str) -> None:
+def _write_message(stream, payload: dict[str, Any] | list[dict[str, Any]], framing: str) -> None:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if framing == "framed":
         header = f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii")
@@ -463,7 +493,7 @@ def serve_stdio(stdin=None, stdout=None) -> int:
                 framing,
             )
             continue
-        response = handle_message(msg)
+        response = handle_payload(msg)
         if response is not None:
             _write_message(out_stream, response, framing)
 

@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.4.0rc1 · Three Delivery Lines (Local Toolkit + Five-Engine AI Skill + Zero-Dependency Local MCP).** Includes real-game Godot 4.7.2 M1–M3 verification (independently passed), real-engine Unity 6 (`6000.6.6f1`) P0/P3 verification, UE5 local specification verification, and 10-tool MCP protocol tests. Still a Release Candidate — not claimed Stable or fully verified across all engines/modules. Get the source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) or Git. [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) lists actual publications only.
+**v0.4.0rc2 · Three Delivery Lines (Local Toolkit + Five-Engine AI Skill + Zero-Dependency Local MCP).** Includes real-game Godot 4.7.2 M1–M3 verification (independently passed), real-engine Unity 6 (`6000.6.6f1`) P0/P3 verification, UE5 local specification verification, and 10-tool MCP protocol tests. Still a Release Candidate — not claimed Stable or fully verified across all engines/modules. Get the source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) or Git. [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) lists actual publications only.
 
 [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
 
@@ -129,8 +129,9 @@ If you want MCP clients such as Claude Desktop, Cursor, Antigravity, or Codex to
 python -m steam_release_guard mcp
 ```
 
-- **Protocol**: Standard JSON-RPC 2.0 over stdio (supports both newline-delimited `jsonl` and `Content-Length` framing; MCP `2024-11-05` & `2025-03-26`).
+- **Protocol**: Standard JSON-RPC 2.0 over stdio (supports both newline-delimited `jsonl` and `Content-Length` framing, MCP `2024-11-05` & `2025-03-26`, `2025-03-26` JSON-RPC batching, and top-level JSON-RPC protocol error `-32602` for unknown tools).
 - **10 local tools**: 8 read-only tools (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_backup_verify`) + 2 consent-gated write tools (`grg_backup`, `grg_stage`, defaulting to `dry_run=true` and requiring both `dry_run=false` and `confirm=true` before writing).
+- **Read-only & host lock scope**: None of the 8 read-only tools modify inspected project/build files or create HTML/JSON report files. To prevent dirty reads during concurrent writes, `grg_audit` acquires the 0-byte host cooperative lock file `writer.lock` inside `SRG_LOCK_DIRECTORY` (default `<temp>/steam-release-guard-locks`) on first use.
 - **Safety boundary**: Offline only, never triggers engine builds, never prints keys, and never edits global client configs automatically.
 
 Example MCP client config (replace paths with your local checkout and Python):
@@ -165,7 +166,7 @@ Example MCP client config (replace paths with your local checkout and Python):
 
 ## Godot, Cocos Creator and GameMaker
 
-- [Godot 4.x](skills/game-release-guard/engines/godot.md): Includes the local `steam_release_guard.protection.godot` program-only pipeline (Godot 4.6.3 / 4.7.2 PCK v4, `--enable-3d` AES-256 template build, automatic GDScript dict-key whitelist, `--exclude-assets` for raw art/`.ctex`/`.import`, per-launch Ed25519 verification, and a 57 KB deterministic native Win64 launcher), end-to-end and independently verified on a real 3D game. GDScript tokens/compression are not encryption; cold-cache first launch remains `NOT_VERIFIED`.
+- [Godot 4.x](skills/game-release-guard/engines/godot.md): Includes the dedicated local program-only module `python -m steam_release_guard.protection.godot` (`plan`, `build`, supporting Godot 4.6.3 / 4.7.2 PCK v4, `--enable-3d` AES-256 template build, automatic GDScript dict-key whitelist, `--exclude-assets` for raw art/`.ctex`/`.import`, per-launch Ed25519 verification, and a 57 KB deterministic native Win64 launcher) plus read-only MCP scan `grg_godot_scan`, end-to-end and independently verified on a real 3D game. GDScript tokens/compression are not encryption; cold-cache first launch remains `NOT_VERIFIED`.
 - [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md): AI Skill guidance; Native Encrypt JS requires JSC and script-backup exclusion checks; do not apply to Web builds.
 - [GameMaker](skills/game-release-guard/engines/gamemaker.md): AI Skill guidance; evaluate YYC against the actual Runtime and target. Native compilation is not resource encryption.
 

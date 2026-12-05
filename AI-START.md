@@ -14,7 +14,7 @@
 
 ## 需要本地工具时
 
-Unity / Unreal 才有本仓库的 CLI / GUI。读取 README、对应工作流和真实代码，核对 `--help`；先 plan/预览。Godot、Cocos Creator、GameMaker 不存在本地自动加密适配器。
+Unity 6 / Unreal 5 提供主 CLI / GUI（`python -m steam_release_guard`）；Godot 4.6.3 / 4.7.2 另提供专用本地纯程序保护模块 `python -m steam_release_guard.protection.godot`（`plan`、`build` 等）与只读 MCP 扫描工具 `grg_godot_scan`；可选零依赖本地 MCP 服务器入口为 `python -m steam_release_guard mcp`。读取 README、对应工作流和真实代码，核对 `--help`；先 plan/预览。Cocos Creator、GameMaker 仍仅提供 AI Skill 指引，不存在本地自动加密适配器。
 
 `audit` 即使加 `--json` 也写 HTML/JSON 报告，没有 `--no-report`。`apply` 也生成报告；不应把默认只读检查或不需要报告的加固直接变成这些调用。工具修改前遵守 [备份与恢复](workflows/backup.md)，其余边界以 Skill 为准。
 

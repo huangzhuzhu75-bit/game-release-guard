@@ -26,7 +26,7 @@
 
 ## 本地保护工具链（Godot 4.6.3 / 4.7.2 已实测）
 
-仓库中的 `steam_release_guard.protection.godot` 提供面向 Windows 的纯程序发布保护管线（已在真实 3D 项目 Godot 4.7.2 完成 M1–M3 端到端与独立复验），并可通过本地 MCP 工具 `grg_godot_scan` 只读扫描：
+仓库中的专用本地模块 `python -m steam_release_guard.protection.godot`（含 `plan`、`build` 等命令）提供面向 Windows 的纯程序发布保护管线（已在真实 3D 项目 Godot 4.7.2 完成 M1–M3 端到端与独立复验），并可通过本地 MCP 工具 `grg_godot_scan` 只读扫描：
 
 - **M1 扫描与混淆准备**：自动扫描 GDScript 并提取字典字面量键白名单，降低混淆破坏反射/字典访问的风险。
 - **M2 PCK v4 与 AES-256 3D 模板**：支持 Godot 4.6.3 / 4.7.2 PCK v4，`--enable-3d` 自编译 AES-256 模板，支持 `--exclude-assets` 过滤原图、`.ctex` 与 `.import`（纯程序保护、不触碰原美术）。

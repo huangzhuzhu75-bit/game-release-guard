@@ -234,6 +234,120 @@ class McpServerTests(unittest.TestCase):
             self.assertFalse((rel_dir / "Demo_BackUpThisFolder_ButDontShipItWithYourGame").exists())
             self.assertTrue((sym_dir / "Demo_BackUpThisFolder_ButDontShipItWithYourGame" / "symbols.pdb").is_file())
 
+    def test_mcp_protocol_batching_notifications_and_unknown_tool_errors(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        for version in ("2024-11-05", "2025-03-26"):
+            with self.subTest(protocolVersion=version):
+                calls: list[dict | list[dict]] = [
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": version, "clientInfo": {"name": "regression"}}},
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                ]
+                if version == "2025-03-26":
+                    calls.append([
+                        {"jsonrpc": "2.0", "id": 401, "method": "ping"},
+                        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                        {"jsonrpc": "2.0", "id": 402, "method": "ping"},
+                    ])
+                    calls.append([{"jsonrpc": "2.0", "method": "notifications/initialized"}])
+                    calls.append([])
+                calls.append({"jsonrpc": "2.0", "id": 600, "method": "tools/call", "params": {"name": "unlisted_local_tool", "arguments": {}}})
+                calls.append({"jsonrpc": "2.0", "id": 601, "method": "ping"})
+                raw_in = "\n".join(json.dumps(c, separators=(",", ":")) for c in calls) + "\n"
+                proc = subprocess.run(
+                    [sys.executable, "-B", "-S", "-m", "steam_release_guard", "mcp"],
+                    input=raw_in.encode("utf-8"),
+                    cwd=str(repo_root),
+                    capture_output=True,
+                    timeout=20,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+                lines = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
+                flat: list[dict] = []
+                for item in lines:
+                    if isinstance(item, list):
+                        flat.extend(item)
+                    else:
+                        flat.append(item)
+                by_id = {m.get("id"): m for m in flat if m.get("id") is not None}
+                self.assertEqual(by_id[1]["result"]["protocolVersion"], version)
+                if version == "2025-03-26":
+                    # Batch response preserves original IDs and omits notifications
+                    batch_line = lines[1]
+                    self.assertIsInstance(batch_line, list)
+                    self.assertEqual([r["id"] for r in batch_line], [401, 402])
+                    self.assertEqual(by_id[401]["result"], {})
+                    self.assertEqual(by_id[402]["result"], {})
+                    # Empty batch yields -32600; notification-only batch yields nothing
+                    self.assertEqual(lines[2]["error"]["code"], -32600)
+                # Unknown tool must be a top-level JSON-RPC protocol error in both versions
+                self.assertNotIn("result", by_id[600])
+                self.assertEqual(by_id[600]["error"]["code"], -32602)
+                self.assertEqual(by_id[601]["result"], {})
+
+    def test_mcp_audit_host_lock_scope_and_concurrency_protection(self):
+        import os
+        from steam_release_guard.operations import writer
+
+        repo_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uproj = root / "unity_proj"
+            (uproj / "Assets").mkdir(parents=True)
+            (uproj / "ProjectSettings").mkdir(parents=True)
+            (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            (uproj / "Assets" / "Game.cs").write_text("public class Game {}\n", encoding="utf-8")
+            lock_dir = root / "fresh_locks"
+            lock_dir.mkdir()
+
+            def snapshot(folder: Path) -> dict[str, str]:
+                return {
+                    p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(folder.rglob("*")) if p.is_file()
+                }
+
+            before = snapshot(uproj)
+            env = {**os.environ, "SRG_LOCK_DIRECTORY": str(lock_dir)}
+            req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "grg_audit", "arguments": {"project": str(uproj)}}}) + "\n"
+            proc = subprocess.run(
+                [sys.executable, "-B", "-S", "-m", "steam_release_guard", "mcp"],
+                input=req.encode("utf-8"),
+                cwd=str(repo_root),
+                env=env,
+                capture_output=True,
+                timeout=20,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+            resp = json.loads(proc.stdout.decode("utf-8").strip())
+            self.assertFalse(resp["result"]["isError"], resp)
+            # Project untouched, no reports written; only 0-byte writer.lock created in SRG_LOCK_DIRECTORY
+            self.assertEqual(snapshot(uproj), before)
+            lock_files = sorted(p.relative_to(lock_dir).as_posix() for p in lock_dir.rglob("*") if p.is_file())
+            self.assertEqual(lock_files, ["writer.lock"])
+            self.assertEqual((lock_dir / "writer.lock").stat().st_size, 0)
+
+            # Concurrency protection preserved: while another writer holds writer.lock, grg_audit refuses cleanly
+            prev_lock_env = os.environ.get("SRG_LOCK_DIRECTORY")
+            os.environ["SRG_LOCK_DIRECTORY"] = str(lock_dir)
+            try:
+                with writer():
+                    proc2 = subprocess.run(
+                        [sys.executable, "-B", "-S", "-m", "steam_release_guard", "mcp"],
+                        input=req.encode("utf-8"),
+                        cwd=str(repo_root),
+                        env=env,
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    self.assertEqual(proc2.returncode, 0, proc2.stderr.decode("utf-8", errors="replace"))
+                    resp2 = json.loads(proc2.stdout.decode("utf-8").strip())
+                    self.assertTrue(resp2["result"]["isError"])
+                    self.assertIn("lock", resp2["result"]["structuredContent"]["error"].lower())
+            finally:
+                if prev_lock_env is None:
+                    os.environ.pop("SRG_LOCK_DIRECTORY", None)
+                else:
+                    os.environ["SRG_LOCK_DIRECTORY"] = prev_lock_env
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.4.0rc1 · 三条交付线（本地工具链 + 五引擎 AI Skill + 零依赖本地 MCP）。** 已完成 Godot 4.7.2 真游戏 M1–M3 实测与独立复验、Unity 6 (`6000.6.6f1`) 真项目 P0/P3 实测、UE5 本地规格核验与 10 工具 MCP 协议自测；仍为 Release Candidate，不宣称 Stable / 全引擎全模块已验。通过 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 或 Git 获取源码。[Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 只展示实际发布内容。
+**v0.4.0rc2 · 三条交付线（本地工具链 + 五引擎 AI Skill + 零依赖本地 MCP）。** 已完成 Godot 4.7.2 真游戏 M1–M3 实测与独立复验、Unity 6 (`6000.6.6f1`) 真项目 P0/P3 实测、UE5 本地规格核验与 10 工具 MCP 协议自测；仍为 Release Candidate，不宣称 Stable / 全引擎全模块已验。通过 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 或 Git 获取源码。[Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 只展示实际发布内容。
 
 [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
@@ -129,8 +129,9 @@ ZIP 包含一个核心 Skill、五份引擎知识、MIT 许可及中英文说明
 python -m steam_release_guard mcp
 ```
 
-- **传输协议**：标准 JSON-RPC 2.0 stdio（同时兼容换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`）。
+- **传输协议**：标准 JSON-RPC 2.0 stdio（支持换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`、`2025-03-26` JSON-RPC 批量请求与未知工具顶层 JSON-RPC 协议错误 `-32602`）。
 - **10 个本地工具**：8 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_backup_verify`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。
+- **只读与宿主锁边界**：8 个只读工具均不修改受检工程/发布包，也不生成 HTML/JSON 报告文件；其中 `grg_audit` 为防止并发写入造成脏读，会在宿主锁目录 `SRG_LOCK_DIRECTORY`（默认 `<temp>/steam-release-guard-locks`）首次调用时创建并持有 0 字节协作锁文件 `writer.lock`。
 - **安全约束**：不联网、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
 
 MCP 客户端配置示例（把路径替换为你的本地仓库与 Python）：
@@ -165,7 +166,7 @@ MCP 客户端配置示例（把路径替换为你的本地仓库与 Python）：
 
 ## Godot、Cocos Creator 与 GameMaker
 
-- [Godot 4.x](skills/game-release-guard/engines/godot.md)：仓库内置 `steam_release_guard.protection.godot` 本地纯程序保护管线（支持 Godot 4.6.3 / 4.7.2 PCK v4、`--enable-3d` AES-256 模板、GDScript 字典键白名单、`--exclude-assets` 过滤原图/`.ctex`/`.import`、Ed25519 逐次签验与 57 KB 确定性原生 Win64 启动器），并已通过真实 3D 游戏端到端与独立复验。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
+- [Godot 4.x](skills/game-release-guard/engines/godot.md)：仓库内置专用本地纯程序保护模块 `python -m steam_release_guard.protection.godot`（`plan`、`build` 等，支持 Godot 4.6.3 / 4.7.2 PCK v4、`--enable-3d` AES-256 模板、GDScript 字典键白名单、`--exclude-assets` 过滤原图/`.ctex`/`.import`、Ed25519 逐次签验与 57 KB 确定性原生 Win64 启动器）及只读 MCP 扫描工具 `grg_godot_scan`，并已通过真实 3D 游戏端到端与独立复验。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
 - [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：AI Skill 指引；Native Encrypt JS 要核验 JSC 与 script-backup 排除，不能套用 Web。
 - [GameMaker](skills/game-release-guard/engines/gamemaker.md)：AI Skill 指引；按 Runtime 和目标评估 YYC，原生编译不等于资源加密。
 
