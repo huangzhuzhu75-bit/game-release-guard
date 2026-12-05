@@ -1,0 +1,17 @@
+{
+  "schema": 1, "project_id": "p0-fixture", "engine": "noop", "engine_version": "1.0.0", "strength": "safe",
+  "obfuscate": {
+    "enabled": true, "seed": 7, "scope_pct": 5, "include": ["Fixture::Selected"],
+    "exclude": [{"kind": "reflection", "selector": "Fixture::Keep"}], "baseline_mapping_ref": null
+  },
+  "assets": {
+    "mode": "grgpack", "rules": [{"pattern": "Assets/Guarded/*.bin", "class": "high_value", "type": "blob"}],
+    "grgpack": {"format": 1, "compression": "lz4", "small_file_max_bytes": 1048576, "chunk_bytes": 1048576}
+  },
+  "keys": {
+    "provider": "fixture", "keyring_ref": "fixture-ring", "project_key_ref": "fixture-project",
+    "signing_key_ref": "fixture-signer", "rotation_policy_ref": "fixture-rotation", "master_key": "TEST-ONLY-FIELD"
+  },
+  "build": {"target": "fixture", "adapter_version": "1.0.0", "options": {}},
+  "verify": {"max_build_size_growth_pct": 10, "max_cold_start_growth_pct": 15, "required_runtime_checks": ["lifecycle_smoke"]}
+}

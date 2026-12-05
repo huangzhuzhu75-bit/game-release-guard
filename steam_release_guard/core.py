@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import html
 import json
@@ -16,6 +17,17 @@ from pathlib import Path
 
 from . import __version__
 from .operations import GuardError, Operation, serialized
+
+_WIN_GET_FILE_ATTRIBUTES = None
+_WIN_GET_FINAL_PATH = None
+if os.name == "nt":
+    import nt as _nt
+    from ctypes import wintypes as _wintypes
+    _k32 = ctypes.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
+    _WIN_GET_FILE_ATTRIBUTES = _k32.GetFileAttributesW
+    _WIN_GET_FILE_ATTRIBUTES.argtypes = [_wintypes.LPCWSTR]
+    _WIN_GET_FILE_ATTRIBUTES.restype = _wintypes.DWORD
+    _WIN_GET_FINAL_PATH = getattr(_nt, "_getfinalpathname", None)
 
 STATE = ".steam-release-guard"
 PACKAGING = "/Script/UnrealEd.ProjectPackagingSettings"
@@ -70,6 +82,12 @@ def file_digest(path: Path) -> str:
 
 def linked(path: Path) -> bool:
     # Python 3.10 has no is_junction(); include Windows reparse points there too.
+    if _WIN_GET_FILE_ATTRIBUTES is not None:
+        attrs = _WIN_GET_FILE_ATTRIBUTES(str(path))
+        if attrs != 0xFFFFFFFF:
+            return bool(attrs & 0x400)
+        if ctypes.get_last_error() in (2, 3, 123):
+            return False
     try:
         info = path.lstat()
         return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
@@ -91,11 +109,35 @@ def local_path(root: Path, relative: str) -> Path:
     return current
 
 
+def _win_extended(text: str) -> str:
+    if text.startswith("\\\\?\\"):
+        return text
+    return "\\\\?\\UNC\\" + text[2:] if text.startswith("\\\\") else "\\\\?\\" + text
+
+
 def absolute_path(value: str | Path) -> Path:
+    if _WIN_GET_FINAL_PATH is not None:
+        raw = os.path.abspath(os.path.expanduser(os.fspath(value)))
+        probe = _win_extended(raw)
+        try:
+            return Path(_win_extended(_WIN_GET_FINAL_PATH(probe)))
+        except OSError:
+            tail: list[str] = []
+            cur = raw
+            while True:
+                parent, name = os.path.split(cur)
+                if not name or parent == cur:
+                    break
+                tail.append(name)
+                cur = parent
+                try:
+                    resolved = Path(_win_extended(_WIN_GET_FINAL_PATH(_win_extended(cur))))
+                    return resolved.joinpath(*reversed(tail))
+                except OSError:
+                    continue
     path = Path(value).expanduser().resolve()
-    if os.name == "nt" and not str(path).startswith("\\\\?\\"):
-        text = str(path)
-        path = Path("\\\\?\\UNC\\" + text[2:] if text.startswith("\\\\") else "\\\\?\\" + text)
+    if os.name == "nt":
+        path = Path(_win_extended(str(path)))
     return path
 
 
@@ -252,18 +294,21 @@ def plan(project: Project, encrypt_index: bool = False) -> list[Change]:
 def atomic_write(path: Path, data: bytes) -> None:
     if any(linked(p) for p in (path, *path.parents)):
         raise GuardError("Write path must not contain symlinks or junctions.")
-    path = absolute_path(path)
+    if not (os.name == "nt" and str(path).startswith("\\\\?\\") and ".." not in path.parts and "." not in path.parts):
+        path = absolute_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".srg-" + uuid.uuid4().hex + ".tmp")
+    replaced = False
     try:
         with temporary.open("xb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
+        replaced = True
     finally:
-        if temporary.exists():
-            temporary.unlink()
+        if not replaced:
+            temporary.unlink(missing_ok=True)
 
 
 def write_json(path: Path, value: dict) -> None:

@@ -69,7 +69,7 @@ def create_preview(build, identifier, output, mutable=(), *, operation=None):
             "mutable": mutable, "ignored": ignored, "authentication": "External manifest hash required; SHA256 is not a signature."}
 
 
-def create(build, identifier, output, mutable=(), *, operation=None, expected_preview=None):
+def create(build, identifier, output, mutable=(), *, operation=None, expected_preview=None, protection=None):
     with writer():
         preview = create_preview(build, identifier, output, mutable, operation=operation)
         if expected_preview is not None and preview != expected_preview:
@@ -79,7 +79,12 @@ def create(build, identifier, output, mutable=(), *, operation=None, expected_pr
             raise GuardError("Build changed during manifest creation.")
         manifest = {"schema": 1, "algorithm": "SHA256", "build_id": identifier,
                     "created_utc": c.utc_now(), "files": preview["files"], "mutable": preview["mutable"]}
-        data = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        if protection is None:
+            data = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        else:
+            from ..protection.profile import canonical_json
+            manifest.update(schema=2, protection=protection)
+            data = canonical_json(manifest)
         if len(data) > 64 * 1024 * 1024:
             raise GuardError("Manifest exceeds the supported 64 MiB limit; use smaller release/depot scopes.")
         target = safe_path(output)
@@ -103,9 +108,15 @@ def load_pinned(path, expected_hash, identifier):
     if c.digest(data) != expected_hash.lower():
         raise GuardError("Manifest hash does not match the trusted pin; no baseline trusted.")
     # Parse exactly the bytes whose pin was checked, not a second filesystem read.
+    return parse_manifest(data, identifier)
+
+
+def parse_manifest(data, identifier, *, native=False):
     manifest = parse_json(data)
-    shape(manifest, {"schema", "algorithm", "build_id", "created_utc", "files", "mutable"})
-    if manifest["schema"] != 1 or manifest["algorithm"] != "SHA256" or manifest["build_id"] != identifier:
+    fields = {"schema", "algorithm", "build_id", "created_utc", "files", "mutable"}
+    shape(manifest, fields | ({"protection"} if native else set()))
+    if (type(manifest["schema"]) is not int or manifest["schema"] != (2 if native else 1)
+            or manifest["algorithm"] != "SHA256" or manifest["build_id"] != identifier):
         raise GuardError("Manifest schema/algorithm/build ID mismatch; updates require a new trusted baseline.")
     patterns(manifest["mutable"])
     if not isinstance(manifest["files"], list) or not manifest["files"]:
@@ -124,12 +135,7 @@ def load_pinned(path, expected_hash, identifier):
 
 def verify(build, manifest_path, identifier, expected_hash, *, operation=None):
     manifest = load_pinned(manifest_path, expected_hash, identifier)
-    actual, ignored = inventory(build, manifest["mutable"], operation=operation)
-    expected = {f["path"]: f for f in manifest["files"]}
-    current = {f["path"]: f for f in actual}
-    missing = sorted(set(expected) - set(current))
-    unexpected = sorted(set(current) - set(expected))
-    changed = sorted(p for p in expected.keys() & current.keys() if expected[p] != current[p])
+    missing, unexpected, changed, ignored = compare_inventory(build, manifest, operation=operation)
     matched = not (missing or unexpected or changed)
     return {"status": "INTEGRITY_MATCH" if matched else "INTEGRITY_MISMATCH", "build_id": identifier,
             "manifest_sha256": expected_hash.lower(), "missing": missing, "unexpected": unexpected,
@@ -138,6 +144,16 @@ def verify(build, manifest_path, identifier, expected_hash, *, operation=None):
             "scope": "File bytes/inventory only. Client checks can be patched; trust the manifest pin independently.",
             "action": "No action required for this file check." if matched else
                       "Pause this check during authorized updates. Offer Steam file verification/repair; preserve saves/mods; never delete files, auto-ban or accuse the player."}
+
+
+def compare_inventory(build, manifest, *, operation=None):
+    actual, ignored = inventory(build, manifest["mutable"], operation=operation)
+    expected = {f["path"]: f for f in manifest["files"]}
+    current = {f["path"]: f for f in actual}
+    missing = sorted(set(expected) - set(current))
+    unexpected = sorted(set(current) - set(expected))
+    changed = sorted(p for p in expected.keys() & current.keys() if expected[p] != current[p])
+    return missing, unexpected, changed, ignored
 
 
 def drm_inspect(original, wrapped, expected_original_hash):

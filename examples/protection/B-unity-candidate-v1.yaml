@@ -1,0 +1,23 @@
+{
+  "schema": 1, "project_id": "project-demo", "engine": "unity", "engine_version": "6000.6.6f1", "strength": "standard",
+  "obfuscate": {
+    "enabled": true, "seed": 42, "scope_pct": 8, "include": ["Demo.Core::Demo.Core.Rules"],
+    "exclude": [{"kind": "serialization", "selector": "Demo.Core::Demo.Core.SaveData"},
+                {"kind": "rpc", "selector": "Demo.Core::Demo.Core.NetApi"}],
+    "baseline_mapping_ref": "demo-map-001"
+  },
+  "assets": {
+    "mode": "grgpack",
+    "rules": [{"pattern": "Bundles/Protected/*.bundle", "class": "high_value", "type": "assetbundle"},
+              {"pattern": "Bundles/Public/*.bundle", "class": "ordinary", "type": "assetbundle"}],
+    "grgpack": {"format": 1, "compression": "zstd", "small_file_max_bytes": 1048576, "chunk_bytes": 2097152}
+  },
+  "keys": {
+    "provider": "env", "keyring_ref": "demo-ring", "project_key_ref": "demo-project",
+    "signing_key_ref": "demo-signer", "rotation_policy_ref": "demo-rotation-v1"
+  },
+  "build": {"target": "windows-x64", "adapter_version": "1.0.0",
+            "options": {"scripting_backend": "il2cpp", "obfuscator_version": "4.0.0", "reference_assemblies": ["Demo.App"]}},
+  "verify": {"max_build_size_growth_pct": 6, "max_cold_start_growth_pct": 10,
+             "required_runtime_checks": ["startup", "resource_loading", "old_save", "new_save", "offline"]}
+}

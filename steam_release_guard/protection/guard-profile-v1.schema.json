@@ -1,0 +1,570 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuardProfile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project_id",
+    "engine",
+    "engine_version",
+    "strength",
+    "obfuscate",
+    "assets",
+    "keys",
+    "build",
+    "verify"
+  ],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "project_id": {
+      "$ref": "#/$defs/id"
+    },
+    "engine": {
+      "$ref": "#/$defs/slug"
+    },
+    "engine_version": {
+      "$ref": "#/$defs/id"
+    },
+    "strength": {
+      "enum": [
+        "safe",
+        "standard",
+        "strict"
+      ]
+    },
+    "obfuscate": {
+      "$ref": "#/$defs/obfuscate"
+    },
+    "assets": {
+      "$ref": "#/$defs/assets"
+    },
+    "keys": {
+      "$ref": "#/$defs/keys"
+    },
+    "build": {
+      "$ref": "#/$defs/build"
+    },
+    "verify": {
+      "$ref": "#/$defs/verify"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "noop"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "engine_version": {
+            "const": "1.0.0"
+          },
+          "keys": {
+            "properties": {
+              "provider": {
+                "const": "fixture"
+              }
+            }
+          },
+          "build": {
+            "properties": {
+              "target": {
+                "const": "fixture"
+              },
+              "adapter_version": {
+                "const": "1.0.0"
+              },
+              "options": {
+                "maxProperties": 0
+              }
+            }
+          },
+          "verify": {
+            "properties": {
+              "required_runtime_checks": {
+                "const": [
+                  "lifecycle_smoke"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "keys": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "env",
+                  "kms"
+                ]
+              }
+            }
+          },
+          "verify": {
+            "properties": {
+              "required_runtime_checks": {
+                "not": {
+                  "contains": {
+                    "const": "lifecycle_smoke"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "unity"
+          },
+          "build": {
+            "properties": {
+              "adapter_version": {
+                "const": "1.0.0"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "build": {
+            "properties": {
+              "target": {
+                "const": "windows-x64"
+              },
+              "options": {
+                "$ref": "#/$defs/unityOptions"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "packByteLimit": {
+      "type": "integer",
+      "minimum": 65536,
+      "maximum": 8388608,
+      "multipleOf": 65536
+    },
+    "selector": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "obfuscate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "seed",
+        "scope_pct",
+        "include",
+        "exclude",
+        "baseline_mapping_ref"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "scope_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "include": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/selector"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "selector"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reflection",
+                  "serialization",
+                  "rpc",
+                  "hot-reload",
+                  "engine-reserved",
+                  "explicit"
+                ]
+              },
+              "selector": {
+                "$ref": "#/$defs/selector"
+              }
+            }
+          }
+        },
+        "baseline_mapping_ref": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope_pct": {
+            "minimum": 5
+          },
+          "include": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "scope_pct": {
+            "const": 0
+          },
+          "seed": {
+            "const": 0
+          },
+          "include": {
+            "maxItems": 0
+          },
+          "baseline_mapping_ref": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "grgpack",
+            "engine-native",
+            "disabled"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pattern",
+              "class",
+              "type"
+            ],
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "class": {
+                "enum": [
+                  "high_value",
+                  "ordinary"
+                ]
+              },
+              "type": {
+                "$ref": "#/$defs/slug"
+              }
+            }
+          }
+        },
+        "grgpack": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "format",
+            "compression",
+            "small_file_max_bytes",
+            "chunk_bytes"
+          ],
+          "properties": {
+            "format": {
+              "type": "integer",
+              "const": 1
+            },
+            "compression": {
+              "enum": [
+                "zstd",
+                "lz4"
+              ]
+            },
+            "small_file_max_bytes": {
+              "$ref": "#/$defs/packByteLimit"
+            },
+            "chunk_bytes": {
+              "$ref": "#/$defs/packByteLimit"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "grgpack"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "grgpack"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "grgpack"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "grgpack",
+                  "engine-native"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "rules": {
+                "contains": {
+                  "properties": {
+                    "class": {
+                      "const": "high_value"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "keys": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "keyring_ref",
+        "project_key_ref",
+        "signing_key_ref",
+        "rotation_policy_ref"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "env",
+            "kms",
+            "fixture"
+          ]
+        },
+        "keyring_ref": {
+          "$ref": "#/$defs/id"
+        },
+        "project_key_ref": {
+          "$ref": "#/$defs/id"
+        },
+        "signing_key_ref": {
+          "$ref": "#/$defs/id"
+        },
+        "rotation_policy_ref": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "adapter_version",
+        "options"
+      ],
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/slug"
+        },
+        "adapter_version": {
+          "$ref": "#/$defs/id"
+        },
+        "options": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/optionValue"
+          }
+        }
+      }
+    },
+    "optionValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "string",
+          "maxLength": 512
+        },
+        {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/optionValue"
+          }
+        },
+        {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/optionValue"
+          }
+        }
+      ]
+    },
+    "unityOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scripting_backend",
+        "obfuscator_version",
+        "reference_assemblies"
+      ],
+      "properties": {
+        "scripting_backend": {
+          "const": "il2cpp"
+        },
+        "obfuscator_version": {
+          "const": "4.0.0"
+        },
+        "reference_assemblies": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+          }
+        }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_build_size_growth_pct",
+        "max_cold_start_growth_pct",
+        "required_runtime_checks"
+      ],
+      "properties": {
+        "max_build_size_growth_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "max_cold_start_growth_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "required_runtime_checks": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "lifecycle_smoke",
+              "startup",
+              "resource_loading",
+              "old_save",
+              "new_save",
+              "multiplayer",
+              "plugins",
+              "offline",
+              "patch_update",
+              "dlc",
+              "steam_test_branch",
+              "debug_entrypoints"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
