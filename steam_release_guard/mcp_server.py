@@ -3,7 +3,9 @@
 Exposes read-only audit/scan/verify tools and consent-gated backup/staging tools over standard
 JSON-RPC 2.0 stdio (supporting both newline-delimited JSON-RPC per MCP 2024-11-05 / 2025-03-26
 and Content-Length framed messages). Never runs engine builds, never touches network/secrets,
-and requires explicit dry_run=false + confirm=true before any filesystem write.
+and requires explicit dry_run=false + confirm=true before writing backup or staging outputs;
+grg_audit never modifies inspected projects/builds or writes reports, but acquires the 0-byte
+host cooperative lock writer.lock under SRG_LOCK_DIRECTORY on first use.
 """
 from __future__ import annotations
 
