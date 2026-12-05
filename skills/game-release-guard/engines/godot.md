@@ -32,7 +32,7 @@
    - `grg godot scan`（与 MCP `grg_godot_scan`）：只读扫描 GDScript 并提取字典字面量键白名单。
    - `grg godot plan` / `grg godot build`：隔离副本导出 Windows PCK v3/v4（支持外部固定版本号 Ed25519 签名 `GRG_RELEASE_SIGNING_SEED_HEX` / `GRG_RELEASE_SIGNING_KEY_VERSION`，严禁临时生成密钥），支持加密/明文 PCK 检查与探针核验。
    - `grg godot pck-inspect`：纯 Go `crypto/aes` 跨平台解析 PCK v3/v4（支持 `--exclude` 过滤）。
-   - `grg godot verify`：读取**包外独立保存的可信公钥**（`--trusted-public-key`），离线校验 Ed25519 签名、签名版本、清单及每个分发文件的大小与 SHA-256（拒绝包内/包旁公钥）。
+   - `grg godot verify`：读取**包外独立保存的可信公钥**（`--trusted-public-key`），离线按原样区分大小写核对 Ed25519 签名、签名版本、清单及每个分发文件的大小与 SHA-256（拒绝包内/包旁公钥）。构建生成的 `release-public.json` 会额外绑定当次 `manifest_sha256` 与 `build_id`；如需保存**长期跨版本可信公钥**，请只保留 `public_key_hex` 和 `signer_version`。
    - **原生版当前不包含**：GDMaim GDScript 符号混淆与玩家端“逐次签验后启动”启动器封装，这两项仍需下方旧 Python 流程。
 2. **旧 Python M1–M3 完整流程（`python -m steam_release_guard.protection.godot`）**：
    - 包含 **M1 GDMaim 符号混淆**、**M2 `--enable-3d` AES-256 3D 模板编译与 `--exclude-assets`（原图/`.ctex`/`.import`）**、以及 **M3 逐次完整签验 + 57 KB 确定性原生 Win64 玩家启动器**（已在真实 3D 游戏 Godot 4.7.2 通过独立复验，外部复开开销 `< 15%`，17/17 路径边界单测通过）。

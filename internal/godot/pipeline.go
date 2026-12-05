@@ -836,11 +836,10 @@ func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 		if err := guard.ValidateRelativePOSIX(p); err != nil {
 			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsafe file path in manifest: "+p)
 		}
-		low := strings.ToLower(p)
-		if _, dup := expected[low]; dup {
+		if _, dup := expected[p]; dup {
 			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Duplicate file entry in manifest: "+p)
 		}
-		expected[low] = expEntry{path: p, bytes: sz, sha: strings.ToLower(sha)}
+		expected[p] = expEntry{path: p, bytes: sz, sha: strings.ToLower(sha)}
 	}
 
 	actualPaths, err := guard.WalkFiles(distDir, nil)
@@ -851,14 +850,16 @@ func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 	for _, fp := range actualPaths {
 		rel, _ := filepath.Rel(distDir, fp)
 		posix := filepath.ToSlash(rel)
-		low := strings.ToLower(posix)
-		if _, ok := expected[low]; !ok {
+		if _, ok := expected[posix]; !ok {
 			return nil, guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Unexpected extra file in distribution directory: "+posix)
 		}
-		actualSet[low] = fp
+		if _, dup := actualSet[posix]; dup {
+			return nil, guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Duplicate file in distribution directory: "+posix)
+		}
+		actualSet[posix] = fp
 	}
-	for low, exp := range expected {
-		fp, ok := actualSet[low]
+	for p, exp := range expected {
+		fp, ok := actualSet[p]
 		if !ok {
 			return nil, guard.NewCodedError("RELEASE_FILE_MISSING", "Missing file from distribution directory: "+exp.path)
 		}

@@ -240,8 +240,19 @@ func TestTrustedExternalSigningAndVerifyRejectsAllTampering(t *testing.T) {
 		t.Fatalf("must reject package re-signed with untrusted key")
 	}
 
-	// Restore valid files & manifest, then test extra file & missing file refusal
+	// Restore valid files & manifest, then test case-sensitive filename mismatch, extra file & missing file refusal
 	_ = os.WriteFile(filepath.Join(dist, "game.pck"), []byte("GDPC_GAME_PCK_DATA"), 0o644)
+	caseMan, caseSig := signManifest(priv1, 1, []map[string]any{
+		{"path": "game.exe", "bytes": 16, "sha256": exeSha},
+		{"path": "Game.pck", "bytes": 18, "sha256": pckSha},
+	})
+	_ = os.WriteFile(manPath, caseMan, 0o644)
+	_ = os.WriteFile(sigPath, caseSig, 0o644)
+	if _, err := VerifyRelease(VerifyReleaseOptions{
+		DistDir: dist, ManifestPath: manPath, SignaturePath: sigPath, TrustedPublicKeyPath: trustedPubPath,
+	}); err == nil {
+		t.Fatalf("must reject filename casing mismatch (case-sensitive comparison)")
+	}
 	_ = os.WriteFile(manPath, manBytes, 0o644)
 	_ = os.WriteFile(sigPath, sigBytes, 0o644)
 	_ = os.WriteFile(filepath.Join(dist, "extra.dll"), []byte("BAD"), 0o644)
