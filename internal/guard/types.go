@@ -4,6 +4,7 @@
 package guard
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	Version        = "0.5.0-go-rc1"
+	Version        = "0.5.0-go-rc2"
 	StateDir       = ".steam-release-guard"
 	PackagingSec   = "/Script/UnrealEd.ProjectPackagingSettings"
 	CryptoSec      = "/Script/CryptoKeys.CryptoKeysSettings"
@@ -148,13 +149,48 @@ func AtomicWrite(path string, data []byte) error {
 	return nil
 }
 
-// WriteJSON writes formatted JSON atomically.
+// WriteJSON writes formatted JSON atomically without HTML escaping.
 func WriteJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
 		return err
 	}
-	return AtomicWrite(path, append(b, '\n'))
+	return AtomicWrite(path, buf.Bytes())
+}
+
+// CanonicalJSON serializes v into compact, sorted-key, non-HTML-escaped UTF-8 JSON
+// matching Python's json.dumps(..., ensure_ascii=False, sort_keys=True, separators=(",", ":")).
+func CanonicalJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// JSONInt64 converts a json.Number or float64 value from decoded JSON into exact int64.
+func JSONInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		iv, err := n.Int64()
+		return iv, err == nil
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case float64:
+		if n == float64(int64(n)) {
+			return int64(n), true
+		}
+		return 0, false
+	default:
+		return 0, false
+	}
 }
 
 // SealMap computes a canonical SHA-256 over a JSON map (excluding integrity_sha256)
@@ -166,8 +202,7 @@ func SealMap(m map[string]any) (map[string]any, error) {
 			cp[k] = v
 		}
 	}
-	// encoding/json sorts map keys lexicographically, matching Python's sort_keys=True.
-	raw, err := json.Marshal(cp)
+	raw, err := CanonicalJSON(cp)
 	if err != nil {
 		return nil, err
 	}
@@ -175,18 +210,21 @@ func SealMap(m map[string]any) (map[string]any, error) {
 	return m, nil
 }
 
-// VerifyJournal loads and verifies a schema-2 sealed JSON journal.
+// VerifyJournal loads and verifies a schema-2 sealed JSON journal using UseNumber()
+// so 64-bit integers (such as nanosecond timestamps mtime_ns) preserve exact precision.
 func VerifyJournal(path, expectedOp string) (map[string]any, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, NewError("Transaction journal integrity/schema check failed. Preserve it for manual recovery.")
 	}
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil {
 		return nil, NewError("Transaction journal integrity/schema check failed. Preserve it for manual recovery.")
 	}
-	schema, ok := m["schema"].(float64)
-	if !ok || int(schema) != 2 {
+	schema, ok := JSONInt64(m["schema"])
+	if !ok || schema != 2 {
 		return nil, NewError("Transaction journal integrity/schema check failed. Preserve it for manual recovery.")
 	}
 	if op, _ := m["operation"].(string); op != expectedOp {
@@ -202,7 +240,7 @@ func VerifyJournal(path, expectedOp string) (map[string]any, error) {
 			check[k] = v
 		}
 	}
-	canon, err := json.Marshal(check)
+	canon, err := CanonicalJSON(check)
 	if err != nil || !strings.EqualFold(DigestBytes(canon), expected) {
 		return nil, NewError("Transaction journal integrity/schema check failed. Preserve it for manual recovery.")
 	}

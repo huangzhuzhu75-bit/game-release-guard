@@ -275,13 +275,36 @@ func Verify(backupDir string) (map[string]any, error) {
 	if len(actualFiles) != len(rawFiles) || len(actualDirs) != len(rawDirs) {
 		return nil, guard.NewError("Full backup inventory mismatch: missing or unexpected files/directories.")
 	}
+	expectedDirs := make([]string, 0, len(rawDirs))
+	for _, rd := range rawDirs {
+		ds, ok := rd.(string)
+		if !ok {
+			return nil, guard.NewError("Invalid directory entry in full backup manifest.")
+		}
+		if err := guard.ValidateRelativePOSIX(ds); err != nil {
+			return nil, err
+		}
+		expectedDirs = append(expectedDirs, ds)
+	}
+	sort.Strings(expectedDirs)
+	for i := range actualDirs {
+		if actualDirs[i] != expectedDirs[i] {
+			return nil, guard.NewError("Full backup directory inventory mismatch.")
+		}
+	}
 	expected := map[string]FileRecord{}
 	for _, r := range rawFiles {
 		m, _ := r.(map[string]any)
-		p, _ := m["path"].(string)
-		sz, _ := m["size"].(float64)
-		sha, _ := m["sha256"].(string)
-		expected[p] = FileRecord{Path: p, Size: int64(sz), SHA256: sha}
+		p, okP := m["path"].(string)
+		sz, okSz := guard.JSONInt64(m["size"])
+		sha, okSha := m["sha256"].(string)
+		if !okP || !okSz || sz < 0 || !okSha || len(sha) != 64 {
+			return nil, guard.NewError("Invalid file record in full backup manifest.")
+		}
+		if err := guard.ValidateRelativePOSIX(p); err != nil {
+			return nil, err
+		}
+		expected[p] = FileRecord{Path: p, Size: sz, SHA256: sha}
 	}
 	for _, f := range actualFiles {
 		exp, ok := expected[f.Path]
@@ -293,7 +316,7 @@ func Verify(backupDir string) (map[string]any, error) {
 			return nil, err
 		}
 		sum, err := guard.FileDigest(fp)
-		if err != nil || sum != exp.SHA256 {
+		if err != nil || !strings.EqualFold(sum, exp.SHA256) {
 			return nil, guard.NewError("Full backup file integrity check failed: " + f.Path)
 		}
 	}

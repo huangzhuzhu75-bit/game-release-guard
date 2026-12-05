@@ -47,9 +47,10 @@ Core commands:
   mcp                         Run the local zero-dependency MCP JSON-RPC 2.0 stdio server
   ui [--no-open]              Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index]
-  audit <project> [--build <dir>]
+  audit <project> [--build <dir>] [--report-dir <dir>]
   apply <project> [--encrypt-pak-index] [--dry-run | --yes]
   rollback <project> [--dry-run | --yes]
+  build-script <project> --tool <path> --output <dir> [--save <file.ps1>] [--dry-run | --yes]
   backup <project> [--backup-dir <dir>] [--dry-run | --yes]
   backup-verify <backup-dir>
   backup-restore <backup-dir> --output <new-dir> [--dry-run | --yes]
@@ -63,6 +64,8 @@ Advanced & engine commands:
   advanced unreal-plan <project> --config <policy.json>
   advanced asset-plan <project> --config <policy.json>
   godot scan <project>
+  godot plan <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> [...]
+  godot build <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> --approve-plan <sha256> [...]
   godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]
 
   version | --version         Print version
@@ -140,25 +143,98 @@ func run(args []string) int {
 		return emitJSON("plan", "PREVIEW", map[string]any{"engine": proj.Engine, "version": proj.Version, "changes": changes}, nil, 0)
 
 	case "audit":
-		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true})
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>] [--fail-on-warnings] [--json]")
+			return 0
+		}
 		if len(pos) < 1 {
-			return emitErr("audit", guard.NewError("Usage: grg audit <project> [--build <dir>]"))
+			return emitErr("audit", guard.NewError("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>]"))
 		}
 		proj, err := guard.DetectProject(pos[0])
 		if err != nil {
 			return emitErr("audit", err)
 		}
+		reportDir := vals["report-dir"]
+		if reportDir != "" {
+			if _, err := guard.ValidateReportDirectory(reportDir); err != nil {
+				return emitErr("audit", err)
+			}
+		}
 		rep, err := guard.Audit(proj, vals["build"])
 		if err != nil {
 			return emitErr("audit", err)
 		}
+		var reportPath any = nil
+		if reportDir != "" {
+			rp, err := guard.SaveReport(rep, reportDir)
+			if err != nil {
+				return emitErr("audit", err)
+			}
+			reportPath = rp
+		}
 		code := 0
 		status := "REQUIRES_MANUAL_REVIEW"
-		if rep["automated_gate"] == "failed" {
+		blocked := rep["automated_gate"] == "failed"
+		if bools["fail-on-warnings"] {
+			if flist, ok := rep["findings"].([]guard.Finding); ok {
+				for _, f := range flist {
+					if f.Status == "warn" {
+						blocked = true
+						break
+					}
+				}
+			}
+		}
+		if blocked {
 			code = 2
 			status = "BLOCKED"
 		}
-		return emitJSON("audit", status, map[string]any{"report": rep}, nil, code)
+		return emitJSON("audit", status, map[string]any{"report_path": reportPath, "report": rep}, nil, code)
+
+	case "build-script":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"tool": true, "output": true, "save": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg build-script <project> --tool <Unity.exe|RunUAT.bat> --output <new-dir> [--save <file.ps1>] [--dry-run | --yes] [--json]")
+			return 0
+		}
+		if len(pos) < 1 || vals["tool"] == "" || vals["output"] == "" {
+			return emitErr("build-script", guard.NewError("Usage: grg build-script <project> --tool <path> --output <dir> [--save <file.ps1>] [--dry-run | --yes]"))
+		}
+		proj, err := guard.DetectProject(pos[0])
+		if err != nil {
+			return emitErr("build-script", err)
+		}
+		script, err := guard.BuildScript(proj, vals["tool"], vals["output"])
+		if err != nil {
+			return emitErr("build-script", err)
+		}
+		savePath := vals["save"]
+		if savePath == "" {
+			return emitJSON("build-script", "PREVIEW", map[string]any{"script": script, "executed": false}, nil, 0)
+		}
+		absSave, err := guard.SafePath(savePath)
+		if err != nil {
+			return emitErr("build-script", err)
+		}
+		if _, err := os.Stat(absSave); !os.IsNotExist(err) {
+			return emitErr("build-script", guard.NewError("Build script already exists; choose a new --save path."))
+		}
+		if bools["dry-run"] || !bools["yes"] {
+			st := "CONFIRMATION_REQUIRED"
+			code := 3
+			if bools["dry-run"] {
+				st = "PREVIEW"
+				code = 0
+			}
+			return emitJSON("build-script", st, map[string]any{"save": absSave, "script": script, "executed": false}, nil, code)
+		}
+		if err := guard.WithWriterLock(proj.Root, func() error {
+			return guard.AtomicWrite(absSave, append([]byte{0xEF, 0xBB, 0xBF}, []byte(script)...))
+		}); err != nil {
+			return emitErr("build-script", err)
+		}
+		return emitJSON("build-script", "COMPLETE", map[string]any{"saved": absSave, "executed": false}, nil, 0)
 
 	case "apply":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"backup-dir": true, "build": true, "report-dir": true})
@@ -420,14 +496,19 @@ func runAdvanced(args []string) int {
 }
 
 func runGodot(args []string) int {
-	if len(args) == 0 {
-		return emitErr("godot", guard.NewError("Usage: grg godot <scan|pck-inspect> ..."))
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
+		fmt.Println("Usage: grg godot <scan|plan|build|pck-inspect> [options]")
+		return 0
 	}
 	sub := args[0]
 	rest := args[1:]
 	switch sub {
 	case "scan":
-		_, _, pos := splitFlagsAndPos(rest, map[string]bool{})
+		_, bools, pos := splitFlagsAndPos(rest, map[string]bool{})
+		if bools["help"] {
+			fmt.Println("Usage: grg godot scan <project>")
+			return 0
+		}
 		if len(pos) < 1 {
 			return emitErr("godot", guard.NewError("Usage: grg godot scan <project>"))
 		}
@@ -437,8 +518,66 @@ func runGodot(args []string) int {
 		}
 		return emitJSON("godot", "SCANNED", res, nil, 0)
 
+	case "plan", "build":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{
+			"work": true, "editor": true, "template": true, "template-receipt": true,
+			"probe-spec": true, "project-id": true, "build-id": true,
+			"key-version": true, "exclude-assets": true, "approve-plan": true,
+		})
+		if bools["help"] {
+			fmt.Printf("Usage: grg godot %s <project> --work <dir> --editor <godot.exe> --template <template.exe> --project-id <id> --build-id <id> [--probe-spec <json>] [--key-version <n> --template-receipt <json>] [--pck-directory-open] [--exclude-assets <csv>]", sub)
+			if sub == "build" {
+				fmt.Print(" --approve-plan <64-hex>")
+			}
+			fmt.Println()
+			return 0
+		}
+		if len(pos) < 1 || vals["work"] == "" || vals["editor"] == "" || vals["template"] == "" || vals["project-id"] == "" || vals["build-id"] == "" {
+			return emitErr("godot", guard.NewError("Missing required flags: <project> --work --editor --template --project-id --build-id (run 'grg godot "+sub+" --help')."))
+		}
+		kv := 0
+		if vals["key-version"] != "" {
+			var n int
+			if _, err := fmt.Sscanf(vals["key-version"], "%d", &n); err != nil || n <= 0 {
+				return emitErr("godot", guard.NewError("--key-version must be a positive integer."))
+			}
+			kv = n
+		}
+		opts := godot.ReleaseOptions{
+			ProjectDir:       pos[0],
+			WorkDir:          vals["work"],
+			EditorPath:       vals["editor"],
+			TemplatePath:     vals["template"],
+			TemplateReceipt:  vals["template-receipt"],
+			ProbeSpecPath:    vals["probe-spec"],
+			ProjectID:        vals["project-id"],
+			BuildID:          vals["build-id"],
+			KeyVersion:       kv,
+			PckDirectoryOpen: bools["pck-directory-open"],
+			ExcludeAssets:    vals["exclude-assets"],
+		}
+		if sub == "plan" {
+			plan, sha, err := godot.PlanRelease(opts)
+			if err != nil {
+				return emitErr("godot", err)
+			}
+			return emitJSON("godot", "PLANNED", map[string]any{"plan_sha256": sha, "plan": plan}, nil, 0)
+		}
+		if vals["approve-plan"] == "" {
+			return emitErr("godot", guard.NewError("godot build requires --approve-plan with the SHA-256 returned by godot plan."))
+		}
+		res, err := godot.BuildRelease(opts, vals["approve-plan"])
+		if err != nil {
+			return emitErr("godot", err)
+		}
+		return emitJSON("godot", "COMPLETE", res, nil, 0)
+
 	case "pck-inspect":
-		vals, _, pos := splitFlagsAndPos(rest, map[string]bool{"key-hex": true, "exclude": true})
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"key-hex": true, "exclude": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]")
+			return 0
+		}
 		if len(pos) < 1 {
 			return emitErr("godot", guard.NewError("Usage: grg godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]"))
 		}

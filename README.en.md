@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.5.0-go-rc1 · Zero-Python Cross-Platform Single Binary (`grg`) + Five-Engine AI Skill + Zero-Dependency Local MCP.** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~6–7 MB, no Python or runtime needed) to launch the embedded local Web UI, run CLI checks, or connect MCP clients; the existing Python 3.10+ toolkit remains fully compatible. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.5.0-go-rc2 · Zero-Python Cross-Platform Single Binary (`grg`) + Five-Engine AI Skill + Zero-Dependency Local MCP.** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~6–8 MB, no Python or runtime needed) to launch the embedded local Web UI, run CLI workflows (including `godot plan/build`, `build-script`, `audit --report-dir`, and legacy schema-2 backup restore), or connect MCP clients; the existing Python 3.10+ toolkit remains fully compatible. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
 
