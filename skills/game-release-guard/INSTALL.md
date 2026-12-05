@@ -33,6 +33,6 @@
 
 更新时复制完整目录，不能只更新核心文件。移除时仅移除本次安装的 Skill 与引用，不删除游戏代码或备份。安装/卸载 Skill 不会应用或回滚游戏保护。
 
-本地工具仅适配 Unity / Unreal，仍使用 `python -m steam_release_guard`。只有需要该工具时才获取完整仓库并先读真实 CLI/工作流；其他三个引擎没有本地自动加密适配器。
+完整仓库另提供本地 CLI / GUI（Unity 6、Unreal 5 与 Godot 4.6.3/4.7.2 纯程序保护）及可选零依赖本地 MCP stdio 服务器（`python -m steam_release_guard mcp`）。只有需要本地工具或 MCP 时才获取完整仓库并先读真实 CLI/工作流；Cocos Creator 与 GameMaker 没有本地自动加密适配器，独立 Skill 本身也始终不需要 Python。
 
 [简体中文](INSTALL.md) | [English](INSTALL.en.md)

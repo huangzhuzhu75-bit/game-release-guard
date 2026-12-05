@@ -8,7 +8,7 @@ license: MIT
 
 Protect your game. From day one. 从开发第一天开始，保护你的游戏。
 
-一个核心 Skill，五份按需加载的引擎知识。完整下载本目录（包括 engines/），无需 Python 或后台服务。只处理用户拥有或获准操作的工程。本地 CLI/GUI 仍仅适配 Unity / Unreal；另外三种引擎由用户的 AI 按文档实施加固，没有新增自动化加密工具。
+一个核心 Skill，五份按需加载的引擎知识。完整下载本目录（包括 engines/），无需 Python 或后台服务。只处理用户拥有或获准操作的工程。完整仓库另提供本地 CLI / GUI（Unity 6、Unreal 5 与 Godot 4.6.3/4.7.2 纯程序保护）及可选零依赖本地 MCP stdio 服务器；Cocos Creator 与 GameMaker 仍由用户的 AI 按文档实施加固，没有本地自动化加密工具。
 
 ## 先选择场景
 
@@ -101,9 +101,9 @@ Skill 是对 AI 的操作指引，不是权限隔离或防泄漏执行器；仍�
 
 ## 可选 Release Guard 操作：先核对真实仓库
 
-Python 包名保持 `steam_release_guard`，命令保持 `python -m steam_release_guard`，工具版本 `0.2.0.dev0` 与本 Skill V1.0 是不同范围。Godot、Cocos Creator、GameMaker 不得调用或虚构本地引擎适配器、GUI 自动加密或一键构建。独立 Skill 不包含 CLI。需要调用工具时，定位用户实际下载的 Game Release Guard，读取其 `README.md`、对应 `workflows/*.md` 和实际实现：`steam_release_guard/cli.py`（参数/副作用）、`core.py`、相关 `gui.py`、`project_backup.py`、`transactions.py` 或 `staging.py`。再查看本地 `--help`。文件或命令不存在就停止那项调用，不能创造命令、远程下载执行或自动安装依赖。
+Python 包名保持 `steam_release_guard`，命令保持 `python -m steam_release_guard`，工具版本 `0.4.0rc1` 与本 Skill 是不同范围。Cocos Creator、GameMaker 不得调用或虚构本地引擎适配器、GUI 自动加密或一键构建；Godot 本地纯程序保护管线（4.6.3 / 4.7.2）与 Unity 6 / Unreal 5 CLI/GUI、可选本地 MCP 服务器 (`python -m steam_release_guard mcp`) 均位于完整仓库中。独立 Skill 不包含 CLI 或 MCP。需要调用工具时，定位用户实际下载的 Game Release Guard，读取其 `README.md`、对应 `workflows/*.md` 和实际实现：`steam_release_guard/cli.py`（参数/副作用）、`mcp_server.py`、`core.py`、相关 `gui.py`、`project_backup.py`、`transactions.py` 或 `staging.py`。再查看本地 `--help`。文件或命令不存在就停止那项调用，不能创造命令、远程下载执行或自动安装依赖，也不得私自修改用户的全局 MCP 客户端配置。
 
-以下是仓库 **0.2.0.dev0 / V2 P0 + P3 候选**的已知行为；新版本以本地代码为准。它使用 Python 3.10+ 标准库，GUI 另需 tkinter，适配 Unity 6 / UE5 Windows 基础发布配置。P3 另有 `advanced` CLI：Obfuz 4.0.0 显式名单符号混淆适配、UE 独立 CryptoKeys 配置与 Pak/IoStore 工具检查、文件完整性、只读客户端风险检查和三层验收。真实游戏保护效果未验证；字符串/控制流暂拒绝启用，没有 metadata 加密、自动资源分块、后端改写或 SteamPipe 自动发布。P0、P3 和 Skill 已整合到 main；整合不代表真实游戏保护效果已验收。
+以下是仓库 **0.4.0rc1（P0 + P3 + Godot 4.6.3/4.7.2 M1–M3 + 本地 MCP）**的已知行为；新版本以本地代码为准。它使用 Python 3.10+ 标准库，GUI 另需 tkinter，提供 Unity 6 / UE5 Windows 发布工具、Godot 4.6.3/4.7.2 纯程序保护与原生 Win64 签验启动器，以及 10 工具零依赖本地 MCP stdio 服务器（只读检查 + `dry_run=false` 且 `confirm=true` 双门控写入）。真实项目实测边界：Godot 4.7.2 已完成真游戏 M1–M3 与独立复验（冷缓存首启仍 `NOT_VERIFIED`）；Unity 6 (`6000.6.6f1`) 已完成真项目 P0/P3 流程与篡改拒启实测（纯 Mono 宿主上 IL2CPP `GameAssembly.dll` 与 Obfuz 混淆构建仍 `NOT_VERIFIED`）；UE5 真实引擎打包仍 `NOT_VERIFIED`。字符串/控制流暂拒绝启用，没有 metadata 加密、自动资源分块、后端改写或 SteamPipe 自动发布。
 
 只有确实需要 P3 时，读取 `workflows/advanced-protection.md`、`steam_release_guard/advanced/cli.py` 和对应实现，再核对本地 `advanced --help`。高级只读检查默认只输出对话结果；构建/配置写入需要相应授权和预览，Unity 引擎执行只允许完整备份恢复的新副本。缺工具或版本不符就说明原因，不代为安装。文件完整性匹配不是防破解证明；验收中的 RECORDED_PASS 只是用户声明和证据文件哈希匹配，不能当独立实机验收。
 

@@ -19,7 +19,7 @@
 
 在授权的独立输出目录构建后检查目标平台、IL2CPP/Mono 证据、开发标志、符号、源码/私有配置和散装资产；运行最终 EXE 验证启动、插件、反射/序列化、旧存档、联机、离线、更新和开发入口。没有打包运行时，这些项保留 NOT_VERIFIED。用户已授权加固时，实施兼容且可恢复的代码或配置改动；缺少构建条件不妨碍完成已核实的静态加固，但不能宣称保护已运行生效。
 
-已有本地工具提供 Unity 6 Windows 构建入口与 Obfuz 4.0.0 名单式适配，默认保留字段；不支持默认全类型混淆，没有 metadata 加密，字符串/控制流保护暂拒绝启用。需要使用时核对实际仓库与工作流，不能把 Skill 介绍的第三方技术当成本地工具已实现。授权加固可以直接修正已确认的调试隔离/构建设置，保留场景 GUID、序列化字段和反射入口；不要以缺少混淆器为由停止所有安全改动。
+已有本地工具提供 Unity 6 Windows 构建入口、`stage` 私有符号分离、`unity-inspect` / `security-inspect` / `integrity` 校验与 Obfuz 4.0.0 名单式适配，默认保留字段；不支持默认全类型混淆，没有 metadata 加密，字符串/控制流保护暂拒绝启用。已在真实 Unity 6 (`6000.6.6f1`) 项目上实测通过 `SteamReleaseGuardBuild.cs`（0 编译错误；无 Windows IL2CPP/MSVC 模块时 fail-closed）、Mono 产物 `stage` / `audit` 阻断 / `integrity` 篡改拒启 / `rollback`；IL2CPP `GameAssembly.dll` 与 Obfuz 混淆实机构建在纯 Mono 宿主上仍诚实标 `NOT_VERIFIED`。需要使用时核对实际仓库与工作流，也可通过本地 MCP 工具（`grg_plan` / `grg_audit` / `grg_unity_inspect` / `grg_security_inspect` / `grg_integrity_verify` / `grg_stage`）在授权范围内调用；不能把 Skill 介绍的第三方技术当成本地工具已实现。授权加固可以直接修正已确认的调试隔离/构建设置，保留场景 GUID、序列化字段和反射入口；不要以缺少混淆器为由停止所有安全改动。
 
 ## 官方参考
 

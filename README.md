@@ -4,7 +4,7 @@
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>从开发第一天开始，保护你的游戏。</p>
-<p align="center">面向 Unity、Unreal、Godot、Cocos Creator 和 GameMaker 的统一安全开发与加固 Skill，附 Unity / Unreal 本地发行工具。</p>
+<p align="center">面向 Unity、Unreal、Godot、Cocos Creator 和 GameMaker 的三位一体游戏发布保护：<strong>本地 CLI/GUI 工具链 + 五引擎独立 AI Skill + 零依赖本地 MCP 服务器</strong>。</p>
 
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a></p>
 
@@ -13,22 +13,20 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**Multi-Engine AI Skills V1.0 · 本地工具仍为 Early Development / Advanced Protection Candidate。** P0、P3 和独立 Skill 已整合到 `main`，程序版本仍为 `0.2.0.dev0`；不宣称 Stable / Production Ready。通过 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 或 Git 获取源码。[Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 只展示实际发布内容，当前没有稳定发行包。
+**v0.4.0rc1 · 三条交付线（本地工具链 + 五引擎 AI Skill + 零依赖本地 MCP）。** 已完成 Godot 4.7.2 真游戏 M1–M3 实测与独立复验、Unity 6 (`6000.6.6f1`) 真项目 P0/P3 实测、UE5 本地规格核验与 10 工具 MCP 协议自测；仍为 Release Candidate，不宣称 Stable / 全引擎全模块已验。通过 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 或 Git 获取源码。[Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 只展示实际发布内容。
 
-[快速开始](#quick-start) · [安装 Skill](#ai-skill) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
+[快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
-## 核心功能
+## 核心功能（三条交付线）
 
-| 功能 | 能做什么 |
+| 交付线 / 功能 | 能做什么 |
 |---|---|
-| **AI Secure Development** | 从项目初始化开始，按当前引擎遵守安全开发规范，不额外生成报告。 |
-| **Existing Project Protection** | “检查”只读并指出具体问题；明确要求“加固”后，AI 备份并实施适用修改、验证兼容性。 |
-| **Unity & Unreal Release Toolkit** | 已有本地 CLI / Tkinter GUI：备份恢复、配置适配、发布检查、显式高级流程与回滚。 |
-| **Godot Security Skill** | GDScript 导出、PCK AES-256、自定义模板、密钥管理及补丁/模组来源验证指引。 |
-| **Cocos Creator Security Skill** | 按版本区分 Native / Web，处理 Encrypt JS、JSC、脚本备份及资源/热更新检查。 |
-| **GameMaker Security Skill** | 区分 Runtime、VM / YYC，检查开发入口、Included Files、客户端数据及发行验证。 |
+| **① 引擎发布工具链（CLI / GUI）** | Unity 6 / Unreal 5 备份恢复、配置适配、符号分离、发布检查与回滚；**Godot 4.6.3 / 4.7.2 M1–M3 纯程序保护**（PCK v4、AES-256 3D 模板、`--exclude-assets`、Ed25519 逐次签验 + 57 KB 原生 Win64 启动器）。 |
+| **② 五引擎独立 AI Skill** | 单目录 [Skill ZIP](downloads/game-release-guard-skill.zip)（11 文件，零 Python），覆盖 Unity、Unreal、Godot、Cocos Creator、GameMaker 的安全开发、只读检查与授权加固。 |
+| **③ 零依赖本地 MCP 服务器** | `python -m steam_release_guard mcp`，提供 10 个只读审查与双门控（`dry_run=false` + `confirm=true`）写入工具，标准库实现，直接接入支持 MCP 的 AI 客户端。 |
+| **Cocos Creator & GameMaker Skill** | 按精确版本区分 Native/Web（Encrypt JS / JSC）与 Runtime（VM / YYC），由用户的 AI 按 Skill 指导操作，无本地自动化加密工具。 |
 
-**一个 Skill 覆盖五种引擎。** Unity / Unreal 有本地 CLI / GUI；Godot、Cocos Creator、GameMaker 本阶段仅由用户的 AI 按 Skill 操作工程，不提供本地自动化加密工具。
+**三条线可按需单用或组合。** 只用 AI 指引不需要 Python；启用本地工具或 MCP 需要已有 Python 3.10+。
 
 <a id="quick-start"></a>
 ## 30 秒快速开始
@@ -122,6 +120,33 @@ ZIP 包含一个核心 Skill、五份引擎知识、MIT 许可及中英文说明
 
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [提示词示例](skills/game-release-guard/EXAMPLES.md)
 
+<a id="local-mcp"></a>
+## 本地 MCP 服务器（零依赖标准库）
+
+如果你希望 Claude Desktop、Cursor、Antigravity、Codex 等 MCP 客户端**直接调用本地审查与备份工具**，无需安装任何第三方依赖，直接运行：
+
+```shell
+python -m steam_release_guard mcp
+```
+
+- **传输协议**：标准 JSON-RPC 2.0 stdio（同时兼容换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`）。
+- **10 个本地工具**：8 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_backup_verify`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。
+- **安全约束**：不联网、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
+
+MCP 客户端配置示例（把路径替换为你的本地仓库与 Python）：
+
+```json
+{
+  "mcpServers": {
+    "game-release-guard": {
+      "command": "python",
+      "args": ["-B", "-m", "steam_release_guard", "mcp"],
+      "cwd": "D:/path/to/game-release-guard"
+    }
+  }
+}
+```
+
 ## Unity 功能
 
 - Unity 6 Editor-only 入口安装到 `Assets/SteamReleaseGuard/Editor/`，安装本身不改 `PlayerSettings`。专用菜单构建 Windows x64 IL2CPP、非开发版本，关闭脚本调试/Profiler。
@@ -140,13 +165,11 @@ ZIP 包含一个核心 Skill、五份引擎知识、MIT 许可及中英文说明
 
 ## Godot、Cocos Creator 与 GameMaker
 
-[Godot 4.x](skills/game-release-guard/engines/godot.md)：PCK AES-256 需要同密钥自编译模板，GDScript token/压缩不是加密。
+- [Godot 4.x](skills/game-release-guard/engines/godot.md)：仓库内置 `steam_release_guard.protection.godot` 本地纯程序保护管线（支持 Godot 4.6.3 / 4.7.2 PCK v4、`--enable-3d` AES-256 模板、GDScript 字典键白名单、`--exclude-assets` 过滤原图/`.ctex`/`.import`、Ed25519 逐次签验与 57 KB 确定性原生 Win64 启动器），并已通过真实 3D 游戏端到端与独立复验。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
+- [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：AI Skill 指引；Native Encrypt JS 要核验 JSC 与 script-backup 排除，不能套用 Web。
+- [GameMaker](skills/game-release-guard/engines/gamemaker.md)：AI Skill 指引；按 Runtime 和目标评估 YYC，原生编译不等于资源加密。
 
-[Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：Native Encrypt JS 要核验 JSC 与 script-backup 排除，不能套用 Web。
-
-[GameMaker](skills/game-release-guard/engines/gamemaker.md)：按 Runtime 和目标评估 YYC，原生编译不等于资源加密。
-
-明确要求加固后，AI 可在备份后实施适用的代码/配置修改；实际效果仍需用户环境的构建和运行证据。本次只做合成项目的 Skill 行为验证，没有新增引擎适配器或真实构建。
+Cocos Creator 与 GameMaker 本阶段仍为 AI Skill 指导与合成验证，未提供本地自动加密适配器，也未进行真实引擎构建。
 
 <a id="advanced"></a>
 ## 高级保护：能力与状态
@@ -156,14 +179,15 @@ ZIP 包含一个核心 Skill、五份引擎知识、MIT 许可及中英文说明
 
 | 能力 | 已实现 / 已测试 | 未验证 / 未实现 |
 |---|---|---|
-| 备份、事务、回滚、CLI / GUI | **Implemented · Tested**：合成工程、失败恢复、真实 Tk 回调 | 不保证硬件断电、工程外依赖或跨主机恢复 |
-| Obfuz 适配 | **Implemented · Tested**：合成测试；Unity 6000.6.6f1 + 固定源码 API 编译 | **Not Verified**：混淆构建、启动、反射、存档、RPC、插件 |
-| IL2CPP / 原生模块检查 | **Implemented · Tested**：PE、依赖、metadata 头、敏感候选 | **Not Implemented**：metadata 加密；**Not Verified**：IL2CPP 游戏运行 |
-| Pak / IoStore | **Implemented · Tested**：策略、密钥保留、独立调用/证据的合成测试 | **Not Verified**：真实 UE 加密/签名、资源加载、DLC、补丁 |
+| 备份、事务、回滚、CLI / GUI | **Implemented · Tested**：合成工程、失败恢复、真实 Tk 回调；Unity 6 真项目备份/恢复/回滚实测 | 不保证硬件断电、工程外依赖或跨主机恢复 |
+| 本地 MCP 服务器（10 工具） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` / `Content-Length`、全 10 工具、双门控拒写与篡改检出 | 不自动修改客户端全局配置；不包含自动构建或联网上传 |
+| Godot 4.6.3 / 4.7.2 纯程序保护（M1–M3） | **Implemented · Tested**：真 3D 游戏（Godot 4.7.2）5398/5398 规则、AES-256 3D PCK v4、原图/`.ctex`/`.import` 排除、57 KB 原生 Win64 启动器（复开开销 `<15%`，17/17 路径边界单测）、独立复验通过 | **Not Verified**：冷缓存首次启动性能、非 Windows 平台 |
+| Unity 6 (`6000.6.6f1`) 适配与检查 | **Implemented · Tested**：真项目 `SteamReleaseGuardBuild.cs` 0 编译错误且无 IL2CPP/MSVC 时 fail-closed；Mono 实机构建 + `stage` 符号分离 + `audit` 阻断 Mono + `unity-inspect` / `security-inspect` / `integrity` 三类篡改拒启 + 148/148 运行烟测 | **Not Verified**：IL2CPP `GameAssembly.dll` 与 Obfuz 混淆实机构建（当前测试机为纯 Mono 环境）；**Not Implemented**：metadata 加密 |
+| Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**：合成 UE 5.6 工程 CLI + MCP + Skill 规格核验（schema 2 策略、密钥保留、无引擎 fail-closed、回滚） | **Not Verified**：真实 UE5 引擎加密/签名、资源加载、DLC、补丁 |
 | A/B/C 资源分级 | **Implemented · Tested**：分类及成本建议 | **Not Implemented**：自动分块、分级加密、加载器改写 |
-| 完整性 / DRM 产物 | **Implemented · Tested**：SHA256、外部可信 pin、build-id、变化和 PE 检查 | **Not Implemented**：游戏内自动集成；**Not Verified**：Steam Wrapper / 测试分支 |
+| 完整性 / DRM 产物 | **Implemented · Tested**：SHA256、外部可信 pin、build-id、三类篡改拒启与 PE 检查 | **Not Implemented**：游戏内自动集成；**Not Verified**：Steam Wrapper / 测试分支 |
 | 客户端安全检查 | **Implemented · Tested**：文件/行号候选、已有保护线索 | 启发式检查，不能证明服务端安全或漏洞可达性 |
-| 性能 / 三层验收 | **Implemented · Tested**：样本、证据哈希、指标对照 | **Not Verified**：真实启动、加载、内存、CPU、包体、补丁、崩溃、联机及存档性能 |
+| Cocos Creator / GameMaker Skill | **Implemented · Tested**：多引擎 Skill 行为合成验证 | **Not Implemented**：本地自动化加密适配器；**Not Verified**：真实引擎构建 |
 
 高级操作通过显式 `advanced` 命令启用，GUI 基础适配不会默认运行它们。[P3 工作流](workflows/advanced-protection.md) · [第三方来源与许可](docs/P3-REVIEW.md) · [metadata 边界](docs/P3-METADATA.md)
 
@@ -199,15 +223,17 @@ PR #2 和更新后的 PR #1 矩阵均通过；当前提交看顶部实时 CI 徽
 ## 目录结构
 
 ```text
-steam_release_guard/        CLI, GUI, backup, transactions
+steam_release_guard/        CLI, GUI, MCP server, backup, transactions
+  mcp_server.py             Zero-dependency local MCP stdio server (10 tools)
   advanced/                 Opt-in adapters and evidence checks
+  protection/godot/         Godot 4.6.3 / 4.7.2 M1-M3 pipeline & native Win64 launcher
 adapters/                   Unity / Obfuz Editor bridges
 skills/game-release-guard/   Core Skill + engines/, installation, examples, license
 workflows/                  Backup, engines, inspection, rollback
 docs/                       Sources, validation, detailed usage
 downloads/                  Standalone Skill ZIP (no toolkit required)
 scripts/                    Launcher, API checks, Skill packaging, Steam DRM
-tests/                      Behavioral, recovery and documentation tests
+tests/                      Behavioral, MCP, Godot, recovery and documentation tests
 ```
 
 ## License

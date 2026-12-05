@@ -1,0 +1,239 @@
+"""Protocol and integration tests for the local Game Release Guard MCP stdio server."""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from steam_release_guard import mcp_server
+from steam_release_guard.advanced import integrity
+
+
+class McpServerTests(unittest.TestCase):
+    def _send_jsonl(self, messages: list[dict | str]) -> list[dict]:
+        raw_in = "\n".join(m if isinstance(m, str) else json.dumps(m) for m in messages) + "\n"
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            [sys.executable, "-B", "-m", "steam_release_guard.mcp_server"],
+            input=raw_in.encode("utf-8"),
+            cwd=str(repo_root),
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        lines = [line for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
+        return [json.loads(line) for line in lines]
+
+    def test_stdio_lifecycle_initialize_ping_tools_list_and_errors(self):
+        responses = self._send_jsonl([
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "clientInfo": {"name": "test"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 4, "method": "nonexistent/method"},
+            "{not valid json",
+        ])
+        self.assertEqual(len(responses), 5)  # notification yields no response
+        self.assertEqual(responses[0]["id"], 1)
+        self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
+        self.assertEqual(responses[1]["result"], {})
+        tools = responses[2]["result"]["tools"]
+        names = {t["name"] for t in tools}
+        for required in ("grg_plan", "grg_audit", "grg_security_inspect", "grg_unity_inspect",
+                         "grg_integrity_verify", "grg_unreal_plan", "grg_godot_scan",
+                         "grg_backup", "grg_backup_verify", "grg_stage"):
+            self.assertIn(required, names)
+        self.assertEqual(responses[3]["error"]["code"], -32601)
+        self.assertEqual(responses[4]["error"]["code"], -32700)
+
+    def test_content_length_framed_transport(self):
+        req = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}).encode("utf-8")
+        framed = f"Content-Length: {len(req)}\r\n\r\n".encode("ascii") + req
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            [sys.executable, "-B", "-m", "steam_release_guard.mcp_server"],
+            input=framed,
+            cwd=str(repo_root),
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        self.assertTrue(proc.stdout.startswith(b"Content-Length: "))
+        _, body = proc.stdout.split(b"\r\n\r\n", 1)
+        resp = json.loads(body.decode("utf-8"))
+        self.assertEqual(resp["id"], 9)
+        self.assertEqual(resp["result"], {})
+
+    def test_mcp_godot_scan_unity_plan_audit_and_backup_consent_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Godot project with dict keys
+            gproj = root / "godot_proj"
+            gproj.mkdir()
+            (gproj / "project.godot").write_text(
+                'config_version=5\n[application]\nconfig/features=PackedStringArray("4.7")\nrun/main_scene="res://main.tscn"\n',
+                encoding="utf-8",
+            )
+            (gproj / "main.gd").write_text('extends Node3D\nfunc make(): return {"kind": 1, "rank": 2}\n', encoding="utf-8")
+            (gproj / "main.tscn").write_text('[gd_scene format=3]\n[node name="Main" type="Node3D"]\n', encoding="utf-8")
+
+            # 2) Unity 6 project
+            uproj = root / "unity_proj"
+            (uproj / "Assets").mkdir(parents=True)
+            (uproj / "ProjectSettings").mkdir(parents=True)
+            (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            (uproj / "Assets" / "Game.cs").write_text("public class Game { public int gold = 100; }\n", encoding="utf-8")
+
+            bkp_parent = root / "backups"
+            responses = self._send_jsonl([
+                {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "grg_godot_scan", "arguments": {"project": str(gproj)}}},
+                {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "grg_plan", "arguments": {"project": str(uproj)}}},
+                {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "grg_audit", "arguments": {"project": str(uproj)}}},
+                {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "grg_security_inspect", "arguments": {"project": str(uproj)}}},
+                # Write tool without confirm=true must refuse!
+                {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "grg_backup", "arguments": {"project": str(uproj), "backup_dir": str(bkp_parent), "dry_run": False}}},
+                # Dry-run succeeds without writing
+                {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "grg_backup", "arguments": {"project": str(uproj), "backup_dir": str(bkp_parent), "dry_run": True}}},
+                # Confirmed backup writes & verifies
+                {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "grg_backup", "arguments": {"project": str(uproj), "backup_dir": str(bkp_parent), "dry_run": False, "confirm": True}}},
+            ])
+
+            # Check grg_godot_scan
+            r_gd = responses[0]["result"]
+            self.assertFalse(r_gd["isError"])
+            self.assertIn("kind", r_gd["structuredContent"]["whitelist"])
+            self.assertIn("rank", r_gd["structuredContent"]["whitelist"])
+
+            # Check grg_plan & grg_audit & grg_security_inspect
+            self.assertFalse(responses[1]["result"]["isError"])
+            self.assertEqual(responses[1]["result"]["structuredContent"]["engine"], "unity")
+            self.assertFalse(responses[2]["result"]["isError"])
+            self.assertEqual(responses[2]["result"]["structuredContent"]["engine"], "unity")
+            self.assertFalse(responses[3]["result"]["isError"])
+
+            # Check consent gate refusal
+            self.assertTrue(responses[4]["result"]["isError"])
+            self.assertIn("confirm=true", responses[4]["result"]["structuredContent"]["error"])
+
+            # Check dry_run then confirmed backup + verify
+            self.assertFalse(responses[5]["result"]["isError"])
+            self.assertEqual(responses[5]["result"]["structuredContent"]["status"], "DRY_RUN")
+            self.assertFalse(responses[6]["result"]["isError"])
+            bkp_path = responses[6]["result"]["structuredContent"]["result"]["backup_path"]
+            ver_payload, ver_err = mcp_server.execute_tool("grg_backup_verify", {"backup": bkp_path})
+            self.assertFalse(ver_err)
+            self.assertEqual(ver_payload["status"], "VERIFIED")
+
+    def test_mcp_integrity_verify_pass_and_tamper_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = root / "build"
+            build.mkdir()
+            (build / "Game.exe").write_bytes(b"GAME_BINARY_V1")
+            man_p = root / "manifest.json"
+            created = integrity.create(build, "rel-001", man_p)
+            man_sha = created["manifest_sha256"]
+
+            # Positive pass
+            ok_payload, ok_err = mcp_server.execute_tool("grg_integrity_verify", {
+                "build": str(build), "manifest": str(man_p), "build_id": "rel-001", "expected_manifest_sha256": man_sha,
+            })
+            self.assertFalse(ok_err)
+            self.assertEqual(ok_payload["status"], "INTEGRITY_MATCH")
+
+            # Tamper 1 byte -> must return isError=True
+            (build / "Game.exe").write_bytes(b"GAME_BINARY_V2")
+            bad_payload, bad_err = mcp_server.execute_tool("grg_integrity_verify", {
+                "build": str(build), "manifest": str(man_p), "build_id": "rel-001", "expected_manifest_sha256": man_sha,
+            })
+            self.assertTrue(bad_err)
+            self.assertEqual(bad_payload["status"], "INTEGRITY_MISMATCH")
+
+    def test_mcp_cli_subcommand_unreal_plan_unity_inspect_and_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Synthetic UE 5.6 project + schema-2 policy
+            ue = root / "ue_proj"
+            (ue / "Config").mkdir(parents=True)
+            (ue / "Content").mkdir(parents=True)
+            (ue / "Demo.uproject").write_text(json.dumps({"FileVersion": 3, "EngineAssociation": "5.6"}), encoding="utf-8")
+            (ue / "Config" / "DefaultCrypto.ini").write_text(
+                "[/Script/CryptoKeys.CryptoKeysSettings]\nEncryptionKey=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n",
+                encoding="utf-8",
+            )
+            cfg_p = root / "ue_policy.json"
+            cfg_p.write_text(json.dumps({
+                "schema": 2,
+                "engine_version": "5.6",
+                "container_policy": "pak+iostore",
+                "pak": {"index": True, "ini": True, "uasset": False, "all_assets": False, "signing": False},
+                "assets": [{"path": "Content/*", "grade": "B", "loading": "startup"}],
+            }), encoding="utf-8")
+
+            # 2) Synthetic Unity 6 project + packaged build with private symbol folder
+            uproj = root / "u6"
+            (uproj / "Assets").mkdir(parents=True)
+            (uproj / "ProjectSettings").mkdir(parents=True)
+            (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            ubuild = root / "u6_build"
+            (ubuild / "Demo_Data" / "Managed").mkdir(parents=True)
+            (ubuild / "Demo_BackUpThisFolder_ButDontShipItWithYourGame").mkdir(parents=True)
+            (ubuild / "Demo.exe").write_bytes(b"MZ" + b"\x00" * 64)
+            (ubuild / "Demo_Data" / "Managed" / "Assembly-CSharp.dll").write_bytes(b"MZ" + b"\x00" * 64)
+            (ubuild / "Demo_BackUpThisFolder_ButDontShipItWithYourGame" / "symbols.pdb").write_bytes(b"PDB")
+            rel_dir = root / "staged_release"
+            sym_dir = root / "private_symbols"
+
+            # Exercise via `python -m steam_release_guard mcp` subcommand!
+            msgs = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "grg_unreal_plan", "arguments": {"project": str(ue), "config": str(cfg_p)}}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "grg_unity_inspect", "arguments": {"project": str(uproj), "build": str(ubuild)}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "grg_stage", "arguments": {"build": str(ubuild), "release": str(rel_dir), "symbols": str(sym_dir), "dry_run": False}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "grg_stage", "arguments": {"build": str(ubuild), "release": str(rel_dir), "symbols": str(sym_dir), "dry_run": True}}},
+                {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "grg_stage", "arguments": {"build": str(ubuild), "release": str(rel_dir), "symbols": str(sym_dir), "project": str(uproj), "dry_run": False, "confirm": True}}},
+            ]
+            raw_in = "\n".join(json.dumps(m) for m in msgs) + "\n"
+            repo_root = Path(__file__).resolve().parents[1]
+            proc = subprocess.run(
+                [sys.executable, "-B", "-m", "steam_release_guard", "mcp"],
+                input=raw_in.encode("utf-8"),
+                cwd=str(repo_root),
+                capture_output=True,
+                timeout=20,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+            resps = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
+            self.assertEqual(len(resps), 6)
+
+            # grg_unreal_plan
+            r_ue = resps[1]["result"]
+            self.assertFalse(r_ue["isError"], r_ue)
+            self.assertEqual(r_ue["structuredContent"]["engine"], "unreal")
+            self.assertEqual(r_ue["structuredContent"]["container_policy"], "pak+iostore")
+            self.assertGreaterEqual(r_ue["structuredContent"]["change_count"], 2)
+
+            # grg_unity_inspect
+            r_ui = resps[2]["result"]
+            self.assertFalse(r_ui["isError"], r_ui)
+            self.assertEqual(r_ui["structuredContent"]["status"], "INSPECTED")
+
+            # grg_stage consent gate -> dry_run -> confirmed stage
+            self.assertTrue(resps[3]["result"]["isError"])
+            self.assertIn("confirm=true", resps[3]["result"]["structuredContent"]["error"])
+            self.assertFalse(resps[4]["result"]["isError"], resps[4]["result"])
+            self.assertEqual(resps[4]["result"]["structuredContent"]["status"], "DRY_RUN")
+            self.assertFalse(resps[5]["result"]["isError"], resps[5]["result"])
+            self.assertEqual(resps[5]["result"]["structuredContent"]["status"], "COMPLETE")
+            self.assertTrue((rel_dir / "Demo.exe").is_file())
+            self.assertFalse((rel_dir / "Demo_BackUpThisFolder_ButDontShipItWithYourGame").exists())
+            self.assertTrue((sym_dir / "Demo_BackUpThisFolder_ButDontShipItWithYourGame" / "symbols.pdb").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

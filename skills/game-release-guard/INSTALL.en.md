@@ -33,6 +33,6 @@ The previous name was steam-release-guard. Back up the old Skill and your edits,
 
 Update the entire folder, not just the core file. Removal deletes only the Skill and references you added, not game code or backups. Installing/removing the Skill does not apply or roll back protection.
 
-Local tools still support Unity / Unreal only and use `python -m steam_release_guard`. Download the full repository only when those tools are needed, and inspect the real CLI/workflows first. The other three engines have no local automated encryption adapter.
+The full repository also provides local CLI / GUI tools (Unity 6, Unreal 5, and Godot 4.6.3/4.7.2 program-only protection) plus an optional zero-dependency local MCP stdio server (`python -m steam_release_guard mcp`). Download the full repository only when you need those local tools or MCP, and inspect the real CLI/workflows first. Cocos Creator and GameMaker have no local automated encryption adapter, and the standalone Skill itself never requires Python.
 
 [简体中文](INSTALL.md) | [English](INSTALL.en.md)

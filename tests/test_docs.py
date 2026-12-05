@@ -64,3 +64,26 @@ class MarkdownTests(unittest.TestCase):
         self.assertTrue(0 < len(metadata["description"]) < 1024)
         for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "AI-START.md", "README.md"):
             self.assertIn("skills/game-release-guard/SKILL.md", (ROOT / name).read_text(encoding="utf-8"))
+
+    def test_skill_zip_matches_source_and_docs_cover_mcp_godot_unity(self):
+        import subprocess
+        import sys
+        proc = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/package_skill.py"), "--check"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for readme in ("README.md", "README.en.md"):
+            content = (ROOT / readme).read_text(encoding="utf-8")
+            self.assertIn("python -m steam_release_guard mcp", content)
+            self.assertIn("grg_godot_scan", content)
+            self.assertIn("6000.6.6f1", content)
+        godot_doc = (ROOT / "skills/game-release-guard/engines/godot.md").read_text(encoding="utf-8")
+        self.assertIn("4.7.2", godot_doc)
+        self.assertIn("grg_godot_scan", godot_doc)
+        unity_doc = (ROOT / "skills/game-release-guard/engines/unity.md").read_text(encoding="utf-8")
+        self.assertIn("6000.6.6f1", unity_doc)
+        self.assertIn("grg_unity_inspect", unity_doc)

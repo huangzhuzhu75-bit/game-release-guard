@@ -24,6 +24,15 @@
 - 加载外来包前检查可信下载渠道、版本绑定与现有签名/来源验证。可一并替换的 hash 清单不是发布者认证；不要声称 Godot 自动验证所有 PCK 的签名。不发明加密器或擅自重写加载器，不删除用户模组功能。
 - 比较包顺序、补丁体积、旧版升级、密钥延续、资源加载和耗时。回退时恢复原 preset 与匹配模板到新副本，保留旧构建和符号。
 
+## 本地保护工具链（Godot 4.6.3 / 4.7.2 已实测）
+
+仓库中的 `steam_release_guard.protection.godot` 提供面向 Windows 的纯程序发布保护管线（已在真实 3D 项目 Godot 4.7.2 完成 M1–M3 端到端与独立复验），并可通过本地 MCP 工具 `grg_godot_scan` 只读扫描：
+
+- **M1 扫描与混淆准备**：自动扫描 GDScript 并提取字典字面量键白名单，降低混淆破坏反射/字典访问的风险。
+- **M2 PCK v4 与 AES-256 3D 模板**：支持 Godot 4.6.3 / 4.7.2 PCK v4，`--enable-3d` 自编译 AES-256 模板，支持 `--exclude-assets` 过滤原图、`.ctex` 与 `.import`（纯程序保护、不触碰原美术）。
+- **M3 逐次签验与原生 Win64 启动器**：采用 Ed25519 独立签验清单与 57 KB 确定性原生 Win64 启动器（含路径长度边界检查，防越界写入），保留逐次完整签验并控制外部复开启动开销在 15% 门槛内。
+- **未验证与边界**：冷缓存首次启动性能仍标 `NOT_VERIFIED`；缺匹配编译工具链/自定义模板时 fail-closed，不宣称加密生效；仍不替代服务端校验。
+
 ## 官方参考
 
 - [4.5：PCK encryption key 与自定义模板](https://docs.godotengine.org/en/4.5/engine_details/development/compiling/compiling_with_script_encryption_key.html)
