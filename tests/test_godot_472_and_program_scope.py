@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import tempfile
 import unittest
@@ -99,6 +100,7 @@ class Godot472AndProgramScopeTests(unittest.TestCase):
         fatal_generic_log = banner + "ERROR: Cannot open file res://missing.tscn\n"
         self.assertTrue(export._has_fatal_engine_error(fatal_generic_log))
 
+    @unittest.skipUnless(os.name == "nt", "Godot AES PCK inspection requires Windows CNG")
     def test_pck_v4_472_and_program_only_image_exclusion(self):
         material = token_bytes(32)
         with tempfile.TemporaryDirectory() as tmp:
