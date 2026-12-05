@@ -22,7 +22,9 @@ from steam_release_guard.protection.godot import _chunks, _mb8
 from steam_release_guard.protection.godot._signing import signing_version
 from steam_release_guard.protection.godot.adapter import M3_VERSION
 from steam_release_guard.protection.godot.lease import key_version
-from steam_release_guard.protection.godot.release import FILES, _release_paths, verified_release, verify_and_probe
+from steam_release_guard.protection.godot.release import (
+    FILES, _release_paths, verified_release, verify_and_launch_window, verify_and_probe,
+)
 from steam_release_guard.protection.grgpack import RELEASE_DOMAIN
 from steam_release_guard.protection.models import NativeCarrierIdentity, PublicSigningKey
 from steam_release_guard.protection.profile import canonical_json
@@ -147,6 +149,57 @@ class GodotChunkWorkerTests(unittest.TestCase):
             # Fallback to hashlib when mb8 is unavailable
             with patch.object(_mb8, "load", return_value=None):
                 _chunks._check_chunks(view, chunks, "trial.exe", Operation())
+
+    @unittest.skipUnless(os.name == "nt", "Windows held-handle DLL binding")
+    def test_mb8_bound_load_blocks_mutation_during_verify_and_falls_back(self):
+        if not _mb8._DLL_PATH.is_file():
+            self.skipTest("Shipped Win64 DLL not present")
+        with tempfile.TemporaryDirectory() as folder:
+            copy_dir = Path(folder) / "native"
+            copy_dir.mkdir()
+            dll_copy = copy_dir / _mb8._DLL_PATH.name
+            dll_copy.write_bytes(_mb8._DLL_PATH.read_bytes())
+
+            lock_proven = []
+
+            def try_mutate(path, _canonical):
+                with self.assertRaises(PermissionError):
+                    path.write_bytes(b"tampered")
+                with self.assertRaises(PermissionError):
+                    path.rename(path.with_suffix(".renamed"))
+                with self.assertRaises(PermissionError):
+                    path.unlink()
+                lock_proven.append(True)
+
+            backend = _mb8._load_bound_win64(dll_copy, _mb8._WIN64_SHA256, _before_load=try_mutate)
+            self.assertEqual(lock_proven, [True])
+            self.assertIsNotNone(backend)
+            # Release the temporary copy's HMODULE so TemporaryDirectory cleanup succeeds
+            apis = _mb8._win_apis()
+            self.assertTrue(apis["FreeLibrary"](backend._lib._handle))
+
+            # Tampered SHA-256 never calls LoadLibraryExW and safely returns None
+            tampered = copy_dir / "tampered.dll"
+            tampered.write_bytes(b"not-the-pinned-dll")
+            apis_mock = dict(apis)
+            apis_mock["LoadLibraryExW"] = Mock(side_effect=AssertionError("Loaded unverified DLL"))
+            with patch.object(_mb8, "_win_apis", return_value=apis_mock):
+                self.assertIsNone(_mb8._load_bound_win64(tampered, _mb8._WIN64_SHA256))
+
+            # Simulated post-load module identity mismatch unloads the module and returns None
+            fake_handle = 0x12345678
+            apis_mismatch = dict(apis)
+            apis_mismatch["LoadLibraryExW"] = Mock(return_value=fake_handle)
+            apis_mismatch["GetModuleFileNameW"] = Mock(return_value=0)
+            apis_mismatch["FreeLibrary"] = Mock(return_value=1)
+            with patch.object(_mb8, "_win_apis", return_value=apis_mismatch):
+                self.assertIsNone(_mb8._load_bound_win64(dll_copy, _mb8._WIN64_SHA256))
+            apis_mismatch["FreeLibrary"].assert_called_once_with(fake_handle)
+
+            # Concurrent load() calls converge safely on the same backend
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = [f.result() for f in [pool.submit(_mb8.load) for _ in range(16)]]
+            self.assertTrue(all(r is results[0] for r in results))
 
 
 class GodotReleaseGateTests(unittest.TestCase):
@@ -346,3 +399,67 @@ class GodotReleaseGateTests(unittest.TestCase):
                                  on_verified=lambda _: (self.candidate / "extra.txt").write_text("unexpected"), **pins)
             self.assertEqual(error.exception.code, "RELEASE_CANDIDATE_DIRTY")
             spawn.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows held-lock windowed launch gate")
+    def test_windowed_launch_holds_locks_binds_receipt_and_rejects_zero_starts(self):
+        evidence = self.manifest.parent / "win-evidence"
+        pins = {"build_id": "build", "plan_sha256": self.plan, "manifest_sha256": core.digest(self.raw),
+                "sodium": self.sodium, "trust": {self.version: self.public}}
+        observed = {}
+
+        class FakeProc:
+            pid = 42424
+            returncode = 0
+
+            def wait(self, timeout=None):
+                return 0
+
+            def poll(self):
+                return 0
+
+        def fake_popen(command, **kwargs):
+            gate_file = evidence / "runtime-gate.json"
+            self.assertTrue(gate_file.is_file(), "runtime-gate.json must exist before Popen")
+            gate_doc = json.loads(gate_file.read_text(encoding="utf-8"))
+            self.assertEqual(gate_doc["status"], "VERIFIED")
+            self.assertEqual(gate_doc["manifest_sha256"], pins["manifest_sha256"])
+            # Distribution files must still be held read-only when Popen runs
+            with self.assertRaises(PermissionError):
+                (self.candidate / "trial.pck").write_bytes(b"mutated")
+            observed["gate_sha"] = core.file_digest(gate_file)
+            observed["argv"] = command
+            kwargs["stdout"].write(b"Windowed fake log\n")
+            return FakeProc()
+
+        with patch("steam_release_guard.protection.godot.release.subprocess.Popen", side_effect=fake_popen) as popen:
+            gate, attempt = verify_and_launch_window(
+                self.candidate, self.manifest, self.signature,
+                evidence=evidence, operation=Operation(), **pins,
+            )
+            popen.assert_called_once()
+        self.assertEqual(attempt["mode"], "windowed")
+        self.assertEqual(attempt["start_count"], 1)
+        self.assertEqual(attempt["process_id"], 42424)
+        self.assertEqual(attempt["gate_receipt_sha256"], observed["gate_sha"])
+        self.assertEqual(attempt["verified_manifest_sha256"], gate["manifest_sha256"])
+        spawn_doc = json.loads((evidence / "runtime-spawn.json").read_text(encoding="utf-8"))
+        self.assertEqual(spawn_doc["process_id"], 42424)
+        self.assertEqual(spawn_doc["gate_receipt_sha256"], observed["gate_sha"])
+
+        # Rejection and cancellation must result in zero Popen calls
+        with patch("steam_release_guard.protection.godot.release.subprocess.Popen") as popen:
+            with self.assertRaises(Rejected) as bad_sig:
+                verify_and_launch_window(
+                    self.candidate, self.manifest, self.signature,
+                    evidence=self.manifest.parent / "win-reject", operation=Operation(),
+                    **{**pins, "trust": {}},
+                )
+            self.assertEqual(bad_sig.exception.code, "RELEASE_SIGNER_UNTRUSTED")
+            cancelled = Operation()
+            cancelled.cancel.set()
+            with self.assertRaises(Cancelled):
+                verify_and_launch_window(
+                    self.candidate, self.manifest, self.signature,
+                    evidence=self.manifest.parent / "win-cancel", operation=cancelled, **pins,
+                )
+            popen.assert_not_called()

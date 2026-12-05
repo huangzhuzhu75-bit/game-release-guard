@@ -6,12 +6,13 @@ import hashlib
 import os
 import re
 import stat
+import subprocess
 from contextlib import ExitStack, contextmanager, nullcontext
 from ctypes import wintypes as w
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from time import perf_counter_ns
+from time import monotonic, perf_counter_ns
 
 from ... import core, project_backup
 from ...advanced import integrity
@@ -371,6 +372,145 @@ def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None, _
         raise Rejected("PROBE_FAILED", "The verified candidate did not reach its approved main scene.")
     require_probe(status, raw.decode("utf-8", errors="replace"), probe, banner=TEMPLATE_VERSION)
     return attempt
+
+
+_RESOLUTION = re.compile(r"^[1-9]\d{2,3}x[1-9]\d{2,3}$")
+
+
+def _request_window_close(pid: int) -> None:
+    """Politely send WM_CLOSE to top-level windows belonging to pid on Windows."""
+    if os.name != "nt":
+        return
+    try:
+        user32 = c.WinDLL("user32.dll", winmode=0x800, use_last_error=True)
+        enum_cb = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+
+        def callback(hwnd, _):
+            owner = w.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, c.byref(owner))
+            if owner.value == pid:
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)
+            return True
+
+        user32.EnumWindows(enum_cb(callback), 0)
+    except OSError:
+        pass
+
+
+def run_windowed(root, evidence, operation, *, gate, started_ns=None, resolution="800x600", timeout=None,
+                 _verified_root=False):
+    """Launch the verified Godot candidate in windowed mode while distribution handles remain held."""
+    if not isinstance(resolution, str) or not _RESOLUTION.fullmatch(resolution):
+        raise Rejected("INVALID_LAUNCH_OPTIONS", "Window resolution must look like 800x600.")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
+        raise Rejected("INVALID_LAUNCH_OPTIONS", "Window timeout must be a positive number of seconds.")
+    operation.check_cancel()
+    gate_path = evidence / "runtime-gate.json"
+    if not gate_path.is_file():
+        raise Rejected("RECEIPT_MISSING", "Durable pre-launch verification receipt is missing.")
+    gate_receipt_sha256 = core.file_digest(gate_path)
+    profile = evidence / "runtime-profile"
+    profile.mkdir()
+    env = {name: value for name, value in child_environment().items() if not name.upper().startswith("GODOT_")}
+    env.update({name: host_path(profile) for name in ("APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR")})
+    if not _verified_root:
+        root = project_backup.safe_path(root)
+    command = [host_path(root / "trial.exe"), "--windowed", "--resolution", resolution]
+    log = evidence / "runtime.log"
+    begin = perf_counter_ns()
+    attempt = {
+        "mode": "windowed",
+        "start_count": 0,
+        "argv": command,
+        "cwd": host_path(root),
+        "verified_manifest_sha256": gate["manifest_sha256"],
+        "plan_sha256": gate["plan_sha256"],
+        "gate_receipt_sha256": gate_receipt_sha256,
+        "verification_ms": None if started_ns is None else (begin - started_ns) / 1e6,
+    }
+    operation.check_cancel()
+    timed_out = False
+    with log.open("xb") as log_handle:
+        proc = subprocess.Popen(
+            command,
+            cwd=host_path(root),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+        )
+        attempt.update(start_count=1, process_id=proc.pid, started_utc=datetime.now(timezone.utc).isoformat())
+        core.write_json(evidence / "runtime-spawn.json", attempt)
+        deadline = None if timeout is None else monotonic() + float(timeout)
+        try:
+            while True:
+                wait_slice = 0.2
+                if deadline is not None:
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        _request_window_close(proc.pid)
+                        try:
+                            proc.wait(timeout=3.0)
+                        except subprocess.TimeoutExpired:
+                            proc.terminate()
+                            proc.wait(timeout=5.0)
+                        break
+                    wait_slice = min(wait_slice, remaining)
+                try:
+                    proc.wait(timeout=wait_slice)
+                    break
+                except subprocess.TimeoutExpired:
+                    operation.check_cancel()
+        except BaseException:
+            if proc.poll() is None:
+                _request_window_close(proc.pid)
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    proc.terminate()
+                    proc.wait(timeout=5.0)
+            raise
+    attempt.update(
+        exit_code=proc.returncode,
+        timed_out=timed_out,
+        log=asdict(evidence_file(log)),
+        ended_utc=datetime.now(timezone.utc).isoformat(),
+        elapsed_ms=(perf_counter_ns() - begin) / 1e6,
+        files=gate["files"],
+    )
+    core.write_json(evidence / "runtime.json", attempt)
+    return attempt
+
+
+def verify_and_launch_window(root, manifest, signature, *, evidence, operation, new_evidence=True,
+                             resolution="800x600", timeout=None, **pins):
+    """Verify Ed25519 + all distribution chunks, persist runtime-gate.json, and launch windowed under the same holds."""
+    if os.name != "nt":
+        raise Rejected("NOT_VERIFIED", "The Godot windowed launch gate requires a Windows x64 host.")
+    if not isinstance(resolution, str) or not _RESOLUTION.fullmatch(resolution):
+        raise Rejected("INVALID_LAUNCH_OPTIONS", "Window resolution must look like 800x600.")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
+        raise Rejected("INVALID_LAUNCH_OPTIONS", "Window timeout must be a positive number of seconds.")
+    started = perf_counter_ns()
+    operation.check_cancel()
+    root, manifest, signature = _release_paths(root, manifest, signature)
+    evidence = project_backup.safe_path(evidence)
+    project_backup.disjoint(root, evidence)
+    if new_evidence:
+        if evidence.exists():
+            raise Rejected("OUTPUT_EXISTS", "Choose a new private launch evidence directory.")
+        for item in (manifest, signature):
+            project_backup.disjoint(evidence, item)
+    with _verified_release(root, manifest, signature, operation=operation, hold_files=True, **pins) as (gate, _probe):
+        operation.check_cancel()
+        core.write_json(evidence / "runtime-gate.json", gate)
+        _candidate_paths(root)
+        operation.check_cancel()
+        attempt = run_windowed(root, evidence, operation, gate=gate, started_ns=started,
+                               resolution=resolution, timeout=timeout, _verified_root=True)
+        _candidate_paths(root)
+        return gate, attempt
 
 
 def verify_and_probe(root, manifest, signature, *, evidence, operation, on_verified=None, new_evidence=False, **pins):

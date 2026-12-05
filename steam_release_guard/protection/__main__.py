@@ -15,7 +15,7 @@ from .godot import _signing, lease
 from .godot.adapter import NativePckExport
 from .godot.fork import Toolchain
 from .godot.formal import GodotRelease, GodotTrust
-from .godot.release import verified_release, verify_and_probe
+from .godot.release import verified_release, verify_and_launch_window, verify_and_probe
 from .lifecycle import P0Lifecycle
 from .models import PublicSigningKey
 from .planning import plan_document
@@ -63,6 +63,10 @@ def _parser():
             command.add_argument("--manifest-sha256", required=True)
             command.add_argument("--build-id", required=True)
             command.add_argument("--probe-evidence", type=Path, help="new private evidence directory for a post-verification probe")
+            command.add_argument("--launch-window-evidence", type=Path,
+                                 help="new private evidence directory for a held-lock verified windowed launch")
+            command.add_argument("--window-resolution", default="800x600", help="windowed resolution (e.g. 800x600)")
+            command.add_argument("--window-timeout", type=float, help="optional timeout in seconds before closing the window")
         if name == "recover":
             command.add_argument("--work", type=Path, required=True)
             command.add_argument("--run-id", required=True)
@@ -91,9 +95,16 @@ def main(argv=None, *, operation=None):
             pins = {"plan_sha256": options.plan_sha256, "manifest_sha256": options.manifest_sha256, "build_id": options.build_id,
                     "sodium": trust.sodium, "trust": trust.trust}
             inputs = (options.candidate, options.manifest, options.signature)
+            if options.probe_evidence is not None and options.launch_window_evidence is not None:
+                raise Rejected("INVALID_LAUNCH_OPTIONS", "Choose either --probe-evidence or --launch-window-evidence, not both.")
             if options.probe_evidence is not None:
                 gate, runtime = verify_and_probe(*inputs, evidence=options.probe_evidence, operation=op,
                                                  new_evidence=True, **pins)
+                _print({**gate, "runtime": runtime})
+            elif options.launch_window_evidence is not None:
+                gate, runtime = verify_and_launch_window(
+                    *inputs, evidence=options.launch_window_evidence, operation=op, new_evidence=True,
+                    resolution=options.window_resolution, timeout=options.window_timeout, **pins)
                 _print({**gate, "runtime": runtime})
             else:
                 with verified_release(*inputs, operation=op, **pins) as (gate, _):
