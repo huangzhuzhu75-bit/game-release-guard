@@ -263,6 +263,119 @@ class Godot472AndProgramScopeTests(unittest.TestCase):
         self.assertFalse(pck.is_excluded_path("scenes/table.tscn", patterns))
         self.assertFalse(pck.is_excluded_path("project.binary", patterns))
 
+    def test_fast_launch_contract_verification_and_refusals(self):
+        import os
+        if os.name != "nt":
+            self.skipTest("Windows x64 only")
+        from steam_release_guard.protection._native import SODIUM_VERSION, Sodium, _byte, _load_library
+        from steam_release_guard.protection.godot import fast_launch
+        from steam_release_guard.protection.godot._signing import signing_version
+        from steam_release_guard.protection.grgpack import RELEASE_DOMAIN
+
+        # Find local libsodium.dll if available; otherwise skip native signing test
+        dll_candidates = [
+            Path(r"D:\grg-ag-animal47-20261205\runtime-deps\libsodium.dll"),
+            Path(r"D:\ocra工作区\GameReleaseGuard-children\godot-feasibility-20261204-isolated\.local\godot-poc\vendor\libsodium-1.0.21-msvc\x64\Release\v143\dynamic\libsodium.dll"),
+        ]
+        dll_path = next((p for p in dll_candidates if p.is_file()), None)
+        if dll_path is None:
+            self.skipTest("Pinned libsodium.dll not present in test environment")
+
+        sodium = Sodium(_load_library(dll_path))
+        dll_sha = hashlib.sha256(dll_path.read_bytes()).hexdigest()
+        seed1 = (_byte * 32)(*range(1, 33))
+        pub1, sec1 = (_byte * 32)(), (_byte * 64)()
+        sodium.seed_keypair(seed1, pub1, sec1)
+        pub1_bytes = bytes(pub1)
+        seed2 = (_byte * 32)(*range(33, 65))
+        pub2, sec2 = (_byte * 32)(), (_byte * 64)()
+        sodium.seed_keypair(seed2, pub2, sec2)
+        pub2_bytes = bytes(pub2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dist = base / "dist"
+            dist.mkdir()
+            (dist / "COPYRIGHT.txt").write_bytes(b"COPYRIGHT")
+            (dist / "LICENSE.txt").write_bytes(b"LICENSE")
+            (dist / "trial.exe").write_bytes(b"X" * (2 * 1024 * 1024 + 17))  # 3 chunks -> exercises mmap path
+            (dist / "trial.pck").write_bytes(b"GDPC_MOCK")
+            files, chunks = release.snapshot_distribution(dist, operation=Operation())
+            sv = signing_version(1)
+            plan_sha = "1" * 64
+            binding = {
+                "plan_sha256": plan_sha,
+                "profile_sha256": "2" * 64,
+                "source_manifest_sha256": "3" * 64,
+                "after_build_sha256": "4" * 64,
+                "engine": "godot",
+                "engine_version": "4.7.2",
+                "target": "windows-x86_64",
+                "adapter_version": "0.3.0-m3",
+                "carrier": {"kind": "godot-pck", "protection_stage": "build", "project_id": "p", "build_id": "b1", "relative_path": "trial.pck"},
+                "asset_key_version": {"key_id": "godot-pck", "version": 1, "purpose": "asset"},
+                "signer": {"key_id": sv.key_id, "version": sv.version, "purpose": sv.purpose},
+                "probe": {"scene": "res://scenes/table.tscn", "arguments": ["--p"], "required_output": ["PROBE_MAIN scene=res://scenes/table.tscn ok=1", "PROBE_END PASS"]},
+                "file_chunks": chunks,
+            }
+            manifest_bytes = release.native_manifest("b1", files, binding)
+            sig_bytes = sodium.sign(sec1, RELEASE_DOMAIN + manifest_bytes)
+            sodium.wipe(seed1); sodium.wipe(sec1); sodium.wipe(seed2); sodium.wipe(sec2)
+            man_p = base / "release.json"
+            sig_p = base / "release.ed25519"
+            man_p.write_bytes(manifest_bytes)
+            sig_p.write_bytes(sig_bytes)
+            man_sha = hashlib.sha256(manifest_bytes).hexdigest()
+
+            class DummyProc:
+                pid = 777
+                returncode = 0
+                def wait(self, timeout=None): return 0
+
+            common = dict(
+                plan_sha256=plan_sha, manifest_sha256=man_sha, build_id="b1",
+                signer_version=1, public_key=pub1_bytes, libsodium_dll=dll_path,
+                libsodium_sha256=dll_sha, expected_binding=binding,
+            )
+            prof = base / "player-profile"
+            with mock.patch("steam_release_guard.protection.godot.fast_launch.subprocess.Popen", return_value=DummyProc()):
+                gate, att = fast_launch.verify_and_launch_window(
+                    dist, man_p, sig_p, evidence=base / "ev-ok", profile_dir=prof, **common,
+                )
+                self.assertEqual(gate["status"], "VERIFIED")
+                self.assertEqual(gate["libsodium"], SODIUM_VERSION)
+                self.assertEqual(att["profile_mode"], "persistent")
+                self.assertTrue((base / "ev-ok" / "runtime-gate.json").is_file())
+                self.assertTrue((base / "ev-ok" / "runtime.json").is_file())
+
+                # Refusal 1: wrong public key
+                with self.assertRaises(fast_launch.FastRejected) as r1:
+                    fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r1", **{**common, "public_key": pub2_bytes})
+                self.assertEqual(r1.exception.code, "RELEASE_SIGNATURE_INVALID")
+
+                # Refusal 2: overlapping profile_dir
+                with self.assertRaises(fast_launch.FastRejected) as r2:
+                    fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r2", profile_dir=dist / "p", **common)
+                self.assertEqual(r2.exception.code, "INVALID_LAUNCH_OPTIONS")
+
+                # Refusal 3: tampered libsodium SHA-256
+                with self.assertRaises(fast_launch.FastRejected) as r3:
+                    fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r3", **{**common, "libsodium_sha256": "0" * 64})
+                self.assertEqual(r3.exception.code, "NOT_VERIFIED")
+
+                # Refusal 4: dirty extra file
+                (dist / "extra.dll").write_bytes(b"NO")
+                with self.assertRaises(fast_launch.FastRejected) as r4:
+                    fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r4", **common)
+                self.assertEqual(r4.exception.code, "RELEASE_CANDIDATE_DIRTY")
+                (dist / "extra.dll").unlink()
+
+                # Refusal 5: tampered trial.pck 1-bit
+                (dist / "trial.pck").write_bytes(b"GDPC_MOCL")
+                with self.assertRaises(fast_launch.FastRejected) as r5:
+                    fast_launch.verify_and_launch_window(dist, man_p, sig_p, evidence=base / "ev-r5", **common)
+                self.assertEqual(r5.exception.code, "RELEASE_FILE_CHANGED")
+
 
 if __name__ == "__main__":
     unittest.main()

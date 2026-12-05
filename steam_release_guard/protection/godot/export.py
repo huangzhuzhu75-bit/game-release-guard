@@ -16,6 +16,7 @@ from .._io import Rejected, file_ref
 from ..models import EvidenceRef, NativeCarrierEvidence, ObfuscationOutput, SymbolMapping
 from ..profile import canonical_json
 from ._process import run_private
+from ._runtime_common import Probe, evidence_file, host_path
 from .fork import ADDON, ALLOWED_NAMES_FILE, BANNER_VERSION, COMPLETION, ENGINE, ENGINE_PROFILES, GDMAIM, MAP_READY, WHITELIST_FILE, install_fork
 from .lease import EXPORT_KEY, child_environment
 from .pck import inspect_encrypted_pck, inspect_plain_pck, parse_exclude_filters
@@ -36,13 +37,6 @@ def _has_fatal_engine_error(log: str) -> bool:
         if _ENGINE_ERROR.match(line) and not _BENIGN_SHUTDOWN_LEAK.match(line):
             return True
     return False
-
-
-def host_path(path):
-    value = str(path)
-    if value.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + value[8:]
-    return value.removeprefix("\\\\?\\")
 
 
 def _godot_string(path):
@@ -131,21 +125,6 @@ binary_format/embed_pck=false
     return changes
 
 
-@dataclass(frozen=True)
-class Probe:
-    arguments: tuple[str, ...]
-    required_output: tuple[str, ...]
-
-    def __post_init__(self):
-        for sequence in (self.arguments, self.required_output):
-            if not isinstance(sequence, tuple) or any(
-                    not isinstance(value, str) or not value or len(value) > 4096
-                    or any(char in value for char in "\0\r\n") for value in sequence):
-                raise ValueError("Probe requires single-line strings.")
-        if not self.required_output or len(set(self.required_output)) != len(self.required_output):
-            raise ValueError("Probe requires distinct, ordered output checks.")
-
-
 def _invoke(label, args, cwd, evidence, *, timeout):
     profile = evidence / "godot-profile"
     profile.mkdir(exist_ok=True)
@@ -166,10 +145,6 @@ def _invoke(label, args, cwd, evidence, *, timeout):
               "exit_code": status, "log": asdict(evidence_file(log))}
     core.write_json(evidence / f"{label}.json", record)
     return status, log.read_text(encoding="utf-8", errors="replace")
-
-
-def evidence_file(path):
-    return EvidenceRef(path.name, core.file_digest(path))
 
 
 def _invoke_encrypted_export(args, cwd, evidence, material, operation, *, formal=False, banner=BANNER_VERSION):

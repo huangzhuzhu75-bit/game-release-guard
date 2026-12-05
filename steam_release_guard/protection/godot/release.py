@@ -20,17 +20,12 @@ from ...advanced.common import shape
 from ...operations import Cancelled, GuardError
 from .._io import Rejected, file_ref
 from .._native import SODIUM_VERSION, Sodium
-from ..grgpack import RELEASE_DOMAIN
 from ..models import NativeCarrierIdentity
 from ..profile import canonical_json
 from . import _chunks
-from ._desktop import run_pairing_process
+from ._runtime_common import ENGINE, M3_VERSION, RELEASE_DOMAIN, SUPPORTED_ENGINES, TARGET, Probe, evidence_file, host_path
 from ._signing import signing_version
-from .adapter import M3_VERSION
-from .export import Probe, evidence_file, host_path, require_probe
-from .fork import ENGINE, ENGINE_PROFILES, SUPPORTED_ENGINES
 from .lease import child_environment, key_version
-from .template import TARGET, TEMPLATE_VERSION, template_version_for
 
 MANIFEST = "release.json"
 SIGNATURE = "release.ed25519"
@@ -67,6 +62,7 @@ def _win_hold_apis():
 def release_binding(plan, plan_sha256, signer, after_build_sha256, file_chunks, *, engine_version=None):
     resolved_engine = engine_version
     if resolved_engine is None:
+        from .fork import ENGINE_PROFILES
         banner = plan.effective_options.get("toolchain", {}).get("godot")
         resolved_engine = next((ver for ver, prof in ENGINE_PROFILES.items() if prof["banner"] == banner), ENGINE)
     return {"plan_sha256": plan_sha256, "profile_sha256": plan.profile_sha256,
@@ -361,6 +357,10 @@ def run_probe(root, probe, evidence, operation, *, gate=None, started_ns=None, _
         nonlocal ready
         if ready is None and marker in data.splitlines():
             ready = perf_counter_ns()
+
+    from ._desktop import run_pairing_process
+    from .export import require_probe
+    from .template import TEMPLATE_VERSION, template_version_for
 
     status, raw, alerts = run_pairing_process(command, host_path(root), log, env, operation=operation, timeout=30,
                                              on_start=spawned, on_output=observed)
