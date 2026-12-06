@@ -67,6 +67,8 @@ Advanced & engine commands:
   godot plan <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> [--signing-key-version <n>] [...]
   godot build <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> --approve-plan <sha256> [--signing-key-version <n>] [...]
   godot verify <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-trusted-public.json> [--expected-manifest-sha256 <hex>] [--build-id <id>]
+  godot verify <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file>
+  godot launch <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file> [--evidence-dir <dir>] [--timeout <sec>] [-- <game-args...>]
   godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]
 
   version | --version         Print version
@@ -498,7 +500,7 @@ func runAdvanced(args []string) int {
 
 func runGodot(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Println("Usage: grg godot <scan|plan|build|verify|pck-inspect> [options]")
+		fmt.Println("Usage: grg godot <scan|plan|build|verify|launch|pck-inspect> [options]")
 		return 0
 	}
 	sub := args[0]
@@ -524,9 +526,10 @@ func runGodot(args []string) int {
 			"work": true, "editor": true, "template": true, "template-receipt": true,
 			"probe-spec": true, "project-id": true, "build-id": true,
 			"key-version": true, "signing-key-version": true, "exclude-assets": true, "approve-plan": true,
+			"gdmaim-archive": true, "gdmaim-seed": true, "gdmaim-rename": true, "gdmaim-whitelist": true,
 		})
 		if bools["help"] {
-			fmt.Printf("Usage: grg godot %s <project> --work <dir> --editor <godot.exe> --template <template.exe> --project-id <id> --build-id <id> [--signing-key-version <n>] [--probe-spec <json>] [--key-version <n> --template-receipt <json>] [--pck-directory-open] [--exclude-assets <csv>]", sub)
+			fmt.Printf("Usage: grg godot %s <project> --work <dir> --editor <godot.exe> --template <template.exe> --project-id <id> --build-id <id> [--signing-key-version <n>] [--gdmaim-archive <gdmaim-0.4.0.zip>] [--gdmaim-seed <int>] [--gdmaim-rename <csv>] [--gdmaim-whitelist <csv>] [--probe-spec <json>] [--key-version <n> --template-receipt <json>] [--pck-directory-open] [--exclude-assets <csv>]", sub)
 			if sub == "build" {
 				fmt.Print(" --approve-plan <64-hex>  (requires GRG_RELEASE_SIGNING_SEED_HEX and GRG_RELEASE_SIGNING_KEY_VERSION in env)")
 			}
@@ -552,19 +555,41 @@ func runGodot(args []string) int {
 			}
 			skv = n
 		}
+		var gdSeed int64
+		if vals["gdmaim-seed"] != "" {
+			if _, err := fmt.Sscanf(vals["gdmaim-seed"], "%d", &gdSeed); err != nil {
+				return emitErr("godot", guard.NewError("--gdmaim-seed must be an integer."))
+			}
+		}
+		splitCSV := func(raw string) []string {
+			if strings.TrimSpace(raw) == "" {
+				return nil
+			}
+			var out []string
+			for _, part := range strings.Split(raw, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					out = append(out, p)
+				}
+			}
+			return out
+		}
 		opts := godot.ReleaseOptions{
-			ProjectDir:        pos[0],
-			WorkDir:           vals["work"],
-			EditorPath:        vals["editor"],
-			TemplatePath:      vals["template"],
-			TemplateReceipt:   vals["template-receipt"],
-			ProbeSpecPath:     vals["probe-spec"],
-			ProjectID:         vals["project-id"],
-			BuildID:           vals["build-id"],
-			KeyVersion:        kv,
-			SigningKeyVersion: skv,
-			PckDirectoryOpen:  bools["pck-directory-open"],
-			ExcludeAssets:     vals["exclude-assets"],
+			ProjectDir:           pos[0],
+			WorkDir:              vals["work"],
+			EditorPath:           vals["editor"],
+			TemplatePath:         vals["template"],
+			TemplateReceipt:      vals["template-receipt"],
+			ProbeSpecPath:        vals["probe-spec"],
+			ProjectID:            vals["project-id"],
+			BuildID:              vals["build-id"],
+			KeyVersion:           kv,
+			SigningKeyVersion:    skv,
+			PckDirectoryOpen:     bools["pck-directory-open"],
+			ExcludeAssets:        vals["exclude-assets"],
+			GDMaimArchive:        vals["gdmaim-archive"],
+			GDMaimSeed:           gdSeed,
+			GDMaimRenameSymbols:  splitCSV(vals["gdmaim-rename"]),
+			GDMaimExtraWhitelist: splitCSV(vals["gdmaim-whitelist"]),
 		}
 		if sub == "plan" {
 			plan, sha, err := godot.PlanRelease(opts)
@@ -584,18 +609,22 @@ func runGodot(args []string) int {
 
 	case "verify":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{
-			"manifest": true, "signature": true, "trusted-public-key": true,
+			"dist": true, "manifest": true, "signature": true, "trusted-public-key": true,
 			"expected-manifest-sha256": true, "build-id": true,
 		})
 		if bools["help"] {
 			fmt.Println("Usage: grg godot verify <dist-dir> --manifest <release-manifest.json> --signature <release.ed25519> --trusted-public-key <external-trusted-public.json> [--expected-manifest-sha256 <64-hex>] [--build-id <id>]")
 			return 0
 		}
-		if len(pos) < 1 || vals["manifest"] == "" || vals["signature"] == "" || vals["trusted-public-key"] == "" {
+		distDir := vals["dist"]
+		if distDir == "" && len(pos) > 0 {
+			distDir = pos[0]
+		}
+		if distDir == "" || vals["manifest"] == "" || vals["signature"] == "" || vals["trusted-public-key"] == "" {
 			return emitErr("godot", guard.NewError("Usage: grg godot verify <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file>"))
 		}
 		res, err := godot.VerifyRelease(godot.VerifyReleaseOptions{
-			DistDir:                pos[0],
+			DistDir:                distDir,
 			ManifestPath:           vals["manifest"],
 			SignaturePath:          vals["signature"],
 			TrustedPublicKeyPath:   vals["trusted-public-key"],
@@ -611,6 +640,66 @@ func runGodot(args []string) int {
 			return emitJSON("godot", "ERROR", nil, &msg, 1)
 		}
 		return emitJSON("godot", "VERIFIED", res, nil, 0)
+
+	case "launch":
+		flagPart := rest
+		var extraArgs []string
+		for i, a := range rest {
+			if a == "--" {
+				flagPart = rest[:i]
+				extraArgs = rest[i+1:]
+				break
+			}
+		}
+		vals, bools, pos := splitFlagsAndPos(flagPart, map[string]bool{
+			"dist": true, "manifest": true, "signature": true, "trusted-public-key": true,
+			"expected-manifest-sha256": true, "build-id": true, "exe": true,
+			"evidence-dir": true, "profile-dir": true, "resolution": true, "timeout": true,
+		})
+		if bools["help"] {
+			fmt.Println("Usage: grg godot launch <dist-dir> --manifest <release-manifest.json> --signature <release.ed25519> --trusted-public-key <external-trusted-public.json> [--exe <rel-exe>] [--evidence-dir <dir>] [--profile-dir <dir>] [--isolated-profile] [--resolution <WxH>] [--timeout <sec>] [--expected-manifest-sha256 <64-hex>] [--build-id <id>] [-- <extra-game-args...>]")
+			return 0
+		}
+		distDir := vals["dist"]
+		if distDir == "" && len(pos) > 0 {
+			distDir = pos[0]
+		}
+		if distDir == "" || vals["manifest"] == "" || vals["signature"] == "" || vals["trusted-public-key"] == "" {
+			return emitErr("godot", guard.NewError("Usage: grg godot launch <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file>"))
+		}
+		var timeoutSec float64
+		if vals["timeout"] != "" {
+			if _, err := fmt.Sscanf(vals["timeout"], "%f", &timeoutSec); err != nil || timeoutSec < 0 {
+				return emitErr("godot", guard.NewError("--timeout must be a non-negative number of seconds."))
+			}
+		}
+		res, err := godot.LaunchRelease(godot.LaunchReleaseOptions{
+			DistDir:                distDir,
+			ManifestPath:           vals["manifest"],
+			SignaturePath:          vals["signature"],
+			TrustedPublicKeyPath:   vals["trusted-public-key"],
+			ExpectedManifestSHA256: vals["expected-manifest-sha256"],
+			ExpectedBuildID:        vals["build-id"],
+			ExeRelativePath:        vals["exe"],
+			EvidenceDir:            vals["evidence-dir"],
+			ProfileDir:             vals["profile-dir"],
+			IsolatedProfile:        bools["isolated-profile"],
+			Resolution:             vals["resolution"],
+			TimeoutSec:             timeoutSec,
+			ExtraArgs:              extraArgs,
+		})
+		if err != nil {
+			msg := err.Error()
+			code := 2
+			if ge, ok := guard.AsGuardError(err); ok {
+				if ge.Code == "WINDOW_EXIT_FAILED" || ge.Code == "LAUNCH_SPAWN_FAILED" {
+					code = 1
+				}
+				return emitJSON("godot", "REJECTED", map[string]any{"code": ge.Code}, &msg, code)
+			}
+			return emitJSON("godot", "ERROR", nil, &msg, 1)
+		}
+		return emitJSON("godot", "VERIFIED_AND_EXITED", res, nil, 0)
 
 	case "pck-inspect":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"key-hex": true, "exclude": true})

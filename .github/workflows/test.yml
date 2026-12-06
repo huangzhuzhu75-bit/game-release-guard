@@ -31,6 +31,7 @@ jobs:
           }
   go-native:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -39,10 +40,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-      - name: Vet and test zero-Python Go native binary
+      - name: Vet, test and smoke-run zero-Python Go native binary
         env:
           CGO_ENABLED: '0'
+        shell: bash
         run: |
           go vet ./...
-          go test -v ./...
-          go build -trimpath -ldflags="-s -w" ./cmd/grg
+          go test -count=1 -v ./...
+          EXT=""
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then EXT=".exe"; fi
+          go build -buildvcs=false -trimpath -ldflags="-s -w" -o "grg-ci${EXT}" ./cmd/grg
+          "./grg-ci${EXT}" --version
+          "./grg-ci${EXT}" godot verify --help
+          "./grg-ci${EXT}" godot launch --help
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}\n{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' | "./grg-ci${EXT}" mcp --readonly
+          rm -f "grg-ci${EXT}"

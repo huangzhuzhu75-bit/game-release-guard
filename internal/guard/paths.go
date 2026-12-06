@@ -10,7 +10,9 @@ import (
 	"sync"
 )
 
-// AbsolutePath returns a cleaned absolute path (resolving existing ancestors).
+// AbsolutePath returns a cleaned absolute path (resolving existing ancestors so
+// non-existent child paths on macOS /var -> /private/var remain consistent with
+// existing parents for disjointness checks).
 func AbsolutePath(raw string) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", NewError("Path must not be empty.")
@@ -25,10 +27,47 @@ func AbsolutePath(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+	clean := filepath.Clean(abs)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
 		return filepath.Clean(resolved), nil
 	}
-	return filepath.Clean(abs), nil
+	// Resolve the deepest existing ancestor so missing leaves still share the
+	// canonical root prefix (important on macOS /var -> /private/var).
+	cur := clean
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, filepath.Clean(resolved))
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...)), nil
+		}
+	}
+	return clean, nil
+}
+
+// isDarwinSystemRootLink reports whether cur is one of macOS's built-in root
+// symlinks (/var -> private/var, /tmp -> private/tmp, /etc -> private/etc).
+func isDarwinSystemRootLink(cur string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	if cur != "/var" && cur != "/tmp" && cur != "/etc" {
+		return false
+	}
+	target, err := os.Readlink(cur)
+	if err != nil {
+		return false
+	}
+	return target == "private"+cur || target == "/private"+cur
 }
 
 // RejectLinkedChain fails if path or any of its existing ancestors is a symlink or junction.
@@ -39,7 +78,7 @@ func RejectLinkedChain(raw string) error {
 	}
 	cur := filepath.Clean(abs)
 	for {
-		if IsLinked(cur) {
+		if IsLinked(cur) && !isDarwinSystemRootLink(cur) {
 			return NewError("Path must not contain symlinks or junctions.")
 		}
 		parent := filepath.Dir(cur)

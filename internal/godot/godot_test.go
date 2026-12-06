@@ -276,3 +276,165 @@ func sha256Hex(b []byte) string {
 }
 
 func hexEncode(b []byte) string { return hex.EncodeToString(b) }
+
+func TestGDMaimStageVerifyAndLaunchTOCTOU(t *testing.T) {
+	tmp := t.TempDir()
+
+	// 1) GDMaim archive pin refusal on tampered ZIP
+	badZip := filepath.Join(tmp, "bad-gdmaim.zip")
+	_ = os.WriteFile(badZip, []byte("not-a-pinned-gdmaim-zip"), 0o644)
+	if _, _, err := VerifyGDMaimArchive(badZip); err == nil {
+		t.Fatalf("VerifyGDMaimArchive must reject unpinned archive bytes")
+	}
+
+	// 2) ConfigureGDMaimStage injects plugin into project.godot & rejects active plugins
+	stageDir := filepath.Join(tmp, "stage")
+	mapDir := filepath.Join(tmp, "maps")
+	_ = os.MkdirAll(stageDir, 0o755)
+	_ = os.WriteFile(filepath.Join(stageDir, "project.godot"), []byte("config_version=5\n\n[application]\nconfig/name=\"Demo\"\n"), 0o644)
+	if err := ConfigureGDMaimStage(stageDir, mapDir, 42, []string{"keep_key"}, []string{"secret_fn"}); err != nil {
+		t.Fatalf("ConfigureGDMaimStage failed: %v", err)
+	}
+	pgBytes, _ := os.ReadFile(filepath.Join(stageDir, "project.godot"))
+	if !bytes.Contains(pgBytes, []byte(`res://addons/gdmaim/plugin.cfg`)) {
+		t.Fatalf("expected GDMaim plugin enabled in staged project.godot")
+	}
+	// Reject project with pre-existing enabled editor plugin
+	stageBad := filepath.Join(tmp, "stage-bad")
+	_ = os.MkdirAll(stageBad, 0o755)
+	_ = os.WriteFile(filepath.Join(stageBad, "project.godot"), []byte("[editor_plugins]\nenabled=PackedStringArray(\"res://addons/other/plugin.cfg\")\n"), 0o644)
+	if err := ConfigureGDMaimStage(stageBad, filepath.Join(tmp, "maps2"), 42, nil, nil); err == nil {
+		t.Fatalf("ConfigureGDMaimStage must reject existing active editor plugins")
+	}
+
+	// 3) VerifyGDMaimExport checks map, PCK script SHA-256, whitelist & private leak
+	srcProj := filepath.Join(tmp, "src-proj")
+	_ = os.MkdirAll(srcProj, 0o755)
+	_ = os.WriteFile(filepath.Join(srcProj, "main.gd"), []byte("extends Node\nfunc secret_fn(): pass\n"), 0o644)
+	obfCode := "extends Node\nfunc __g1(): pass\n"
+	obfSha := sha256Hex([]byte(obfCode))
+	goodMap := map[string]any{
+		"version": "2.0",
+		"scripts": map[string]any{
+			"res://main.gd": map[string]any{
+				"source_code": "extends Node\nfunc secret_fn(): pass\n",
+				"export_code": obfCode,
+			},
+		},
+		"symbols": map[string]any{
+			"source": map[string]string{
+				"secret_fn": "__g1",
+				"keep_key":  "keep_key",
+			},
+		},
+	}
+	mapJSON, _ := json.Marshal(goodMap)
+	_ = os.WriteFile(filepath.Join(mapDir, "demo.gd.map"), append([]byte{0xff}, mapJSON...), 0o644)
+	insp := &PckInspection{
+		Entries: []PckEntry{
+			{Path: "project.binary", SHA256: sha256Hex([]byte("bin"))},
+			{Path: "main.gd", SHA256: obfSha},
+		},
+	}
+	scan := &ScanResult{ScriptCount: 1, Scripts: []string{"main.gd"}, Whitelist: []string{"keep_key"}}
+	rep, err := VerifyGDMaimExport(srcProj, mapDir, insp, GDMaimCompletionPrefix+"1\n", scan, []string{"keep_key"}, nil, false, 42)
+	if err != nil || rep.RenamedSymbols != 1 || rep.ExportedScripts != 1 {
+		t.Fatalf("VerifyGDMaimExport expected pass, got rep=%#v err=%v", rep, err)
+	}
+	// Reject private artifact leak inside PCK
+	leakInsp := &PckInspection{
+		Entries: append(append([]PckEntry{}, insp.Entries...), PckEntry{Path: "addons/gdmaim/plugin.gd", SHA256: sha256Hex([]byte("x"))}),
+	}
+	if _, err := VerifyGDMaimExport(srcProj, mapDir, leakInsp, GDMaimCompletionPrefix+"1\n", scan, []string{"keep_key"}, nil, false, 42); err == nil {
+		t.Fatalf("VerifyGDMaimExport must reject private addons/gdmaim artifact inside PCK")
+	}
+
+	// 4) LaunchRelease positive execution + tamper refusal (zero process spawned)
+	// Use the current test binary itself as a cross-platform signed executable (`-test.run=^$` exits 0 cleanly!)
+	selfExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfBytes, err := os.ReadFile(selfExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dist := filepath.Join(tmp, "launch-dist")
+	pkgRoot := filepath.Join(tmp, "launch-pkg")
+	trustDir := filepath.Join(tmp, "launch-trust")
+	evDir := filepath.Join(tmp, "launch-ev")
+	_ = os.MkdirAll(dist, 0o755)
+	_ = os.MkdirAll(pkgRoot, 0o755)
+	_ = os.MkdirAll(trustDir, 0o755)
+	exeName := filepath.Base(selfExe)
+	distExe := filepath.Join(dist, exeName)
+	if err := os.WriteFile(distExe, selfBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pckData := []byte("GDPC_LAUNCH_TEST")
+	if err := os.WriteFile(filepath.Join(dist, "game.pck"), pckData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	seedHex := "3333333333333333333333333333333333333333333333333333333333333333"
+	t.Setenv(EnvSignSeedHex, seedHex)
+	t.Setenv(EnvSignKeyVersion, "1")
+	priv, pub, _, err := consumeSigningKeyFromEnv(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manObj := map[string]any{
+		"schema": 2, "algorithm": "SHA256", "build_id": "b-launch", "plan_sha256": "b" + string(bytes.Repeat([]byte("0"), 63)),
+		"files": []map[string]any{
+			{"path": exeName, "bytes": len(selfBytes), "sha256": sha256Hex(selfBytes)},
+			{"path": "game.pck", "bytes": len(pckData), "sha256": sha256Hex(pckData)},
+		},
+		"signer": map[string]any{"key_id": "godot-release", "version": 1, "purpose": "sign"},
+	}
+	manBytes, _ := json.Marshal(manObj)
+	sigBytes := ed25519.Sign(priv, append([]byte("GRGRelease-v1\x00"), manBytes...))
+	manPath := filepath.Join(pkgRoot, "release-manifest.json")
+	sigPath := filepath.Join(pkgRoot, "release.ed25519")
+	pubPath := filepath.Join(trustDir, "trusted-public.json")
+	_ = os.WriteFile(manPath, manBytes, 0o644)
+	_ = os.WriteFile(sigPath, sigBytes, 0o644)
+	_ = os.WriteFile(pubPath, []byte(`{"signer_version":1,"public_key_hex":"`+hexEncode(pub)+`"}`), 0o644)
+
+	lRes, err := LaunchRelease(LaunchReleaseOptions{
+		DistDir:              dist,
+		ManifestPath:         manPath,
+		SignaturePath:        sigPath,
+		TrustedPublicKeyPath: pubPath,
+		ExeRelativePath:      exeName,
+		EvidenceDir:          evDir,
+		IsolatedProfile:      true,
+		ExtraArgs:            []string{"-test.run=^$"},
+	})
+	if err != nil || lRes["status"] != "VERIFIED_AND_EXITED" {
+		t.Fatalf("LaunchRelease expected VERIFIED_AND_EXITED, got res=%#v err=%v", lRes, err)
+	}
+	if _, err := os.Stat(filepath.Join(evDir, "runtime-gate.json")); err != nil {
+		t.Fatalf("expected runtime-gate.json written before spawn: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(evDir, "runtime-receipt.json")); err != nil {
+		t.Fatalf("expected runtime-receipt.json written after exit: %v", err)
+	}
+
+	// Tamper 1 byte in PCK -> LaunchRelease must refuse BEFORE spawning and BEFORE writing gate receipt
+	evBad := filepath.Join(tmp, "launch-ev-bad")
+	_ = os.WriteFile(filepath.Join(dist, "game.pck"), []byte("GDPC_LAUNCH_TESX"), 0o644)
+	if _, err := LaunchRelease(LaunchReleaseOptions{
+		DistDir:              dist,
+		ManifestPath:         manPath,
+		SignaturePath:        sigPath,
+		TrustedPublicKeyPath: pubPath,
+		ExeRelativePath:      exeName,
+		EvidenceDir:          evBad,
+		ExtraArgs:            []string{"-test.run=^$"},
+	}); err == nil {
+		t.Fatalf("LaunchRelease must reject 1-byte tampered PCK before spawning")
+	}
+	if _, err := os.Stat(filepath.Join(evBad, "runtime-gate.json")); err == nil {
+		t.Fatalf("runtime-gate.json must NOT be written when verification fails")
+	}
+}

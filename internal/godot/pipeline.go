@@ -42,40 +42,49 @@ type ProbeSpec struct {
 }
 
 type ReleaseOptions struct {
-	ProjectDir        string
-	WorkDir           string
-	EditorPath        string
-	TemplatePath      string
-	TemplateReceipt   string
-	ProbeSpecPath     string
-	ProjectID         string
-	BuildID           string
-	KeyVersion        int
-	SigningKeyVersion int
-	PckDirectoryOpen  bool
-	ExcludeAssets     string
+	ProjectDir           string
+	WorkDir              string
+	EditorPath           string
+	TemplatePath         string
+	TemplateReceipt      string
+	ProbeSpecPath        string
+	ProjectID            string
+	BuildID              string
+	KeyVersion           int
+	SigningKeyVersion    int
+	PckDirectoryOpen     bool
+	ExcludeAssets        string
+	GDMaimArchive        string
+	GDMaimSeed           int64
+	GDMaimRenameSymbols  []string
+	GDMaimExtraWhitelist []string
 }
 
 type ReleasePlan struct {
-	Schema            int         `json:"schema"`
-	ToolVersion       string      `json:"tool_version"`
-	ProjectID         string      `json:"project_id"`
-	BuildID           string      `json:"build_id"`
-	Engine            string      `json:"engine"`
-	EngineBanner      string      `json:"engine_banner"`
-	ProjectRoot       string      `json:"project_root"`
-	WorkDir           string      `json:"work_dir"`
-	EditorPath        string      `json:"editor_path"`
-	EditorSHA256      string      `json:"editor_sha256"`
-	TemplatePath      string      `json:"template_path"`
-	TemplateSHA256    string      `json:"template_sha256"`
-	Encrypted         bool        `json:"encrypted"`
-	KeyVersion        int         `json:"key_version"`
-	SigningKeyVersion int         `json:"signing_key_version"`
-	DirectoryEncrypt  bool        `json:"directory_encrypted"`
-	ExcludeAssets     string      `json:"exclude_assets"`
-	ProbeSpec         *ProbeSpec  `json:"probe_spec,omitempty"`
-	Scan              *ScanResult `json:"scan"`
+	Schema               int         `json:"schema"`
+	ToolVersion          string      `json:"tool_version"`
+	ProjectID            string      `json:"project_id"`
+	BuildID              string      `json:"build_id"`
+	Engine               string      `json:"engine"`
+	EngineBanner         string      `json:"engine_banner"`
+	ProjectRoot          string      `json:"project_root"`
+	WorkDir              string      `json:"work_dir"`
+	EditorPath           string      `json:"editor_path"`
+	EditorSHA256         string      `json:"editor_sha256"`
+	TemplatePath         string      `json:"template_path"`
+	TemplateSHA256       string      `json:"template_sha256"`
+	Encrypted            bool        `json:"encrypted"`
+	KeyVersion           int         `json:"key_version"`
+	SigningKeyVersion    int         `json:"signing_key_version"`
+	DirectoryEncrypt     bool        `json:"directory_encrypted"`
+	ExcludeAssets        string      `json:"exclude_assets"`
+	GDMaimArchive        string      `json:"gdmaim_archive,omitempty"`
+	GDMaimArchiveSHA256  string      `json:"gdmaim_archive_sha256,omitempty"`
+	GDMaimSeed           int64       `json:"gdmaim_seed,omitempty"`
+	GDMaimRenameSymbols  []string    `json:"gdmaim_rename_symbols,omitempty"`
+	GDMaimExtraWhitelist []string    `json:"gdmaim_extra_whitelist,omitempty"`
+	ProbeSpec            *ProbeSpec  `json:"probe_spec,omitempty"`
+	Scan                 *ScanResult `json:"scan"`
 }
 
 func resolveConsoleEditor(editor string) string {
@@ -231,6 +240,19 @@ func PlanRelease(opts ReleaseOptions) (*ReleasePlan, string, error) {
 		return nil, "", err
 	}
 
+	var gdmaimSafe, gdmaimSha string
+	var gdmaimSeed int64
+	if strings.TrimSpace(opts.GDMaimArchive) != "" {
+		var err error
+		gdmaimSafe, gdmaimSha, err = VerifyGDMaimArchive(opts.GDMaimArchive)
+		if err != nil {
+			return nil, "", err
+		}
+		gdmaimSeed = opts.GDMaimSeed
+		if gdmaimSeed == 0 {
+			gdmaimSeed = 20261206
+		}
+	}
 	if opts.SigningKeyVersion <= 0 {
 		opts.SigningKeyVersion = 1
 	}
@@ -238,25 +260,30 @@ func PlanRelease(opts ReleaseOptions) (*ReleasePlan, string, error) {
 		return nil, "", guard.NewCodedError("KEY_UNAVAILABLE", "Signing key version must be a positive 31-bit integer.")
 	}
 	plan := &ReleasePlan{
-		Schema:            1,
-		ToolVersion:       guard.Version,
-		ProjectID:         opts.ProjectID,
-		BuildID:           opts.BuildID,
-		Engine:            engVer,
-		EngineBanner:      banner,
-		ProjectRoot:       projRoot,
-		WorkDir:           workDir,
-		EditorPath:        editorPath,
-		EditorSHA256:      editorSha,
-		TemplatePath:      tplPath,
-		TemplateSHA256:    tplSha,
-		Encrypted:         opts.KeyVersion > 0,
-		KeyVersion:        opts.KeyVersion,
-		SigningKeyVersion: opts.SigningKeyVersion,
-		DirectoryEncrypt:  opts.KeyVersion > 0 && !opts.PckDirectoryOpen,
-		ExcludeAssets:     strings.TrimSpace(opts.ExcludeAssets),
-		ProbeSpec:         probeSpec,
-		Scan:              scanned,
+		Schema:               1,
+		ToolVersion:          guard.Version,
+		ProjectID:            opts.ProjectID,
+		BuildID:              opts.BuildID,
+		Engine:               engVer,
+		EngineBanner:         banner,
+		ProjectRoot:          projRoot,
+		WorkDir:              workDir,
+		EditorPath:           editorPath,
+		EditorSHA256:         editorSha,
+		TemplatePath:         tplPath,
+		TemplateSHA256:       tplSha,
+		Encrypted:            opts.KeyVersion > 0,
+		KeyVersion:           opts.KeyVersion,
+		SigningKeyVersion:    opts.SigningKeyVersion,
+		DirectoryEncrypt:     opts.KeyVersion > 0 && !opts.PckDirectoryOpen,
+		ExcludeAssets:        strings.TrimSpace(opts.ExcludeAssets),
+		GDMaimArchive:        gdmaimSafe,
+		GDMaimArchiveSHA256:  gdmaimSha,
+		GDMaimSeed:           gdmaimSeed,
+		GDMaimRenameSymbols:  opts.GDMaimRenameSymbols,
+		GDMaimExtraWhitelist: opts.GDMaimExtraWhitelist,
+		ProbeSpec:            probeSpec,
+		Scan:                 scanned,
 	}
 	canon, err := guard.CanonicalJSON(plan)
 	if err != nil {
@@ -501,15 +528,43 @@ binary_format/embed_pck=false
 			return err
 		}
 
-		// Run real Godot editor headless export
 		runner := resolveConsoleEditor(plan.EditorPath)
+		var mapDir string
+		var whitelist []string
+		if plan.GDMaimArchive != "" {
+			mapDir = filepath.Join(plan.WorkDir, "private-maps")
+			whitelist = mergeWhitelist(plan.Scan, plan.GDMaimExtraWhitelist)
+			formal := len(plan.GDMaimRenameSymbols) > 0
+			if err := InstallGDMaimFork(plan.GDMaimArchive, projCopy, formal); err != nil {
+				return err
+			}
+			if err := ConfigureGDMaimStage(projCopy, mapDir, plan.GDMaimSeed, whitelist, plan.GDMaimRenameSymbols); err != nil {
+				return err
+			}
+			// Run headless --editor --import so GDMaim addon and uid_cache.bin initialize cleanly
+			impCtx, impCancel := context.WithTimeout(context.Background(), 150*time.Second)
+			impCmd := exec.CommandContext(impCtx, runner, "--headless", "--path", projCopy, "--editor", "--import")
+			impCmd.Env = filteredChildEnv(envDir, nil)
+			impOut, impErr := impCmd.CombinedOutput()
+			impCancel()
+			impLog := string(impOut)
+			impLogPath := filepath.Join(logsDir, "godot-import.log")
+			_ = guard.AtomicWrite(impLogPath, []byte(impLog))
+			if impErr != nil || hasFatalGodotError(impLog) {
+				return guard.NewCodedError("GODOT_IMPORT_FAILED", "Godot headless import failed; inspect "+impLogPath)
+			}
+		}
+
+		// Run real Godot editor headless export
 		extraEnv := map[string]string{}
 		if plan.Encrypted {
 			extraEnv[GodotExportKV] = strings.ToLower(keyHex)
 		}
-		exportCmd := exec.Command(runner, "--headless", "--path", projCopy, "--export-release", presetName, exePath)
+		expCtx, expCancel := context.WithTimeout(context.Background(), 150*time.Second)
+		exportCmd := exec.CommandContext(expCtx, runner, "--headless", "--path", projCopy, "--export-release", presetName, exePath)
 		exportCmd.Env = filteredChildEnv(envDir, extraEnv)
 		exportOut, exportErr := exportCmd.CombinedOutput()
+		expCancel()
 		exportLog := string(exportOut)
 		// Scrub secrets if somehow echoed
 		for _, secret := range []string{keyHex, signSeedHex} {
@@ -539,6 +594,14 @@ binary_format/embed_pck=false
 		pckInsp, err := InspectPCK(pckPath, keyBytes, excl)
 		if err != nil {
 			return err
+		}
+
+		var gdmaimRep *GDMaimReport
+		if plan.GDMaimArchive != "" {
+			gdmaimRep, err = VerifyGDMaimExport(plan.ProjectRoot, mapDir, pckInsp, exportLog, plan.Scan, whitelist, plan.GDMaimRenameSymbols, len(plan.GDMaimRenameSymbols) > 0, plan.GDMaimSeed)
+			if err != nil {
+				return err
+			}
 		}
 
 		// Optional live probe execution on exported EXE (headless with -- separator & bounded timeout)
@@ -604,6 +667,7 @@ binary_format/embed_pck=false
 			"plan_sha256":     planSha,
 			"engine":          plan.Engine,
 			"encrypted":       plan.Encrypted,
+			"obfuscated":      gdmaimRep != nil,
 			"created_utc":     guard.UTCNow(),
 			"files":           fileList,
 			"pck_entry_count": pckInsp.EntryCount,
@@ -665,6 +729,9 @@ binary_format/embed_pck=false
 			"signature_path":      sigPath,
 			"public_key_path":     pubPath,
 			"export_log":          exportLogPath,
+		}
+		if gdmaimRep != nil {
+			result["gdmaim"] = gdmaimRep
 		}
 		return nil
 	})

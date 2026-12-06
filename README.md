@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.5.0-go-rc4 · 零 Python 全平台单文件原生版 (`grg`) + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 6–8 MB，无需安装 Python 或任何运行库）即可双击打开本地网页界面、运行 CLI（含 `godot scan/plan/build/verify/pck-inspect` 外部固定版本号 Ed25519 可信签名校验——长期可信公钥文件只需保留 `public_key_hex` 和 `signer_version`，`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 MCP；GDMaim 混淆与原生 Win64 玩家端“校验后启动”封装仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
+**v0.6.0-go-rc1 · 零 Python 全平台单文件原生版 (`grg`) + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 6–8 MB，无需安装 Python 或任何运行库/DLL）即可双击打开本地网页界面、运行全套 CLI（含 `godot scan/plan/build/verify/launch/pck-inspect`：支持 GDMaim 0.4.0 符号混淆、外部固定版本号 Ed25519 可信签名、包外公钥校验与 TOCTOU 句柄锁定的逐次签验后启动——长期可信公钥文件只需保留 `public_key_hex` 和 `signer_version`，`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 MCP；自定义 AES 导出模板源码编译仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
 
 [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 

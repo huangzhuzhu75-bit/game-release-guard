@@ -169,3 +169,21 @@ func TestSchema2NanosecondSealBackupCorruptionReportAndBuildScript(t *testing.T)
 		t.Fatalf("BuildScript failed after apply: err=%v", err)
 	}
 }
+
+func TestSafePathCanonicalizesMissingChildAndAllowsTempDir(t *testing.T) {
+	tmp := t.TempDir()
+	parent, err := guard.SafePath(tmp)
+	if err != nil {
+		t.Fatalf("SafePath(t.TempDir()) failed: %v", err)
+	}
+	missingChild, err := guard.SafePath(filepath.Join(tmp, "nonexistent", "sub"))
+	if err != nil {
+		t.Fatalf("SafePath(missingChild) failed: %v", err)
+	}
+	if !guard.IsRelativeTo(missingChild, parent) {
+		t.Fatalf("missing child %q must remain relative to canonical parent %q", missingChild, parent)
+	}
+	if err := guard.RequireDisjoint(parent, missingChild, "nested"); err == nil {
+		t.Fatalf("RequireDisjoint must reject missing child nested under canonical parent")
+	}
+}
