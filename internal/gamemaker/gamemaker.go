@@ -168,9 +168,14 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	})
 
 	// Walk project for .gml scripts and datafiles/ (Included Files)
-	_ = filepath.WalkDir(info.Root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
+	if walkErr := filepath.WalkDir(info.Root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return nil
+		}
+		rel, _ := filepath.Rel(info.Root, path)
+		relSlash := filepath.ToSlash(rel)
+		if path != info.Root && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
+			return guard.NewError("Refusing symlink or junction inside GameMaker project: " + relSlash)
 		}
 		if d.IsDir() {
 			if skipDirs[d.Name()] {
@@ -178,8 +183,6 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(info.Root, path)
-		relSlash := filepath.ToSlash(rel)
 		ext := strings.ToLower(filepath.Ext(d.Name()))
 		parts := strings.Split(strings.ToLower(relSlash), "/")
 
@@ -289,7 +292,9 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 			}
 		}
 		return nil
-	})
+	}); walkErr != nil {
+		return nil, walkErr
+	}
 	sort.Strings(gmlFiles)
 	sort.Strings(includedFiles)
 
@@ -358,11 +363,12 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 }
 
 type dataWinSummary struct {
-	File           string         `json:"file"`
-	ValidIFFForm   bool           `json:"valid_iff_form"`
-	FormSize       uint32         `json:"form_size"`
-	ChunkSizes     map[string]int `json:"chunk_sizes"`
-	RuntimeHint    string         `json:"runtime_hint"`
+	File         string         `json:"file"`
+	ValidIFFForm bool           `json:"valid_iff_form"`
+	Truncated    bool           `json:"truncated,omitempty"`
+	FormSize     uint32         `json:"form_size"`
+	ChunkSizes   map[string]int `json:"chunk_sizes"`
+	RuntimeHint  string         `json:"runtime_hint"`
 }
 
 // inspectDataWin reads IFF FORM chunk headers from data.win / game.unx / game.ios / game.droid.
@@ -378,6 +384,12 @@ func inspectDataWin(path, rel string) dataWinSummary {
 	}
 	defer f.Close()
 
+	fi, err := f.Stat()
+	if err != nil {
+		return sum
+	}
+	fileSize := fi.Size()
+
 	var hdr [8]byte
 	if _, err := io.ReadFull(f, hdr[:]); err != nil {
 		return sum
@@ -387,19 +399,29 @@ func inspectDataWin(path, rel string) dataWinSummary {
 	}
 	sum.ValidIFFForm = true
 	sum.FormSize = binary.LittleEndian.Uint32(hdr[4:8])
+	if int64(sum.FormSize)+8 > fileSize {
+		sum.Truncated = true
+	}
 
-	// Walk up to 64 top-level IFF chunks safely
+	// Walk up to 64 top-level IFF chunks safely, bounded by actual file size
 	var ch [8]byte
-	for i := 0; i < 64; i++ {
+	pos := int64(8)
+	for i := 0; i < 64 && pos+8 <= fileSize; i++ {
 		if _, err := io.ReadFull(f, ch[:]); err != nil {
 			break
 		}
+		pos += 8
 		tag := string(ch[:4])
-		sz := binary.LittleEndian.Uint32(ch[4:8])
-		sum.ChunkSizes[tag] = int(sz)
-		if _, err := f.Seek(int64(sz), io.SeekCurrent); err != nil {
+		sz := int64(binary.LittleEndian.Uint32(ch[4:8]))
+		if sz < 0 || pos+sz > fileSize {
+			sum.Truncated = true
 			break
 		}
+		sum.ChunkSizes[tag] = int(sz)
+		if _, err := f.Seek(sz, io.SeekCurrent); err != nil {
+			break
+		}
+		pos += sz
 	}
 
 	if codeSz, hasCode := sum.ChunkSizes["CODE"]; hasCode {
@@ -432,12 +454,18 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	dataFiles := []dataWinSummary{}
 	executables := []string{}
 
-	_ = filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() {
+	if walkErr := filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return nil
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
+		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
+			return guard.NewError("Refusing symlink or junction inside GameMaker build directory: " + relSlash)
+		}
+		if d.IsDir() {
+			return nil
+		}
 		lowerName := strings.ToLower(d.Name())
 		ext := strings.ToLower(filepath.Ext(d.Name()))
 
@@ -450,11 +478,13 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		if lowerName == "data.win" || lowerName == "game.unx" || lowerName == "game.ios" || lowerName == "game.droid" {
 			dataFiles = append(dataFiles, inspectDataWin(path, relSlash))
 		}
-		if ext == ".exe" || ext == ".app" || ext == ".AppImage" {
+		if ext == ".exe" || ext == ".app" || ext == ".appimage" {
 			executables = append(executables, relSlash)
 		}
 		return nil
-	})
+	}); walkErr != nil {
+		return nil, walkErr
+	}
 
 	sort.Strings(symbols)
 	sort.Strings(sourceLeaks)

@@ -198,9 +198,14 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 
 	// Scan project source scripts and hot-update manifests under assets/
 	assetsRoot := filepath.Join(info.Root, "assets")
-	_ = filepath.WalkDir(assetsRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
+	if walkErr := filepath.WalkDir(assetsRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return nil
+		}
+		rel, _ := filepath.Rel(info.Root, path)
+		relSlash := filepath.ToSlash(rel)
+		if path != assetsRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
+			return guard.NewError("Refusing symlink or junction inside Cocos Creator project: " + relSlash)
 		}
 		if d.IsDir() {
 			if skipDirs[d.Name()] {
@@ -208,8 +213,6 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(info.Root, path)
-		relSlash := filepath.ToSlash(rel)
 		lowerName := strings.ToLower(d.Name())
 
 		if lowerName == "project.manifest" || lowerName == "version.manifest" {
@@ -302,7 +305,9 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 			}
 		}
 		return nil
-	})
+	}); walkErr != nil {
+		return nil, walkErr
+	}
 	sort.Strings(scripts)
 	sort.Strings(hotUpdateManifests)
 
@@ -450,12 +455,15 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	hasNativeBinary := false
 	settingsFiles := []string{}
 
-	_ = filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
+	if walkErr := filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return nil
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
+		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
+			return guard.NewError("Refusing symlink or junction inside Cocos Creator build directory: " + relSlash)
+		}
 		lowerName := strings.ToLower(d.Name())
 		parts := strings.Split(strings.ToLower(relSlash), "/")
 
@@ -490,7 +498,9 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 			rawAssets++
 		}
 		return nil
-	})
+	}); walkErr != nil {
+		return nil, walkErr
+	}
 
 	sort.Strings(jscFiles)
 	sort.Strings(jsFiles)

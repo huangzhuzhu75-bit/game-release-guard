@@ -111,4 +111,31 @@ func TestGameMakerScanYYPVMYYCAndLeaks(t *testing.T) {
 	if _, err := Scan(proj, filepath.Join(proj, "datafiles")); err == nil {
 		t.Fatalf("expected error on overlapping build dir")
 	}
+
+	// 5. Truncated data.win with oversized chunk header & .AppImage executable detection
+	truncBuild := filepath.Join(tmp, "build_trunc")
+	_ = os.MkdirAll(truncBuild, 0o755)
+	_ = os.WriteFile(filepath.Join(truncBuild, "RidgeRunnerGM.AppImage"), []byte("ELF"), 0o644)
+	var bad bytes.Buffer
+	bad.WriteString("FORM")
+	_ = binary.Write(&bad, binary.LittleEndian, uint32(999999))
+	bad.WriteString("CODE")
+	_ = binary.Write(&bad, binary.LittleEndian, uint32(500000))
+	_ = os.WriteFile(filepath.Join(truncBuild, "game.unx"), bad.Bytes(), 0o644)
+
+	// Remove .env added in step 3 so clean scan succeeds on build check
+	_ = os.Remove(filepath.Join(proj, "datafiles", ".env"))
+	resTrunc, err := Scan(proj, truncBuild)
+	if err != nil {
+		t.Fatalf("truncated Scan failed: %v", err)
+	}
+	baTrunc := resTrunc["build_audit"].(map[string]any)
+	exes := baTrunc["executables"].([]string)
+	if len(exes) != 1 || exes[0] != "RidgeRunnerGM.AppImage" {
+		t.Fatalf("expected .AppImage detected, got %#v", exes)
+	}
+	dws := baTrunc["data_containers"].([]dataWinSummary)
+	if len(dws) != 1 || !dws[0].Truncated || len(dws[0].ChunkSizes) != 0 {
+		t.Fatalf("expected truncated chunk rejected cleanly, got %#v", dws)
+	}
 }
