@@ -1,0 +1,598 @@
+// Package cocos implements zero-dependency read-only project detection,
+// source/profile security scanning, and packaged build auditing for
+// Cocos Creator 3.x / 4.x projects.
+package cocos
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
+)
+
+var (
+	skipDirs = map[string]bool{
+		".git": true, guard.StateDir: true, "node_modules": true, "temp": true,
+		"library": true, "local": true, "build": true, "dist": true, ".creator": true,
+	}
+	scriptExts = map[string]bool{
+		".ts": true, ".js": true, ".mjs": true, ".cjs": true,
+	}
+	rawAssetExts = map[string]bool{
+		".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".tga": true,
+		".mp3": true, ".ogg": true, ".wav": true, ".glb": true, ".gltf": true, ".fbx": true,
+	}
+	reCCEnvImport = regexp.MustCompile(`from\s+['"]cc/env['"]|require\s*\(\s*['"]cc/env['"]\s*\)`)
+	reDebugConst  = regexp.MustCompile(`\b(?:DEBUG|DEV|PREVIEW|EDITOR)\b`)
+	reLegacyCC    = regexp.MustCompile(`\bcc\.(?:loader|director|find|sys|game|Component)\b`)
+	reCheatHook   = regexp.MustCompile(`(?i)\b(?:debugMenu|devMenu|cheatConsole|godMode|skipLevel|enableCheats|__debug)\b`)
+	reSecretLit   = regexp.MustCompile(`(?i)\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token|private[_-]?key|xxtea[_-]?key)\b["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']`)
+	rePrivKeyPEM  = regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`)
+	reHTTPURL     = regexp.MustCompile(`(?i)http://[a-z0-9.-]+(?::\d+)?/[^\s"'<>]+`)
+)
+
+type Finding struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Category string `json:"category"`
+	Detail   string `json:"detail"`
+}
+
+type ProjectInfo struct {
+	Root           string   `json:"project_root"`
+	CreatorVersion string   `json:"creator_version"`
+	VersionLine    string   `json:"version_line"`
+	VersionSource  string   `json:"version_source"`
+	PackageName    string   `json:"package_name,omitempty"`
+	ProfilesFound  []string `json:"profiles_found"`
+}
+
+// DetectProject verifies a Cocos Creator project root and resolves Creator version
+// strictly from Creator metadata (never confusing package.json's own "version" field).
+func DetectProject(raw string) (*ProjectInfo, error) {
+	root, err := guard.SafePath(raw)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(root)
+	if err != nil || !fi.IsDir() {
+		return nil, guard.NewError("Select an existing Cocos Creator project root directory.")
+	}
+	assetsDir := filepath.Join(root, "assets")
+	afi, aErr := os.Stat(assetsDir)
+	if aErr != nil || !afi.IsDir() {
+		return nil, guard.NewError("Missing Cocos Creator assets/ directory.")
+	}
+
+	info := &ProjectInfo{
+		Root:           root,
+		CreatorVersion: "unknown",
+		VersionLine:    "unknown",
+		VersionSource:  "not_found",
+		ProfilesFound:  []string{},
+	}
+
+	hasCreatorSignal := false
+
+	// 1. package.json: check creator.version (NOT top-level package version)
+	pkgPath := filepath.Join(root, "package.json")
+	if b, err := os.ReadFile(pkgPath); err == nil {
+		text, _ := guard.DecodeConfig(b)
+		var pkg map[string]any
+		if json.Unmarshal([]byte(text), &pkg) == nil {
+			if name, ok := pkg["name"].(string); ok {
+				info.PackageName = name
+			}
+			if creator, ok := pkg["creator"].(map[string]any); ok {
+				hasCreatorSignal = true
+				if v, ok := creator["version"].(string); ok && strings.TrimSpace(v) != "" {
+					info.CreatorVersion = strings.TrimSpace(v)
+					info.VersionSource = "package.json#creator.version"
+				}
+			}
+		}
+	}
+
+	// 2. settings/v2/packages/project.json or project.json (Creator 2.x/3.x/4.x signals)
+	for _, rel := range []string{
+		filepath.Join("settings", "v2", "packages", "project.json"),
+		filepath.Join("settings", "v2", "packages", "builder.json"),
+		"project.json",
+	} {
+		p := filepath.Join(root, rel)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		text, _ := guard.DecodeConfig(b)
+		var doc map[string]any
+		if json.Unmarshal([]byte(text), &doc) != nil {
+			continue
+		}
+		if rel == "project.json" {
+			if _, ok := doc["engine"]; ok {
+				hasCreatorSignal = true
+				if info.CreatorVersion == "unknown" {
+					if v, ok := doc["version"].(string); ok && strings.TrimSpace(v) != "" {
+						info.CreatorVersion = strings.TrimSpace(v)
+						info.VersionSource = "project.json#version"
+					}
+				}
+			}
+		} else {
+			hasCreatorSignal = true
+			if info.CreatorVersion == "unknown" {
+				if v, ok := doc["__version__"].(string); ok && strings.TrimSpace(v) != "" {
+					info.CreatorVersion = strings.TrimSpace(v)
+					info.VersionSource = filepath.ToSlash(rel) + "#__version__"
+				}
+			}
+		}
+	}
+
+	// 3. Collect profiles/v2/packages/*.json if present
+	profDir := filepath.Join(root, "profiles", "v2", "packages")
+	if entries, err := os.ReadDir(profDir); err == nil {
+		hasCreatorSignal = true
+		for _, e := range entries {
+			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+				info.ProfilesFound = append(info.ProfilesFound, filepath.ToSlash(filepath.Join("profiles/v2/packages", e.Name())))
+			}
+		}
+		sort.Strings(info.ProfilesFound)
+	}
+
+	if !hasCreatorSignal {
+		return nil, guard.NewError("Not a recognized Cocos Creator project (missing creator metadata in package.json, settings/v2, profiles/v2, or project.json).")
+	}
+
+	switch {
+	case strings.HasPrefix(info.CreatorVersion, "4."):
+		info.VersionLine = "4.x"
+	case strings.HasPrefix(info.CreatorVersion, "3."):
+		info.VersionLine = "3.x"
+	case strings.HasPrefix(info.CreatorVersion, "2."):
+		info.VersionLine = "2.x-legacy"
+	default:
+		info.VersionLine = "unknown"
+	}
+
+	return info, nil
+}
+
+// Scan performs read-only Cocos Creator project analysis and optional packaged build audit.
+func Scan(rawProject, rawBuild string) (map[string]any, error) {
+	info, err := DetectProject(rawProject)
+	if err != nil {
+		return nil, err
+	}
+
+	findings := []Finding{}
+	scripts := []string{}
+	ccEnvFiles := 0
+	hotUpdateManifests := []string{}
+
+	if info.VersionLine == "2.x-legacy" {
+		findings = append(findings, Finding{
+			ID:       "COCOS_LEGACY_2X",
+			Status:   "REVIEW",
+			Category: "version",
+			Detail:   "Detected Cocos Creator 2.x metadata; verify 2.x-specific build menus and APIs instead of applying 3.8/4.0 rules.",
+		})
+	} else if info.VersionLine == "unknown" {
+		findings = append(findings, Finding{
+			ID:       "COCOS_VERSION_UNKNOWN",
+			Status:   "REVIEW",
+			Category: "version",
+			Detail:   "Creator version could not be determined from package.json#creator.version or settings/v2; do not rely on package.json's own app version.",
+		})
+	}
+
+	// Scan project source scripts and hot-update manifests under assets/
+	assetsRoot := filepath.Join(info.Root, "assets")
+	_ = filepath.WalkDir(assetsRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skipDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(info.Root, path)
+		relSlash := filepath.ToSlash(rel)
+		lowerName := strings.ToLower(d.Name())
+
+		if lowerName == "project.manifest" || lowerName == "version.manifest" {
+			hotUpdateManifests = append(hotUpdateManifests, relSlash)
+			if b, err := os.ReadFile(path); err == nil {
+				text, _ := guard.DecodeConfig(b)
+				if reHTTPURL.MatchString(text) {
+					findings = append(findings, Finding{
+						ID:       "COCOS_HOTUPDATE_INSECURE_HTTP",
+						Status:   "FAIL",
+						File:     relSlash,
+						Category: "hot_update",
+						Detail:   "Hot-update manifest references plaintext http:// URL; use HTTPS and verifiable signature/integrity checks.",
+					})
+				} else {
+					findings = append(findings, Finding{
+						ID:       "COCOS_HOTUPDATE_MANIFEST",
+						Status:   "REVIEW",
+						File:     relSlash,
+						Category: "hot_update",
+						Detail:   "Hot-update manifest found; verify HTTPS origin, rollback policy, and out-of-band signature (co-hosted MD5 alone is not proof of origin).",
+					})
+				}
+			}
+			return nil
+		}
+
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		if !scriptExts[ext] {
+			return nil
+		}
+		scripts = append(scripts, relSlash)
+		fi, err := d.Info()
+		if err != nil || fi.Size() > 2*1024*1024 {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		text, _ := guard.DecodeConfig(b)
+		if reCCEnvImport.MatchString(text) {
+			ccEnvFiles++
+		}
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		for i, line := range lines {
+			ln := i + 1
+			if rePrivKeyPEM.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "PRIVATE_KEY_MATERIAL",
+					Status:   "FAIL",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   "Private-key PEM header found in client script; keep keys out of client repo and builds.",
+				})
+			} else if reSecretLit.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "HARDCODED_SECRET",
+					Status:   "FAIL",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   "Potential literal secret or encryption key in client script (value redacted); move secrets to server/private store.",
+				})
+			}
+			if reCheatHook.MatchString(line) {
+				detail := "Potential debug/cheat entry point found; verify compile-time DEBUG/DEV stripping."
+				if !reDebugConst.MatchString(text) {
+					detail = "Potential debug/cheat entry point without cc/env DEBUG/DEV guard in file; hiding UI alone does not strip callable code."
+				}
+				findings = append(findings, Finding{
+					ID:       "COCOS_DEBUG_ENTRY",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "debug",
+					Detail:   detail,
+				})
+			}
+			if (info.VersionLine == "4.x" || info.VersionLine == "3.x") && reLegacyCC.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "COCOS_LEGACY_CC_GLOBAL",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "compatibility",
+					Detail:   "Legacy global cc.* access detected on Creator 3.x/4.x; verify current module imports.",
+				})
+			}
+		}
+		return nil
+	})
+	sort.Strings(scripts)
+	sort.Strings(hotUpdateManifests)
+
+	// Inspect profiles/v2/packages/*.json for Encrypt JS config (NEVER log key value)
+	profileSummary := inspectProfiles(info.Root, info.ProfilesFound, &findings)
+
+	// Optional packaged build audit
+	var buildAudit map[string]any
+	if strings.TrimSpace(rawBuild) != "" {
+		ba, err := inspectBuild(info.Root, rawBuild, &findings)
+		if err != nil {
+			return nil, err
+		}
+		buildAudit = ba
+	}
+
+	sort.Slice(findings, func(i, j int) bool {
+		if findings[i].Status != findings[j].Status {
+			return statusRank(findings[i].Status) < statusRank(findings[j].Status)
+		}
+		if findings[i].File != findings[j].File {
+			return findings[i].File < findings[j].File
+		}
+		if findings[i].Line != findings[j].Line {
+			return findings[i].Line < findings[j].Line
+		}
+		return findings[i].ID < findings[j].ID
+	})
+
+	blocked := false
+	for _, f := range findings {
+		if f.Status == "FAIL" {
+			blocked = true
+			break
+		}
+	}
+	status := "SCANNED"
+	gate := "passed_with_manual_review"
+	if blocked {
+		status = "BLOCKED"
+		gate = "failed"
+	}
+
+	out := map[string]any{
+		"status":               status,
+		"automated_gate":       gate,
+		"engine":               "cocos-creator",
+		"creator_version":      info.CreatorVersion,
+		"version_line":         info.VersionLine,
+		"version_source":       info.VersionSource,
+		"project_root":         info.Root,
+		"script_count":         len(scripts),
+		"scripts":              scripts,
+		"cc_env_guarded_files": ccEnvFiles,
+		"hot_update_manifests": hotUpdateManifests,
+		"profiles":             profileSummary,
+		"finding_count":        len(findings),
+		"findings":             findings,
+		"notes": []string{
+			"TypeScript-to-JS transpilation, minification, and MD5 filenames are not encryption.",
+			"Native Encrypt JS (.jsc) does not apply to Web targets and does not automatically encrypt textures, audio, or models.",
+			"Read-only static audit only; real target-platform build and runtime verification remain required.",
+		},
+	}
+	if buildAudit != nil {
+		out["build_audit"] = buildAudit
+	}
+	return out, nil
+}
+
+func inspectProfiles(root string, profiles []string, findings *[]Finding) []map[string]any {
+	res := []map[string]any{}
+	for _, rel := range profiles {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		text, _ := guard.DecodeConfig(b)
+		var doc map[string]any
+		if json.Unmarshal([]byte(text), &doc) != nil {
+			continue
+		}
+		lower := strings.ToLower(text)
+		hasEncryptFlag := strings.Contains(lower, "\"encryptjs\"")
+		encryptEnabled := strings.Contains(lower, "\"encryptjs\":true") || strings.Contains(lower, "\"encryptjs\": true")
+		hasXXTeaKey := strings.Contains(lower, "\"xxteakey\"")
+		hasNonEmptyKey := false
+		if hasXXTeaKey {
+			if m := regexp.MustCompile(`(?i)"xxteaKey"\s*:\s*"([^"]+)"`).FindStringSubmatch(text); len(m) == 2 && strings.TrimSpace(m[1]) != "" {
+				hasNonEmptyKey = true
+			}
+		}
+		isWebProfile := strings.Contains(strings.ToLower(rel), "web-") || strings.Contains(strings.ToLower(rel), "web_")
+		entry := map[string]any{
+			"file":            rel,
+			"has_encrypt_js":  hasEncryptFlag,
+			"encrypt_js":      encryptEnabled,
+			"xxtea_key_set":   hasNonEmptyKey,
+			"is_web_profile":  isWebProfile,
+		}
+		res = append(res, entry)
+
+		if encryptEnabled && !hasNonEmptyKey {
+			*findings = append(*findings, Finding{
+				ID:       "COCOS_ENCRYPT_JS_EMPTY_KEY",
+				Status:   "REVIEW",
+				File:     rel,
+				Category: "native_encrypt_js",
+				Detail:   "encryptJs is enabled in profile without a configured xxteaKey in this file; confirm approved key supply in your build pipeline.",
+			})
+		}
+		if hasNonEmptyKey {
+			*findings = append(*findings, Finding{
+				ID:       "COCOS_XXTEA_KEY_IN_PROFILE",
+				Status:   "REVIEW",
+				File:     rel,
+				Category: "secret",
+				Detail:   "Non-empty xxteaKey detected in profile JSON (value redacted); confirm this profile is excluded from public source repositories.",
+			})
+		}
+	}
+	return res
+}
+
+func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string]any, error) {
+	buildRoot, err := guard.SafePath(rawBuild)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(buildRoot)
+	if err != nil || !fi.IsDir() {
+		return nil, guard.NewError("Select an existing Cocos Creator packaged build directory.")
+	}
+	if err := guard.RequireDisjoint(projectRoot, buildRoot, "Build directory must be separate from the Cocos Creator source project root."); err != nil {
+		return nil, err
+	}
+
+	jscFiles := []string{}
+	jsFiles := []string{}
+	sourceMaps := []string{}
+	scriptBackupEntries := []string{}
+	rawAssets := 0
+	hasIndexHTML := false
+	hasNativeBinary := false
+	settingsFiles := []string{}
+
+	_ = filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(buildRoot, path)
+		relSlash := filepath.ToSlash(rel)
+		lowerName := strings.ToLower(d.Name())
+		parts := strings.Split(strings.ToLower(relSlash), "/")
+
+		for _, part := range parts {
+			if part == "script-backup" {
+				if !d.IsDir() || lowerName == "script-backup" {
+					scriptBackupEntries = append(scriptBackupEntries, relSlash)
+				}
+				return nil
+			}
+		}
+		if d.IsDir() {
+			return nil
+		}
+
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		switch {
+		case lowerName == "index.html":
+			hasIndexHTML = true
+		case lowerName == "settings.json":
+			settingsFiles = append(settingsFiles, relSlash)
+		case ext == ".jsc":
+			jscFiles = append(jscFiles, relSlash)
+		case ext == ".js" || ext == ".mjs":
+			jsFiles = append(jsFiles, relSlash)
+		case strings.HasSuffix(lowerName, ".js.map") || strings.HasSuffix(lowerName, ".ts.map") || ext == ".map":
+			sourceMaps = append(sourceMaps, relSlash)
+		case ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".dylib" || ext == ".apk" || ext == ".aab" || ext == ".ipa":
+			hasNativeBinary = true
+		}
+		if rawAssetExts[ext] {
+			rawAssets++
+		}
+		return nil
+	})
+
+	sort.Strings(jscFiles)
+	sort.Strings(jsFiles)
+	sort.Strings(sourceMaps)
+	sort.Strings(scriptBackupEntries)
+	sort.Strings(settingsFiles)
+
+	platformKind := "unknown"
+	switch {
+	case len(jscFiles) > 0 || hasNativeBinary:
+		platformKind = "native"
+	case hasIndexHTML:
+		platformKind = "web"
+	}
+
+	if len(scriptBackupEntries) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "COCOS_SCRIPT_BACKUP_LEAK",
+			Status:   "FAIL",
+			File:     scriptBackupEntries[0],
+			Category: "build_leak",
+			Detail:   fmt.Sprintf("Packaged build contains %d script-backup entry(ies) with unencrypted original scripts; exclude script-backup from distribution without deleting source backups.", len(scriptBackupEntries)),
+		})
+	}
+
+	if len(sourceMaps) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "COCOS_SOURCEMAP_LEAK",
+			Status:   "FAIL",
+			File:     sourceMaps[0],
+			Category: "build_leak",
+			Detail:   fmt.Sprintf("Packaged build contains %d source map file(s) (.map); keep source maps private outside release packages.", len(sourceMaps)),
+		})
+	}
+
+	for _, rel := range settingsFiles {
+		p := filepath.Join(buildRoot, filepath.FromSlash(rel))
+		if b, err := os.ReadFile(p); err == nil {
+			text, _ := guard.DecodeConfig(b)
+			var doc map[string]any
+			if json.Unmarshal([]byte(text), &doc) == nil {
+				if dbg, ok := doc["debug"].(bool); ok && dbg {
+					*findings = append(*findings, Finding{
+						ID:       "COCOS_SETTINGS_DEBUG_TRUE",
+						Status:   "FAIL",
+						File:     rel,
+						Category: "debug",
+						Detail:   "Packaged settings.json has debug=true; rebuild with Release / non-debug option.",
+					})
+				}
+			}
+		}
+	}
+
+	if platformKind == "native" {
+		if len(jscFiles) == 0 && len(jsFiles) > 0 {
+			*findings = append(*findings, Finding{
+				ID:       "COCOS_NATIVE_NO_JSC",
+				Status:   "REVIEW",
+				Category: "native_encrypt_js",
+				Detail:   fmt.Sprintf("Native build has 0 .jsc files and %d plaintext .js files; confirm whether Native Encrypt JS should be enabled for this target.", len(jsFiles)),
+			})
+		} else if len(jscFiles) > 0 {
+			*findings = append(*findings, Finding{
+				ID:       "COCOS_NATIVE_JSC_PRESENT",
+				Status:   "REVIEW",
+				Category: "native_encrypt_js",
+				Detail:   fmt.Sprintf("Detected %d .jsc file(s) and %d .js file(s). Note: .jsc suffix alone does not prove encryption strength, and bootstrap JS files may legitimately remain.", len(jscFiles), len(jsFiles)),
+			})
+		}
+	} else if platformKind == "web" {
+		*findings = append(*findings, Finding{
+			ID:       "COCOS_WEB_TARGET_BOUNDARY",
+			Status:   "REVIEW",
+			Category: "web_boundary",
+			Detail:   "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep secrets server-side and audit source maps/debug flags.",
+		})
+	}
+
+	return map[string]any{
+		"build_root":           buildRoot,
+		"platform_kind":        platformKind,
+		"jsc_count":            len(jscFiles),
+		"js_count":             len(jsFiles),
+		"source_map_count":     len(sourceMaps),
+		"script_backup_count":  len(scriptBackupEntries),
+		"raw_asset_count":      rawAssets,
+		"settings_files":       settingsFiles,
+		"script_backup_leaks":  scriptBackupEntries,
+		"source_maps":          sourceMaps,
+	}, nil
+}
+
+func statusRank(s string) int {
+	switch s {
+	case "FAIL":
+		return 0
+	case "REVIEW":
+		return 1
+	case "PASS":
+		return 2
+	default:
+		return 3
+	}
+}

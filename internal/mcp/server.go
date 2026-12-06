@@ -15,6 +15,8 @@ import (
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/backup"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/cocos"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/gamemaker"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/godot"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/stage"
@@ -136,6 +138,34 @@ func Tools() []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": "Absolute path to Godot project directory containing project.godot."},
+				},
+				"required":             []string{"project"},
+				"additionalProperties": false,
+			},
+			Annotations: ro,
+		},
+		{
+			Name:        "grg_cocos_scan",
+			Description: "Read-only Cocos Creator 3.x / 4.x project scan and optional packaged build audit (Creator version, cc/env guards, Native Encrypt JS/.jsc & script-backup leak checks, Web boundary).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"project": map[string]any{"type": "string", "description": "Absolute path to Cocos Creator project root directory."},
+					"build":   map[string]any{"type": "string", "description": "Optional packaged Cocos build directory (must be separate from project root)."},
+				},
+				"required":             []string{"project"},
+				"additionalProperties": false,
+			},
+			Annotations: ro,
+		},
+		{
+			Name:        "grg_gamemaker_scan",
+			Description: "Read-only GameMaker project scan and optional packaged build audit (.yyp IDEVersion vs Runtime, GML debug_mode/secrets, Included Files audit, data.win IFF VM vs YYC check).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"project": map[string]any{"type": "string", "description": "Absolute path to GameMaker project directory or .yyp file."},
+					"build":   map[string]any{"type": "string", "description": "Optional packaged GameMaker build directory (must be separate from project root)."},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -415,6 +445,36 @@ func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
 			"pending_review":  scanned.PendingReview,
 			"findings":        scanned.Findings,
 		}, false
+
+	case "grg_cocos_scan":
+		projPath, err := reqStr(args, "project")
+		if err != nil {
+			return errPayload(err), true
+		}
+		buildPath, err := optStr(args, "build")
+		if err != nil {
+			return errPayload(err), true
+		}
+		res, err := cocos.Scan(projPath, buildPath)
+		if err != nil {
+			return errPayload(err), true
+		}
+		return res, false
+
+	case "grg_gamemaker_scan":
+		projPath, err := reqStr(args, "project")
+		if err != nil {
+			return errPayload(err), true
+		}
+		buildPath, err := optStr(args, "build")
+		if err != nil {
+			return errPayload(err), true
+		}
+		res, err := gamemaker.Scan(projPath, buildPath)
+		if err != nil {
+			return errPayload(err), true
+		}
+		return res, false
 
 	case "grg_backup_verify":
 		bkpPath, err := reqStr(args, "backup")

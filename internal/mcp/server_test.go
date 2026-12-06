@@ -118,8 +118,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 			t.Fatalf("ping 601 failed: %#v", byID[601])
 		}
 		tools := byID[602]["result"].(map[string]any)["tools"].([]any)
-		if len(tools) != 10 {
-			t.Fatalf("expected 10 tools, got %d", len(tools))
+		if len(tools) != 12 {
+			t.Fatalf("expected 12 tools, got %d", len(tools))
 		}
 	}
 
@@ -156,6 +156,26 @@ func TestMCPAll10ToolsConsentGatesAndAuditLock(t *testing.T) {
 	wl := gdPayload["whitelist"].([]string)
 	if !strings.Contains(strings.Join(wl, ","), "kind") || !strings.Contains(strings.Join(wl, ","), "rank") {
 		t.Fatalf("expected dict keys in whitelist, got %v", wl)
+	}
+
+	// 1b) Cocos Creator project
+	cproj := filepath.Join(tmp, "cocos_proj")
+	_ = os.MkdirAll(filepath.Join(cproj, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(cproj, "package.json"), []byte(`{"name":"demo","version":"0.1.0","creator":{"version":"3.8.5"}}`), 0o644)
+	_ = os.WriteFile(filepath.Join(cproj, "assets", "boot.ts"), []byte("import { DEBUG } from 'cc/env';\nexport const x = DEBUG;\n"), 0o644)
+	ccPayload, ccErr := ExecuteTool("grg_cocos_scan", map[string]any{"project": cproj})
+	if ccErr || ccPayload["creator_version"] != "3.8.5" {
+		t.Fatalf("grg_cocos_scan failed: err=%v payload=%#v", ccErr, ccPayload)
+	}
+
+	// 1c) GameMaker project
+	gmproj := filepath.Join(tmp, "gm_proj")
+	_ = os.MkdirAll(filepath.Join(gmproj, "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(gmproj, "Demo.yyp"), []byte(`{"name":"Demo","MetaData":{"IDEVersion":"2024.11.0",},}`), 0o644)
+	_ = os.WriteFile(filepath.Join(gmproj, "scripts", "scr_init.gml"), []byte("var a = debug_mode;\n"), 0o644)
+	gmPayload, gmErr := ExecuteTool("grg_gamemaker_scan", map[string]any{"project": gmproj})
+	if gmErr || gmPayload["ide_version"] != "2024.11.0" {
+		t.Fatalf("grg_gamemaker_scan failed: err=%v payload=%#v", gmErr, gmPayload)
 	}
 
 	// 2) Unity 6 project + packaged build

@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.7.0 · 零 Python 全平台单文件原生版 (`grg`) + 中英双语离线本地控制台 + 五引擎独立 AI Skill + 零依赖本地 MCP。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 7–8 MB，无需安装 Python 或任何运行库/DLL）即可双击打开全新离线深色控制台（`127.0.0.1` 仅本机监听、CSRF 令牌校验、中/英即时切换、结构化摘要表与原始 JSON 视图、会话记录与写操作显式勾选确认）、运行全套 CLI（含 `godot scan/plan/build/verify/launch/pck-inspect`：支持 GDMaim 0.4.0 符号混淆、外部固定版本号 Ed25519 可信签名、包外公钥校验与 TOCTOU 句柄锁定的逐次签验后启动——长期可信公钥文件只需保留 `public_key_hex` 和 `signer_version`，`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 MCP；自定义 AES 导出模板源码编译仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
+**v0.8.0-go-rc1 · 五引擎全覆盖零 Python 单文件原生版 (`grg`) + 中英双语离线控制台 + 五引擎独立 AI Skill + 本地 MCP（12 工具）。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 7–8 MB，无需安装 Python 或任何运行库/DLL）即可双击打开离线深色控制台（`127.0.0.1` 仅本机监听、CSRF 令牌校验、中/英即时切换、5 大工作区覆盖全部五大引擎）、运行全套 CLI（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`**、**GameMaker `gamemaker scan`**、`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 12 工具本地 MCP；自定义 Godot AES 导出模板源码编译仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
 
 [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
@@ -23,8 +23,8 @@
 |---|---|
 | **① 引擎发布工具链（零 Python 单文件 `grg` + 兼容 Python CLI/GUI）** | Unity 6 / Unreal 5 备份恢复、配置适配、符号分离、发布检查与回滚；**Godot 4.6.3 / 4.7.2 原生保护**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符号混淆、PCK v3/v4、外部固定版本号 Ed25519 签验与句柄锁定逐次签验后启动；旧 Python 模块继续保留自定义 3D AES-256 模板编译与 57 KB C 启动器）。 |
 | **② 五引擎独立 AI Skill** | 单目录 [Skill ZIP](downloads/game-release-guard-skill.zip)（11 文件，零 Python），覆盖 Unity、Unreal、Godot、Cocos Creator、GameMaker 的安全开发、只读检查与授权加固。 |
-| **③ 零依赖本地 MCP 服务器** | `python -m steam_release_guard mcp`，提供 10 个只读审查与双门控（`dry_run=false` + `confirm=true`）写入工具，标准库实现，直接接入支持 MCP 的 AI 客户端。 |
-| **Cocos Creator & GameMaker Skill** | 按精确版本区分 Native/Web（Encrypt JS / JSC）与 Runtime（VM / YYC），由用户的 AI 按 Skill 指导操作，无本地自动化加密工具。 |
+| **③ 零依赖本地 MCP 服务器** | 原生 `grg mcp`（12 工具，零 Python）与兼容 `python -m steam_release_guard mcp`（10 工具），提供只读审查与双门控（`dry_run=false` + `confirm=true`）写入工具，直接接入支持 MCP 的 AI 客户端。 |
+| **Cocos Creator & GameMaker 原生只读审计 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 与 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（只读识别版本、`cc/env`、`script-backup` 泄露、Native JSC/Web 边界、`.yyp`、`Included Files` 与 `data.win` IFF VM/YYC 指标）+ AI Skill 指引；不提供本地自动化加密器。 |
 
 **三条线可按需单用或组合。** 只用 AI 指引不需要 Python；启用本地工具或 MCP 需要已有 Python 3.10+。
 
@@ -40,6 +40,8 @@
 ./grg ui
 ./grg plan "D:/Games/MyGame-Copy"
 ./grg godot scan "D:/Games/MyGodotGame"
+./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative"
+./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin"
 ./grg mcp
 ```
 
@@ -178,10 +180,10 @@ MCP 客户端配置示例（推荐直接填**零 Python 单文件 `grg`**；也�
 ## Godot、Cocos Creator 与 GameMaker
 
 - [Godot 4.x](skills/game-release-guard/engines/godot.md)：零 Python 单文件 `grg` 已原生提供 `godot scan`、`godot plan`、`godot build`（强制外部固定版本号 Ed25519 签名，支持 PCK v3/v4 导出、探针与 `--gdmaim-archive` GDMaim 0.4.0 符号混淆）、`godot pck-inspect`、`godot verify`（仅认包外独立可信公钥，区分大小写核验文件与子目录清点）以及零外部 DLL 的 `godot launch`（签验通过且启动前复查目录无多余文件/子目录后再拉起游戏）；并配合只读 MCP 扫描 `grg_godot_scan`。**残余风险**：句柄锁（Windows `FILE_SHARE_READ` / Unix `O_NOFOLLOW`）能阻止运行期间改动、删除或重命名清单内文件，但无法阻止其他进程往普通用户可写目录内新增文件或子目录，正式发布应安装到普通用户不可写的位置（如具备标准权限的 `Program Files` / Steam 安装目录）。自定义 3D AES-256 模板源码编译与 57 KB C 编写的旧版 Win64 启动器仍保留在兼容 Python 模块 `python -m steam_release_guard.protection.godot`。GDScript token/压缩不是加密，冷缓存首启仍标 `NOT_VERIFIED`。
-- [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：AI Skill 指引；Native Encrypt JS 要核验 JSC 与 script-backup 排除，不能套用 Web。
-- [GameMaker](skills/game-release-guard/engines/gamemaker.md)：AI Skill 指引；按 Runtime 和目标评估 YYC，原生编译不等于资源加密。
+- [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md)：零 Python 单文件 `grg cocos scan <project> [--build <dir>]` + MCP `grg_cocos_scan` + AI Skill 指引；从 `package.json#creator.version`（而非包自身 `version`）识别版本，检查 `cc/env` 守卫、热更新明文 HTTP、`script-backup`/`.map`/`settings.json` `debug=true` 泄露，区分 Native `.jsc` 与 Web 边界（不将 Native Encrypt JS 套到 Web）。
+- [GameMaker](skills/game-release-guard/engines/gamemaker.md)：零 Python 单文件 `grg gamemaker scan <project-or-yyp> [--build <dir>]` + MCP `grg_gamemaker_scan` + AI Skill 指引；宽容解析 `.yyp` 尾逗号、`IDEVersion` 与 Runtime 区分提示、GML `debug_mode`/`code_is_compiled()`/密钥线索、`datafiles/`（Included Files）高危文件拦截，以及对打包 `data.win`/`game.unx` 做只读 IFF `FORM` 区块检查区分 VM/YYC 指标（原生编译不等于资源加密）。
 
-Cocos Creator 与 GameMaker 本阶段仍为 AI Skill 指导与合成验证，未提供本地自动加密适配器，也未进行真实引擎构建。
+Cocos Creator 与 GameMaker 的零 Python 只读扫描与构建产物审计已完成合成与单测验证；真实 Cocos/GameMaker IDE 引擎构建仍标 `NOT_VERIFIED`，不提供本地自动加密器。
 
 <a id="advanced"></a>
 ## 高级保护：能力与状态
@@ -192,14 +194,14 @@ Cocos Creator 与 GameMaker 本阶段仍为 AI Skill 指导与合成验证，未
 | 能力 | 已实现 / 已测试 | 未验证 / 未实现 |
 |---|---|---|
 | 备份、事务、回滚、CLI / GUI | **Implemented · Tested**：合成工程、失败恢复、真实 Tk 回调；Unity 6 真项目备份/恢复/回滚实测 | 不保证硬件断电、工程外依赖或跨主机恢复 |
-| 本地 MCP 服务器（10 工具） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` / `Content-Length`、全 10 工具、双门控拒写与篡改检出 | 不自动修改客户端全局配置；不包含自动构建或联网上传 |
+| 本地 MCP 服务器（Go 12 工具 / Python 10 工具） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` / `Content-Length`、全 12 原生工具（含 `grg_cocos_scan` / `grg_gamemaker_scan`）、双门控拒写与篡改检出 | 不自动修改客户端全局配置；不包含自动构建或联网上传 |
 | Godot 4.6.3 / 4.7.2 纯程序保护（原生 `grg` + 兼容 M1–M3） | **Implemented · Tested**：零 Python 单文件 `grg` 在真实 3D 游戏（Godot 4.7.2）通过 GDMaim 0.4.0 混淆（177 符号重命名）、外部固定版本号 Ed25519 签验、`grg godot launch` 零 DLL 句柄锁定启动与篡改拒验；兼容 Python M1–M3 保留 5398/5398 规则、AES-256 3D 模板编译、原图/`.ctex`/`.import` 排除与 57 KB C 启动器 | **Not Verified**：冷缓存首次启动性能、实机加密 PCK 导出（零 Python 通道）、非 Windows 实机游戏运行；**残余风险**：句柄锁防改/删/重命名清单内文件，但不防运行期往可写目录新增文件（正式发布需装在普通用户不可写目录） |
 | Unity 6 (`6000.6.6f1`) 适配与检查 | **Implemented · Tested**：真项目 `SteamReleaseGuardBuild.cs` 0 编译错误且无 IL2CPP/MSVC 时 fail-closed；Mono 实机构建 + `stage` 符号分离 + `audit` 阻断 Mono + `unity-inspect` / `security-inspect` / `integrity` 三类篡改拒启 + 148/148 运行烟测 | **Not Verified**：IL2CPP `GameAssembly.dll` 与 Obfuz 混淆实机构建（当前测试机为纯 Mono 环境）；**Not Implemented**：metadata 加密 |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**：合成 UE 5.6 工程 CLI + MCP + Skill 规格核验（schema 2 策略、密钥保留、无引擎 fail-closed、回滚） | **Not Verified**：真实 UE5 引擎加密/签名、资源加载、DLC、补丁 |
 | A/B/C 资源分级 | **Implemented · Tested**：分类及成本建议 | **Not Implemented**：自动分块、分级加密、加载器改写 |
 | 完整性 / DRM 产物 | **Implemented · Tested**：SHA256、外部可信 pin、build-id、三类篡改拒启与 PE 检查 | **Not Implemented**：游戏内自动集成；**Not Verified**：Steam Wrapper / 测试分支 |
 | 客户端安全检查 | **Implemented · Tested**：文件/行号候选、已有保护线索 | 启发式检查，不能证明服务端安全或漏洞可达性 |
-| Cocos Creator / GameMaker Skill | **Implemented · Tested**：多引擎 Skill 行为合成验证 | **Not Implemented**：本地自动化加密适配器；**Not Verified**：真实引擎构建 |
+| Cocos Creator / GameMaker 原生只读扫描 + Skill | **Implemented · Tested**：零 Python `grg cocos scan` / `grg gamemaker scan`、MCP `grg_cocos_scan` / `grg_gamemaker_scan`、Web UI 工作区与多引擎 Skill 合成验证（含 `script-backup`/`.map`/`settings.json`/`.pdb`/`.env` 阻断与 `data.win` IFF VM/YYC 检查） | **Not Implemented**：本地自动化加密适配器；**Not Verified**：真实 Cocos / GameMaker IDE 引擎构建 |
 
 高级操作通过显式 `advanced` 命令启用，GUI 基础适配不会默认运行它们。[P3 工作流](workflows/advanced-protection.md) · [第三方来源与许可](docs/P3-REVIEW.md) · [metadata 边界](docs/P3-METADATA.md)
 

@@ -566,6 +566,10 @@
           <span class="nav-name" data-i18n="nav_engines">Unity 与 Unreal</span>
           <span class="nav-desc" data-i18n="nav_engines_d">产物检查、容器策略、清单核验</span>
         </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="cocos_gm" aria-selected="false" onclick="selectTab('cocos_gm')">
+          <span class="nav-name" data-i18n="nav_cocos_gm">Cocos 与 GameMaker</span>
+          <span class="nav-desc" data-i18n="nav_cocos_gm_d">源码、JSC/泄露与 VM/YYC 审计</span>
+        </button>
         <button class="nav-btn" type="button" role="tab" data-tab="backup" aria-selected="false" onclick="selectTab('backup')">
           <span class="nav-name" data-i18n="nav_backup">备份与暂存</span>
           <span class="nav-desc" data-i18n="nav_backup_d">工程外完整备份与符号分离预览</span>
@@ -664,6 +668,8 @@ const I18N = {
     nav_godot_d: "提取字典键白名单与待复核项",
     nav_engines: "Unity 与 Unreal",
     nav_engines_d: "产物检查、容器策略、清单核验",
+    nav_cocos_gm: "Cocos 与 GameMaker",
+    nav_cocos_gm_d: "源码、JSC/泄露与 VM/YYC 审计",
     nav_backup: "备份与暂存",
     nav_backup_d: "工程外完整备份与符号分离预览",
     boundary_title: "本地安全边界",
@@ -703,6 +709,8 @@ const I18N = {
     nav_godot_d: "Dictionary key whitelist and review items",
     nav_engines: "Unity & Unreal",
     nav_engines_d: "Build inspect, container plan, integrity verify",
+    nav_cocos_gm: "Cocos & GameMaker",
+    nav_cocos_gm_d: "Source, JSC/leak & VM/YYC audit",
     nav_backup: "Backup & Stage",
     nav_backup_d: "Verified backups and symbol staging preview",
     boundary_title: "Local trust boundary",
@@ -762,6 +770,14 @@ const TABS = {
       { id: "grg_integrity_verify", label: { zh: "清单完整性核验", en: "Integrity verify" }, cta: { zh: "核验发布包完整性", en: "Verify build integrity" }, caption: { zh: "根据外部固定 SHA-256 与构建号逐文件校验发布包。", en: "Verifies every packaged file against an independently pinned manifest SHA-256." } }
     ]
   },
+  cocos_gm: {
+    title: { zh: "Cocos Creator 与 GameMaker 扫描", en: "Cocos Creator & GameMaker scan" },
+    sub: { zh: "只读检查 Cocos 3.x/4.x 源码、script-backup 泄露、Native JSC 与 Web 边界，以及 GameMaker .yyp、Included Files 与 data.win VM/YYC 指标。", en: "Read-only inspection for Cocos 3.x/4.x sources, script-backup leaks, Native JSC vs Web boundary, plus GameMaker .yyp, Included Files, and data.win VM/YYC indicators." },
+    tools: [
+      { id: "grg_cocos_scan", label: { zh: "Cocos Creator 扫描", en: "Cocos Creator scan" }, cta: { zh: "扫描 Cocos 工程", en: "Scan Cocos project" }, caption: { zh: "只读核验 Creator 版本、cc/env 守卫、profile 与可选发布包泄露。", en: "Read-only check of Creator version, cc/env guards, profiles, and optional build leaks." } },
+      { id: "grg_gamemaker_scan", label: { zh: "GameMaker 扫描", en: "GameMaker scan" }, cta: { zh: "扫描 GameMaker 工程", en: "Scan GameMaker project" }, caption: { zh: "只读核验 .yyp、GML 调试钩子、datafiles 与可选构建 data.win VM/YYC 指标。", en: "Read-only check of .yyp, GML debug hooks, datafiles, and optional build data.win VM/YYC hint." } }
+    ]
+  },
   backup: {
     title: { zh: "工程外备份与符号分离", en: "External backup and symbol staging" },
     sub: { zh: "先做工程外完整备份并核验清单，再进行任何写入；符号分离可把 PDB 等调试文件剥离出公开包。", en: "Create a verified external backup before any write; stage releases cleanly by moving debug symbols out of the shipping folder." },
@@ -791,6 +807,8 @@ const TOOL_FIELDS = {
   grg_plan: ["project"],
   grg_security_inspect: ["project"],
   grg_godot_scan: ["project"],
+  grg_cocos_scan: ["project", "build"],
+  grg_gamemaker_scan: ["project", "build"],
   grg_unity_inspect: ["project", "build_req"],
   grg_unreal_plan: ["project", "config"],
   grg_integrity_verify: ["build_req", "manifest", "build_id", "expected_manifest_sha256"],
@@ -923,6 +941,8 @@ function deriveStatus(payload, isHttpErr) {
 
 function deriveKeyMetric(tool, p) {
   if (!p || typeof p !== "object") return "-";
+  if (tool === "grg_cocos_scan") return "Creator " + (p.creator_version || "?") + " / " + (p.script_count || 0) + " scripts";
+  if (tool === "grg_gamemaker_scan") return "GM " + (p.ide_version || "?") + " / " + (p.gml_count || 0) + " gml";
   if (typeof p.script_count === "number") return p.script_count + " scripts / " + (p.whitelist_count || 0) + " whitelist";
   if (Array.isArray(p.findings)) return p.findings.length + " findings";
   if (Array.isArray(p.checks)) return p.checks.length + " checks";
@@ -982,14 +1002,19 @@ function renderSummaryHTML(tool, p) {
     return parts.join("");
   }
 
-  // Security findings table
+  // Security / Cocos / GameMaker findings table
   if (Array.isArray(p.findings)) {
     parts.push(`<div><strong>${escapeHtml(t("findings_hdr"))} (${p.findings.length})</strong></div>`);
     if (p.findings.length === 0) {
       parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
     } else {
-      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
-        p.findings.slice(0, 50).map(f => `<tr><td class="mono">${escapeHtml(f.path || "-")}:${f.line || 0}</td><td>${escapeHtml(f.category || f.kind || f.rule || "-")}</td><td>${escapeHtml(f.detail || f.message || f.snippet || "")}</td></tr>`).join("") + `</tbody></table>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.findings.slice(0, 50).map(f => {
+          const loc = (f.file || f.path || "-") + (f.line ? ":" + f.line : "");
+          const st = String(f.status || "REVIEW").toUpperCase();
+          const cls = st === "PASS" || st === "OK" ? "ok" : (st === "FAIL" || st === "BLOCKED" ? "err" : "warn");
+          return `<tr><td class="mono">${escapeHtml(loc)}</td><td><span class="status-cell ${cls}">${escapeHtml(st)}</span></td><td>${escapeHtml(f.id || f.category || f.kind || f.rule || "-")}</td><td>${escapeHtml(f.detail || f.message || f.snippet || "")}</td></tr>`;
+        }).join("") + `</tbody></table>`);
     }
     return parts.join("");
   }

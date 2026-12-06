@@ -4,6 +4,7 @@
 
 ## 区分 IDE、Runtime 和目标
 
+- 若本机已有零 Python 原生单文件 `grg` 或 MCP，可先执行只读扫描 `grg gamemaker scan <project-or-yyp> [--build <dir>]`（或 MCP 工具 `grg_gamemaker_scan`），自动解析 `.yyp`、检查 GML 调试钩子与 `datafiles/` 高危文件，并对打包目录中的 `data.win`/`game.unx` 做只读 IFF 区块检查（VM vs YYC 指标与 `.pdb`/源码泄露拦截，不改工程）。
 - 读取 `.yyp`、`.yy`、GML、options、目标配置和构建记录。MetaData.IDEVersion 不等于 Runtime 版本；记录实际 Runtime 版本/通道、平台和 Output。
 - 当前产品名 GameMaker 不代表项目已经使用新 **GMRT**。传统 GMS2 Runtime、旧 GameMaker Studio 2 与 GMRT 分开判断；旧菜单、序列化字段和编译器配置不能直接套入新运行时。
 - 当前 Runtime/目标确实提供 YYC 时，优先评估发行价值；GMRT 或其他目标使用不同流程时，依据相应官方资料处理，不虚构 YYC 开关或强制转换 Runtime。

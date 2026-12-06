@@ -12,6 +12,8 @@ import (
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/backup"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/cocos"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/gamemaker"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/godot"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/mcp"
@@ -70,6 +72,8 @@ Advanced & engine commands:
   godot verify <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file>
   godot launch <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file> [--evidence-dir <dir>] [--timeout <sec>] [-- <game-args...>]
   godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]
+  cocos scan <project> [--build <dir>]
+  gamemaker scan <project-or-yyp> [--build <dir>]
 
   version | --version         Print version
 `, guard.Version)
@@ -391,6 +395,12 @@ func run(args []string) int {
 
 	case "godot":
 		return runGodot(rest)
+
+	case "cocos":
+		return runCocos(rest)
+
+	case "gamemaker":
+		return runGameMaker(rest)
 
 	default:
 		return emitErr(cmd, guard.NewError("Unknown command: "+cmd+". Run 'grg --help' for supported commands."))
@@ -731,6 +741,68 @@ func runGodot(args []string) int {
 	default:
 		return emitErr("godot", guard.NewError("Unknown godot subcommand: "+sub))
 	}
+}
+
+func runCocos(args []string) int {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
+		fmt.Println("Usage: grg cocos scan <project> [--build <dir>]")
+		return 0
+	}
+	sub := args[0]
+	rest := args[1:]
+	if sub != "scan" {
+		return emitErr("cocos", guard.NewError("Unknown cocos subcommand: "+sub+" (supported: scan)"))
+	}
+	vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true})
+	if bools["help"] {
+		fmt.Println("Usage: grg cocos scan <project> [--build <dir>]")
+		return 0
+	}
+	if len(pos) < 1 {
+		return emitErr("cocos", guard.NewError("Usage: grg cocos scan <project> [--build <dir>]"))
+	}
+	res, err := cocos.Scan(pos[0], vals["build"])
+	if err != nil {
+		return emitErr("cocos", err)
+	}
+	code := 0
+	status := "SCANNED"
+	if res["status"] == "BLOCKED" {
+		code = 2
+		status = "BLOCKED"
+	}
+	return emitJSON("cocos", status, res, nil, code)
+}
+
+func runGameMaker(args []string) int {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
+		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>]")
+		return 0
+	}
+	sub := args[0]
+	rest := args[1:]
+	if sub != "scan" {
+		return emitErr("gamemaker", guard.NewError("Unknown gamemaker subcommand: "+sub+" (supported: scan)"))
+	}
+	vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true})
+	if bools["help"] {
+		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>]")
+		return 0
+	}
+	if len(pos) < 1 {
+		return emitErr("gamemaker", guard.NewError("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>]"))
+	}
+	res, err := gamemaker.Scan(pos[0], vals["build"])
+	if err != nil {
+		return emitErr("gamemaker", err)
+	}
+	code := 0
+	status := "SCANNED"
+	if res["status"] == "BLOCKED" {
+		code = 2
+		status = "BLOCKED"
+	}
+	return emitJSON("gamemaker", status, res, nil, code)
 }
 
 func main() {

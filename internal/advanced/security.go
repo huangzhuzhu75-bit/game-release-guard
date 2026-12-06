@@ -22,7 +22,7 @@ var (
 	secTextExts = map[string]bool{
 		".cs": true, ".cpp": true, ".cc": true, ".c": true, ".h": true, ".hpp": true,
 		".ini": true, ".json": true, ".yaml": true, ".yml": true, ".config": true,
-		".env": true, ".lua": true, ".js": true, ".ts": true, ".gd": true,
+		".env": true, ".lua": true, ".js": true, ".ts": true, ".gd": true, ".gml": true,
 	}
 	reEconomy    = regexp.MustCompile(`(?i)\b(?:coins?|currency|wallet|balance|inventory|rewards?|trade|winner|score|rank|loot|damage)\w*\b`)
 	reEconWrite  = regexp.MustCompile(`(?i)\b(?:coins?|currency|wallet|balance|inventory|rewards?|trade|winner|score|rank|loot|damage)\w*\b[^\n]{0,80}(?:\+=|-=|=[^=]|\.Add\(|\.Remove\()`)

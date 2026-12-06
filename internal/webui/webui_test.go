@@ -87,4 +87,40 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	if parsed["script_count"] != float64(1) {
 		t.Fatalf("expected script_count=1, got %#v", parsed)
 	}
+
+	// 5) POST /api/tool scans Cocos Creator and GameMaker projects cleanly
+	cproj := filepath.Join(tmp, "cocos_demo")
+	_ = os.MkdirAll(filepath.Join(cproj, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(cproj, "package.json"), []byte(`{"name":"demo","creator":{"version":"3.8.5"}}`), 0o644)
+	_ = os.WriteFile(filepath.Join(cproj, "assets", "a.ts"), []byte("import { DEBUG } from 'cc/env';\n"), 0o644)
+	cBody, _ := json.Marshal(map[string]any{"name": "grg_cocos_scan", "arguments": map[string]any{"project": cproj}})
+	cReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/tool", bytes.NewReader(cBody))
+	cReq.Header.Set("Content-Type", "application/json")
+	cReq.Header.Set("X-GRG-Token", token)
+	cResp, err := http.DefaultClient.Do(cReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cBytes, _ := io.ReadAll(cResp.Body)
+	_ = cResp.Body.Close()
+	if cResp.StatusCode != http.StatusOK || !strings.Contains(string(cBytes), `"creator_version":"3.8.5"`) {
+		t.Fatalf("expected 200 Cocos scan, got %d: %s", cResp.StatusCode, string(cBytes))
+	}
+
+	gproj := filepath.Join(tmp, "gm_demo")
+	_ = os.MkdirAll(filepath.Join(gproj, "scripts"), 0o755)
+	_ = os.WriteFile(filepath.Join(gproj, "Demo.yyp"), []byte(`{"name":"Demo","MetaData":{"IDEVersion":"2024.11.0",},}`), 0o644)
+	gBody, _ := json.Marshal(map[string]any{"name": "grg_gamemaker_scan", "arguments": map[string]any{"project": gproj}})
+	gReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/tool", bytes.NewReader(gBody))
+	gReq.Header.Set("Content-Type", "application/json")
+	gReq.Header.Set("X-GRG-Token", token)
+	gResp, err := http.DefaultClient.Do(gReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gBytes, _ := io.ReadAll(gResp.Body)
+	_ = gResp.Body.Close()
+	if gResp.StatusCode != http.StatusOK || !strings.Contains(string(gBytes), `"ide_version":"2024.11.0"`) {
+		t.Fatalf("expected 200 GameMaker scan, got %d: %s", gResp.StatusCode, string(gBytes))
+	}
 }

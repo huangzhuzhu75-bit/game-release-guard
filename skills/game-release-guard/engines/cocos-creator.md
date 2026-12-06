@@ -4,6 +4,7 @@
 
 ## 识别与代码检查
 
+- 若本机已有零 Python 原生单文件 `grg` 或 MCP，可先执行只读扫描 `grg cocos scan <project> [--build <dir>]`（或 MCP 工具 `grg_cocos_scan`），自动核对 `package.json#creator.version`、`cc/env` 守卫、热更新 HTTP 风险、以及打包目录中的 `script-backup`/`.map`/`settings.json` `debug=true` 泄露（不改工程，不自动加密）。
 - 读 package.json 的 Creator 信息、实际编辑器/构建版本、settings/profiles 和导出配置；包自身 version 不是可靠的 Creator 版本。区分 Native（Windows、Android、iOS 等）、Web 和小游戏，不能只看 TypeScript 判断平台。
 - TypeScript 转 JS、压缩和 MD5 命名不是加密。检查项目/Bundle 脚本、启动引导文件、source maps、日志和原生插件；并非全部 JS 都应该消失。
 - 3.8 的 `cc/env` 提供 `DEBUG` / `DEV` 等构建常量；核对对应版本及真实 debug 构建选项，再隔离测试菜单和刷物品入口。隐藏 UI 或降低日志级别不能移除调用能力。4.x 查当前 API/引擎声明，不照搬旧的 `cc` 全局访问。

@@ -1,0 +1,527 @@
+// Package gamemaker implements zero-dependency read-only project detection,
+// GML / Included Files security scanning, and packaged build auditing
+// (including read-only IFF FORM chunk inspection of data.win / game.unx)
+// for GameMaker projects.
+package gamemaker
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
+)
+
+var (
+	skipDirs = map[string]bool{
+		".git": true, guard.StateDir: true, "build": true, "dist": true, "output": true,
+	}
+	symbolExts = map[string]bool{
+		".pdb": true, ".debug": true, ".sym": true, ".map": true, ".ilk": true,
+	}
+	riskyIncludedExts = map[string]bool{
+		".env": true, ".pem": true, ".key": true, ".p12": true, ".pfx": true,
+		".pdb": true, ".sql": true, ".bak": true, ".psd": true, ".blend": true,
+	}
+	reTrailingComma = regexp.MustCompile(`,(\s*[}\]])`)
+	reDebugMode     = regexp.MustCompile(`\bdebug_mode\b`)
+	reCodeCompiled  = regexp.MustCompile(`\bcode_is_compiled\s*\(`)
+	reCheatHook     = regexp.MustCompile(`(?i)\b(?:show_debug_overlay|god_mode|godmode|skip_level|debug_menu|cheat_console|enable_cheats)\b`)
+	reSaveEcon      = regexp.MustCompile(`(?i)\b(?:ini_write_(?:real|string)|file_text_write_string)\b[^\n]{0,80}(?:coins?|gold|money|gems?|currency|wallet|inventory|unlock|score|admin)`)
+	reSecretLit     = regexp.MustCompile(`(?i)\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']`)
+	rePrivKeyPEM    = regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`)
+)
+
+type Finding struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Category string `json:"category"`
+	Detail   string `json:"detail"`
+}
+
+type ProjectInfo struct {
+	Root               string `json:"project_root"`
+	YYPPath            string `json:"yyp_path"`
+	ProjectName        string `json:"project_name"`
+	IDEVersion         string `json:"ide_version"`
+	ResourceCount      int    `json:"resource_count"`
+	IncludedFileCount  int    `json:"included_file_count"`
+	ConfigCount        int    `json:"config_count"`
+}
+
+// parseLenientJSON strips trailing commas used by GameMaker .yyp / .yy files.
+func parseLenientJSON(text string) (map[string]any, error) {
+	cleaned := reTrailingComma.ReplaceAllString(text, "$1")
+	var out map[string]any
+	if err := json.Unmarshal([]byte(cleaned), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DetectProject resolves a GameMaker project directory or .yyp file.
+func DetectProject(raw string) (*ProjectInfo, error) {
+	cand, err := guard.SafePath(raw)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(cand)
+	if err != nil {
+		return nil, guard.NewError("Select an existing GameMaker project directory or .yyp file.")
+	}
+
+	var root, yypPath string
+	if !fi.IsDir() {
+		if !strings.EqualFold(filepath.Ext(cand), ".yyp") {
+			return nil, guard.NewError("Expected a GameMaker project directory or .yyp file.")
+		}
+		yypPath = cand
+		root = filepath.Dir(cand)
+	} else {
+		root = cand
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, err
+		}
+		var yyps []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".yyp") {
+				yyps = append(yyps, filepath.Join(root, e.Name()))
+			}
+		}
+		sort.Strings(yyps)
+		if len(yyps) == 0 {
+			return nil, guard.NewError("No .yyp project file found in directory.")
+		}
+		if len(yyps) > 1 {
+			return nil, guard.NewError("Multiple .yyp files found; pass the specific .yyp file path.")
+		}
+		yypPath = yyps[0]
+	}
+
+	b, err := os.ReadFile(yypPath)
+	if err != nil {
+		return nil, err
+	}
+	text, _ := guard.DecodeConfig(b)
+	doc, err := parseLenientJSON(text)
+	if err != nil {
+		return nil, guard.NewError("Invalid GameMaker .yyp JSON: " + err.Error())
+	}
+
+	info := &ProjectInfo{
+		Root:       root,
+		YYPPath:    yypPath,
+		IDEVersion: "unknown",
+	}
+	if name, ok := doc["name"].(string); ok {
+		info.ProjectName = name
+	}
+	if md, ok := doc["MetaData"].(map[string]any); ok {
+		if v, ok := md["IDEVersion"].(string); ok && strings.TrimSpace(v) != "" {
+			info.IDEVersion = strings.TrimSpace(v)
+		}
+	}
+	if res, ok := doc["resources"].([]any); ok {
+		info.ResourceCount = len(res)
+	}
+	if inc, ok := doc["IncludedFiles"].([]any); ok {
+		info.IncludedFileCount = len(inc)
+	}
+	if cfgs, ok := doc["configs"].(map[string]any); ok {
+		if children, ok := cfgs["children"].([]any); ok {
+			info.ConfigCount = 1 + len(children)
+		} else {
+			info.ConfigCount = 1
+		}
+	}
+
+	return info, nil
+}
+
+// Scan performs read-only GameMaker project inspection and optional packaged build audit.
+func Scan(rawProject, rawBuild string) (map[string]any, error) {
+	info, err := DetectProject(rawProject)
+	if err != nil {
+		return nil, err
+	}
+
+	findings := []Finding{}
+	gmlFiles := []string{}
+	includedFiles := []string{}
+
+	findings = append(findings, Finding{
+		ID:       "GM_IDE_VS_RUNTIME",
+		Status:   "REVIEW",
+		File:     filepath.Base(info.YYPPath),
+		Category: "runtime",
+		Detail:   fmt.Sprintf("Recorded MetaData.IDEVersion=%s. IDEVersion is not the Runtime version; confirm actual Runtime channel (GMS2 Runtime vs GMRT) and YYC target in build logs.", info.IDEVersion),
+	})
+
+	// Walk project for .gml scripts and datafiles/ (Included Files)
+	_ = filepath.WalkDir(info.Root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skipDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(info.Root, path)
+		relSlash := filepath.ToSlash(rel)
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		parts := strings.Split(strings.ToLower(relSlash), "/")
+
+		if len(parts) >= 2 && parts[0] == "datafiles" {
+			includedFiles = append(includedFiles, relSlash)
+			if riskyIncludedExts[ext] {
+				findings = append(findings, Finding{
+					ID:       "GM_RISKY_INCLUDED_FILE",
+					Status:   "FAIL",
+					File:     relSlash,
+					Category: "included_files",
+					Detail:   "Sensitive or non-release file inside datafiles/ (Included Files ship directly with the game); exclude or remove before release.",
+				})
+			}
+			// Also scan small text datafiles for secret literals
+			if fi, err := d.Info(); err == nil && fi.Size() <= 512*1024 && (ext == ".json" || ext == ".ini" || ext == ".txt" || ext == ".cfg" || ext == ".xml") {
+				if b, err := os.ReadFile(path); err == nil {
+					text, _ := guard.DecodeConfig(b)
+					if rePrivKeyPEM.MatchString(text) || reSecretLit.MatchString(text) {
+						findings = append(findings, Finding{
+							ID:       "HARDCODED_SECRET",
+							Status:   "FAIL",
+							File:     relSlash,
+							Category: "secret",
+							Detail:   "Potential secret or private key material inside datafiles/ (value redacted); Included Files are publicly readable.",
+						})
+					}
+				}
+			}
+			return nil
+		}
+
+		if ext != ".gml" {
+			return nil
+		}
+		gmlFiles = append(gmlFiles, relSlash)
+		fi, err := d.Info()
+		if err != nil || fi.Size() > 2*1024*1024 {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		text, _ := guard.DecodeConfig(b)
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		for i, line := range lines {
+			ln := i + 1
+			if rePrivKeyPEM.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "PRIVATE_KEY_MATERIAL",
+					Status:   "FAIL",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   "Private-key PEM marker in GML script; remove credentials from client code.",
+				})
+			} else if reSecretLit.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "HARDCODED_SECRET",
+					Status:   "FAIL",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   "Potential hardcoded secret in GML script (value redacted); move server credentials off the client.",
+				})
+			}
+			if reDebugMode.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "GM_DEBUG_MODE_CHECK",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "debug",
+					Detail:   "debug_mode checks runtime debugger state and does not physically strip development code from release builds.",
+				})
+			}
+			if reCodeCompiled.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "GM_CODE_IS_COMPILED_CAVEAT",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "yyc_vm",
+					Detail:   "code_is_compiled() alone does not prove YYC native compilation (official docs note JS targets can also return true).",
+				})
+			}
+			if reCheatHook.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "GM_DEBUG_OR_CHEAT_HOOK",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "debug",
+					Detail:   "Potential debug overlay or cheat hook in GML; confirm it is disabled or excluded from release targets.",
+				})
+			}
+			if reSaveEcon.MatchString(line) {
+				findings = append(findings, Finding{
+					ID:       "GM_LOCAL_ECONOMY_SAVE",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "authority",
+					Detail:   "Client-side INI/text save write of economy or unlock state; local saves are editable and multiplayer authority must live on a trusted server.",
+				})
+			}
+		}
+		return nil
+	})
+	sort.Strings(gmlFiles)
+	sort.Strings(includedFiles)
+
+	// Optional packaged build audit
+	var buildAudit map[string]any
+	if strings.TrimSpace(rawBuild) != "" {
+		ba, err := inspectBuild(info.Root, rawBuild, &findings)
+		if err != nil {
+			return nil, err
+		}
+		buildAudit = ba
+	}
+
+	sort.Slice(findings, func(i, j int) bool {
+		if findings[i].Status != findings[j].Status {
+			return statusRank(findings[i].Status) < statusRank(findings[j].Status)
+		}
+		if findings[i].File != findings[j].File {
+			return findings[i].File < findings[j].File
+		}
+		if findings[i].Line != findings[j].Line {
+			return findings[i].Line < findings[j].Line
+		}
+		return findings[i].ID < findings[j].ID
+	})
+
+	blocked := false
+	for _, f := range findings {
+		if f.Status == "FAIL" {
+			blocked = true
+			break
+		}
+	}
+	status := "SCANNED"
+	gate := "passed_with_manual_review"
+	if blocked {
+		status = "BLOCKED"
+		gate = "failed"
+	}
+
+	out := map[string]any{
+		"status":              status,
+		"automated_gate":      gate,
+		"engine":              "gamemaker",
+		"project_name":        info.ProjectName,
+		"ide_version":         info.IDEVersion,
+		"yyp_path":            info.YYPPath,
+		"project_root":        info.Root,
+		"resource_count":      info.ResourceCount,
+		"gml_count":           len(gmlFiles),
+		"gml_files":           gmlFiles,
+		"included_file_count": len(includedFiles),
+		"included_files":      includedFiles,
+		"finding_count":       len(findings),
+		"findings":            findings,
+		"notes": []string{
+			"YYC compiles GML to native C++ machine code to raise analysis cost, but YYC is not encryption and does not protect strings or assets.",
+			"Do not treat Debug Run as YYC validation; verify the final Create Executable output and build log.",
+			"Read-only static audit only; real target-runtime execution testing remains required.",
+		},
+	}
+	if buildAudit != nil {
+		out["build_audit"] = buildAudit
+	}
+	return out, nil
+}
+
+type dataWinSummary struct {
+	File           string         `json:"file"`
+	ValidIFFForm   bool           `json:"valid_iff_form"`
+	FormSize       uint32         `json:"form_size"`
+	ChunkSizes     map[string]int `json:"chunk_sizes"`
+	RuntimeHint    string         `json:"runtime_hint"`
+}
+
+// inspectDataWin reads IFF FORM chunk headers from data.win / game.unx / game.ios / game.droid.
+func inspectDataWin(path, rel string) dataWinSummary {
+	sum := dataWinSummary{
+		File:        rel,
+		ChunkSizes:  map[string]int{},
+		RuntimeHint: "unknown",
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return sum
+	}
+	defer f.Close()
+
+	var hdr [8]byte
+	if _, err := io.ReadFull(f, hdr[:]); err != nil {
+		return sum
+	}
+	if string(hdr[:4]) != "FORM" {
+		return sum
+	}
+	sum.ValidIFFForm = true
+	sum.FormSize = binary.LittleEndian.Uint32(hdr[4:8])
+
+	// Walk up to 64 top-level IFF chunks safely
+	var ch [8]byte
+	for i := 0; i < 64; i++ {
+		if _, err := io.ReadFull(f, ch[:]); err != nil {
+			break
+		}
+		tag := string(ch[:4])
+		sz := binary.LittleEndian.Uint32(ch[4:8])
+		sum.ChunkSizes[tag] = int(sz)
+		if _, err := f.Seek(int64(sz), io.SeekCurrent); err != nil {
+			break
+		}
+	}
+
+	if codeSz, hasCode := sum.ChunkSizes["CODE"]; hasCode {
+		if codeSz > 16 {
+			sum.RuntimeHint = "vm_bytecode_present"
+		} else {
+			sum.RuntimeHint = "yyc_or_empty_code_chunk"
+		}
+	} else if _, hasGen8 := sum.ChunkSizes["GEN8"]; hasGen8 {
+		sum.RuntimeHint = "yyc_no_code_chunk"
+	}
+	return sum
+}
+
+func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string]any, error) {
+	buildRoot, err := guard.SafePath(rawBuild)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(buildRoot)
+	if err != nil || !fi.IsDir() {
+		return nil, guard.NewError("Select an existing GameMaker packaged build directory.")
+	}
+	if err := guard.RequireDisjoint(projectRoot, buildRoot, "Build directory must be separate from the GameMaker source project root."); err != nil {
+		return nil, err
+	}
+
+	symbols := []string{}
+	sourceLeaks := []string{}
+	dataFiles := []dataWinSummary{}
+	executables := []string{}
+
+	_ = filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(buildRoot, path)
+		relSlash := filepath.ToSlash(rel)
+		lowerName := strings.ToLower(d.Name())
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+
+		if symbolExts[ext] {
+			symbols = append(symbols, relSlash)
+		}
+		if ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext] {
+			sourceLeaks = append(sourceLeaks, relSlash)
+		}
+		if lowerName == "data.win" || lowerName == "game.unx" || lowerName == "game.ios" || lowerName == "game.droid" {
+			dataFiles = append(dataFiles, inspectDataWin(path, relSlash))
+		}
+		if ext == ".exe" || ext == ".app" || ext == ".AppImage" {
+			executables = append(executables, relSlash)
+		}
+		return nil
+	})
+
+	sort.Strings(symbols)
+	sort.Strings(sourceLeaks)
+	sort.Strings(executables)
+
+	if len(symbols) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "GM_DEBUG_SYMBOLS_LEAK",
+			Status:   "FAIL",
+			File:     symbols[0],
+			Category: "build_leak",
+			Detail:   fmt.Sprintf("Packaged build contains %d debug symbol file(s) (.pdb/.debug/.sym/.map); separate private symbols before release.", len(symbols)),
+		})
+	}
+	if len(sourceLeaks) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "GM_SOURCE_OR_SENSITIVE_LEAK",
+			Status:   "FAIL",
+			File:     sourceLeaks[0],
+			Category: "build_leak",
+			Detail:   fmt.Sprintf("Packaged build contains %d source or sensitive file(s) (.yyp/.yy/.gml/.env/.key/etc.); remove from release package.", len(sourceLeaks)),
+		})
+	}
+
+	runtimeSummary := "not_detected"
+	for _, dw := range dataFiles {
+		runtimeSummary = dw.RuntimeHint
+		switch dw.RuntimeHint {
+		case "vm_bytecode_present":
+			*findings = append(*findings, Finding{
+				ID:       "GM_VM_BYTECODE_DETECTED",
+				Status:   "REVIEW",
+				File:     dw.File,
+				Category: "yyc_vm",
+				Detail:   fmt.Sprintf("%s contains a non-empty IFF CODE chunk (%d bytes), indicating VM bytecode; evaluate YYC native compilation if supported by your target/Runtime.", dw.File, dw.ChunkSizes["CODE"]),
+			})
+		case "yyc_no_code_chunk", "yyc_or_empty_code_chunk":
+			*findings = append(*findings, Finding{
+				ID:       "GM_YYC_INDICATOR",
+				Status:   "REVIEW",
+				File:     dw.File,
+				Category: "yyc_vm",
+				Detail:   fmt.Sprintf("%s has no VM CODE bytecode payload (consistent with YYC); remember YYC is native compilation, not encryption, and strings/assets remain inspectable.", dw.File),
+			})
+		}
+	}
+
+	return map[string]any{
+		"build_root":      buildRoot,
+		"executables":     executables,
+		"data_containers": dataFiles,
+		"runtime_hint":    runtimeSummary,
+		"symbol_count":    len(symbols),
+		"symbols":         symbols,
+		"source_leaks":    sourceLeaks,
+	}, nil
+}
+
+func statusRank(s string) int {
+	switch s {
+	case "FAIL":
+		return 0
+	case "REVIEW":
+		return 1
+	case "PASS":
+		return 2
+	default:
+		return 3
+	}
+}
