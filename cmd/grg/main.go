@@ -46,7 +46,7 @@ Usage:
   grg <command> [options]
 
 Core commands:
-  mcp                         Run the local zero-dependency MCP JSON-RPC 2.0 stdio server
+  mcp [--lang bilingual|zh|en] Run the local zero-dependency MCP JSON-RPC 2.0 stdio server (12 tools)
   ui [--no-open]              Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index]
   audit <project> [--build <dir>] [--report-dir <dir>]
@@ -120,7 +120,12 @@ func run(args []string) int {
 		fmt.Println(guard.Version)
 		return 0
 	case "mcp":
-		if err := mcp.ServeStdio(os.Stdin, os.Stdout); err != nil {
+		vals, bools, _ := splitFlagsAndPos(rest, map[string]bool{"lang": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg mcp [--lang bilingual|zh|en]")
+			return 0
+		}
+		if err := mcp.ServeStdioWithLang(os.Stdin, os.Stdout, vals["lang"]); err != nil {
 			fmt.Fprintln(os.Stderr, "ERROR:", err)
 			return 1
 		}

@@ -26,7 +26,8 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--json", action="store_true", help="Emit one structured JSON result; never prompts")
     sub = root.add_subparsers(dest="command", required=True)
     sub.add_parser("gui", help="Open the local desktop interface")
-    sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server")
+    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (12 tools, bilingual)")
+    mcp_cmd.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language (default: bilingual or GRG_LANG)")
     for name in ("audit", "plan", "apply", "rollback", "build-script"):
         command = sub.add_parser(name)
         command.add_argument("project", type=Path, help="Project root or .uproject")
@@ -118,7 +119,7 @@ def main(argv=None) -> int:
             if json_mode:
                 raise GuardError("mcp speaks JSON-RPC 2.0 on stdio directly; omit --json.")
             from .mcp_server import serve_stdio
-            return serve_stdio()
+            return serve_stdio(lang=args.lang)
 
         def progress(event):
             if args.progress:

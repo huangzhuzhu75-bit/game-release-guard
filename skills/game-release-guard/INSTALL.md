@@ -15,7 +15,7 @@
 
 ## 手动下载
 
-下载 [独立 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip)，解压并保留整个 `game-release-guard/` 目录：核心 [SKILL.md](SKILL.md)、`engines/` 五份知识、双语说明/示例及 [LICENSE](LICENSE)。不要只复制 SKILL.md 而遗漏引擎文件。
+下载 [独立 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip)，解压并保留整个 `game-release-guard/` 目录（共 17 个文件）：双语核心 [SKILL.md](SKILL.md) / [SKILL.en.md](SKILL.en.md)、`engines/` 五大引擎中英双语知识、双语说明/示例及 [LICENSE](LICENSE)。不要只复制 SKILL.md 而遗漏引擎文件。
 
 让 AI 读取该目录下的 SKILL.md；它先识别项目，再加载对应引擎文件。支持原生 Skill 的客户端使用其当前版本的项目级安装方式，其他工具直接读 Markdown。不能访问文件的助手可阅读你提供的核心及对应引擎文档内容，不要为安装而上传游戏、资源或密钥。
 
@@ -25,7 +25,7 @@
 - **检查**：“只读检查【工程路径】，在对话中指出文件位置、风险和建议；不改文件、不运行构建、不生成报告。”
 - **加固**：“帮我加固【工程路径】的【明确范围】。核对已有修改和保护，建立可恢复备份后实施适用修改，验证并在对话中说明结果；不换生产密钥、不上传、不生成报告。”
 
-[五引擎示例](EXAMPLES.md)。核心知识正文为中文，可以要求用其他语言回复。安装 Skill 本身不会加密游戏；加固需要 AI 能访问工程且用户已授权具体范围。
+[五引擎示例](EXAMPLES.md)。本 Skill 全套提供中英双语正文（[SKILL.md](SKILL.md) / [SKILL.en.md](SKILL.en.md) 与 `engines/*.en.md`），并要求助手始终用你的提问语言回复。安装 Skill 本身不会加密游戏；加固需要 AI 能访问工程且用户已授权具体范围。
 
 ## 更新、迁移与移除
 
@@ -33,6 +33,6 @@
 
 更新时复制完整目录，不能只更新核心文件。移除时仅移除本次安装的 Skill 与引用，不删除游戏代码或备份。安装/卸载 Skill 不会应用或回滚游戏保护。
 
-完整仓库另提供本地 CLI / GUI（Unity 6 与 Unreal 5 主入口 `python -m steam_release_guard`，Godot 4.6.3/4.7.2 专用纯程序保护模块 `python -m steam_release_guard.protection.godot`）及可选零依赖本地 MCP stdio 服务器（`python -m steam_release_guard mcp`，含只读 Godot 扫描 `grg_godot_scan`）。只有需要本地工具或 MCP 时才获取完整仓库并先读真实 CLI/工作流；Cocos Creator 与 GameMaker 没有本地自动加密适配器，独立 Skill 本身也始终不需要 Python。
+完整仓库另提供零 Python 全平台单文件原生版 `grg`（v0.8.1，覆盖 Unity 6、Unreal 5、Godot 4.x、Cocos Creator 3.x/4.x 与 GameMaker，含双语离线控制台 `grg ui` 与 12 工具双语 MCP `grg mcp [--lang bilingual|zh|en]`）及兼容 Python CLI / GUI / 12 工具双语 MCP（`python -m steam_release_guard mcp [--lang bilingual|zh|en]`，含 `grg_godot_scan` / `grg_cocos_scan` / `grg_gamemaker_scan`）。只有需要本地工具或 MCP 时才获取完整仓库并先读真实 CLI/工作流；Cocos Creator 与 GameMaker 无本地自动加密器，独立 Skill 本身始终不需要 Python。
 
 [简体中文](INSTALL.md) | [English](INSTALL.en.md)

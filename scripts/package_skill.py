@@ -6,9 +6,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "skills" / "game-release-guard"
 OUTPUT = ROOT / "downloads" / "game-release-guard-skill.zip"
-FILES = ("SKILL.md", "LICENSE", "INSTALL.md", "INSTALL.en.md", "EXAMPLES.md", "EXAMPLES.en.md",
-         "engines/unity.md", "engines/unreal.md", "engines/godot.md",
-         "engines/cocos-creator.md", "engines/gamemaker.md")
+FILES = (
+    "SKILL.md", "SKILL.en.md", "LICENSE",
+    "INSTALL.md", "INSTALL.en.md", "EXAMPLES.md", "EXAMPLES.en.md",
+    "engines/unity.md", "engines/unity.en.md",
+    "engines/unreal.md", "engines/unreal.en.md",
+    "engines/godot.md", "engines/godot.en.md",
+    "engines/cocos-creator.md", "engines/cocos-creator.en.md",
+    "engines/gamemaker.md", "engines/gamemaker.en.md",
+)
 
 
 def main():

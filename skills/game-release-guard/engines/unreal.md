@@ -1,3 +1,5 @@
+[简体中文](unreal.md) | [English](unreal.en.md)
+
 # Unreal Engine 5 安全开发与加固
 
 只在 UE 工程加载，行为与备份规则沿用核心 Skill。读 .uproject、目标 Target/Build.cs、平台 Config 覆盖及实际 Engine/Build/Build.version；EngineAssociation 的 GUID 不当成版本号。以下保护依据 UE5 的官方机制，字段和工具参数必须匹配小版本。

@@ -10,7 +10,7 @@ from steam_release_guard.cli import parser
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = [ROOT / name for name in ("README.md", "README.en.md", "CONTRIBUTING.md", "docs/USAGE.zh-CN.md", "AI-START.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
-                                    "skills/game-release-guard/SKILL.md")]
+                                    "skills/game-release-guard/SKILL.md", "skills/game-release-guard/SKILL.en.md")]
 DOCUMENTS += sorted((ROOT / "workflows").glob("*.md"))
 DOCUMENTS += [ROOT / "skills/game-release-guard" / name for name in ("INSTALL.md", "INSTALL.en.md", "EXAMPLES.md", "EXAMPLES.en.md")]
 DOCUMENTS += sorted((ROOT / "skills/game-release-guard/engines").glob("*.md"))

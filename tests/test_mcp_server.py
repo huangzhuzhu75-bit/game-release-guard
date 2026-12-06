@@ -41,15 +41,50 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.1")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
+        self.assertEqual(len(tools), 12)
         for required in ("grg_plan", "grg_audit", "grg_security_inspect", "grg_unity_inspect",
                          "grg_integrity_verify", "grg_unreal_plan", "grg_godot_scan",
+                         "grg_cocos_scan", "grg_gamemaker_scan",
                          "grg_backup", "grg_backup_verify", "grg_stage"):
             self.assertIn(required, names)
+        # Bilingual by default, plus --lang zh and --lang en
+        self.assertIn(" / ", tools[0]["description"])
+        self.assertIn("只读", tools[0]["description"])
+        zh_tools = mcp_server._tool_definitions("zh")
+        en_tools = mcp_server._tool_definitions("en")
+        self.assertNotIn(" / ", zh_tools[0]["description"])
+        self.assertIn("只读", zh_tools[0]["description"])
+        self.assertNotIn("只读", en_tools[0]["description"])
         self.assertEqual(responses[3]["error"]["code"], -32601)
         self.assertEqual(responses[4]["error"]["code"], -32700)
+
+    def test_mcp_cocos_and_gamemaker_scans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cproj = root / "cocos_proj"
+            (cproj / "assets").mkdir(parents=True)
+            (cproj / "package.json").write_text('{"name":"demo","version":"1.0.0","creator":{"version":"3.8.5"}}', encoding="utf-8")
+            (cproj / "assets" / "main.ts").write_text("import { DEBUG } from 'cc/env';\nexport const d = DEBUG;\n", encoding="utf-8")
+
+            gmproj = root / "gm_proj"
+            (gmproj / "scripts").mkdir(parents=True)
+            (gmproj / "Demo.yyp").write_text('{"name":"Demo","MetaData":{"IDEVersion":"2024.11.0",},}', encoding="utf-8")
+            (gmproj / "scripts" / "scr_a.gml").write_text("var x = debug_mode;\n", encoding="utf-8")
+
+            resps = self._send_jsonl([
+                {"jsonrpc": "2.0", "id": 101, "method": "tools/call", "params": {"name": "grg_cocos_scan", "arguments": {"project": str(cproj)}}},
+                {"jsonrpc": "2.0", "id": 102, "method": "tools/call", "params": {"name": "grg_gamemaker_scan", "arguments": {"project": str(gmproj)}}},
+            ])
+            c_out = resps[0]["result"]["structuredContent"]
+            gm_out = resps[1]["result"]["structuredContent"]
+            self.assertFalse(resps[0]["result"]["isError"])
+            self.assertEqual(c_out["creator_version"], "3.8.5")
+            self.assertFalse(resps[1]["result"]["isError"])
+            self.assertEqual(gm_out["ide_version"], "2024.11.0")
 
     def test_content_length_framed_transport(self):
         req = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}).encode("utf-8")

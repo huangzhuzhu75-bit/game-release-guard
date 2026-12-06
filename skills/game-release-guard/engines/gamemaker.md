@@ -1,3 +1,5 @@
+[简体中文](gamemaker.md) | [English](gamemaker.en.md)
+
 # GameMaker / GML 安全开发与加固
 
 先按核心 Skill 选择行为。本文件只在 GameMaker 工程加载。官方 monthly 手册核对：2026-11-27；它是滚动文档，不是某个 Runtime 的兼容认证。

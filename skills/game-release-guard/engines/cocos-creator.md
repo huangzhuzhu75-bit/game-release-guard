@@ -1,3 +1,5 @@
+[简体中文](cocos-creator.md) | [English](cocos-creator.en.md)
+
 # Cocos Creator 3.x / 4.x 安全开发与加固
 
 先按核心 Skill 选择行为。本文件只在 Creator 工程加载。核对日期：2026-11-27；分别核对了 **3.8 LTS / 4.0 LTS** Native 文档，其他版本查各自官方资料，不套用 2.x 菜单或 API。

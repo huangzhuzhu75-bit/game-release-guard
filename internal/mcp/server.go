@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -39,18 +40,48 @@ type ToolDef struct {
 	Annotations map[string]any `json:"annotations"`
 }
 
+func normalizeLang(lang string) string {
+	s := strings.ToLower(strings.TrimSpace(lang))
+	if s == "" {
+		s = strings.ToLower(strings.TrimSpace(os.Getenv("GRG_LANG")))
+	}
+	switch s {
+	case "zh", "zh-cn", "zh_cn", "cn":
+		return "zh"
+	case "en", "en-us", "en_us":
+		return "en"
+	default:
+		return "bilingual"
+	}
+}
+
+func loc(lang, en, zh string) string {
+	switch normalizeLang(lang) {
+	case "zh":
+		return zh
+	case "en":
+		return en
+	default:
+		return en + " / " + zh
+	}
+}
+
 func Tools() []ToolDef {
+	return ToolsForLang("bilingual")
+}
+
+func ToolsForLang(lang string) []ToolDef {
 	ro := map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 	wr := map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
 	return []ToolDef{
 		{
 			Name:        "grg_plan",
-			Description: "Read-only release adaptation preview for a Unity 6 (6000.x) or Unreal Engine 5.x project.",
+			Description: loc(lang, "Read-only release adaptation preview for a Unity 6 (6000.x) or Unreal Engine 5.x project.", "只读预览 Unity 6 (6000.x) 或 Unreal Engine 5.x 工程的发布适配改动（不改文件）。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project":           map[string]any{"type": "string", "description": "Absolute path to Unity project root or UE .uproject/root."},
-					"encrypt_pak_index": map[string]any{"type": "boolean", "default": false, "description": "UE only: preview Pak-index encryption (requires existing 256-bit key)."},
+					"project":           map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
+					"encrypt_pak_index": map[string]any{"type": "boolean", "default": false, "description": loc(lang, "UE only: preview Pak-index encryption (requires existing 256-bit key).", "仅 UE：预览 Pak 索引加密（需已有 256 位密钥）。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -59,15 +90,14 @@ func Tools() []ToolDef {
 		},
 		{
 			Name: "grg_audit",
-			Description: "Read-only release readiness audit of a Unity 6 or UE 5.x project and optional packaged build directory. " +
-				"Never modifies inspected project/build files and never writes HTML/JSON report files; acquires the 0-byte " +
-				"host cooperative lock file writer.lock under SRG_LOCK_DIRECTORY (default <temp>/steam-release-guard-locks) " +
-				"on first call to serialize against concurrent write operations.",
+			Description: loc(lang,
+				"Read-only release readiness audit of a Unity 6 or UE 5.x project and optional packaged build directory. Never modifies inspected project/build files and never writes HTML/JSON report files; acquires the 0-byte host cooperative lock file writer.lock under SRG_LOCK_DIRECTORY on first call to serialize against concurrent write operations.",
+				"只读审计 Unity 6 或 UE 5.x 工程及可选打包目录。不修改工程或产物文件，也不落盘 HTML/JSON 报告；首次调用会在 SRG_LOCK_DIRECTORY 下创建 0 字节协作锁 writer.lock 防止并发脏读。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to Unity project root or UE .uproject/root."},
-					"build":   map[string]any{"type": "string", "description": "Optional packaged build directory (never the source project root)."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged build directory (never the source project root).", "可选打包产物目录（必须与源工程目录互斥）。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -76,11 +106,11 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_security_inspect",
-			Description: "Read-only static triage of C#/C++/INI/GDScript files for secret literals, client economy writes, cheat hooks, and authority clues.",
+			Description: loc(lang, "Read-only static triage of C#/C++/INI/GDScript/GML files for secret literals, client economy writes, cheat hooks, and authority clues.", "只读静态扫描 C#/C++/INI/GDScript/GML 源码中的明文密钥、客户端经济写入、作弊入口与权威校验线索。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to Unity or UE project root."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity or UE project root.", "Unity 或 UE 工程根目录绝对路径。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -89,12 +119,12 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_unity_inspect",
-			Description: "Read-only inspection of a Unity Windows build (PE/DLL imports, Managed vs IL2CPP indicators, metadata).",
+			Description: loc(lang, "Read-only inspection of a Unity Windows build (PE/DLL imports, Managed vs IL2CPP indicators, metadata).", "只读检查 Unity Windows 打包产物（PE/DLL 导入、Mono/IL2CPP 指标与 metadata）。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to Unity project root."},
-					"build":   map[string]any{"type": "string", "description": "Absolute path to packaged Unity Windows build directory."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity project root.", "Unity 工程根目录绝对路径。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Absolute path to packaged Unity Windows build directory.", "已打包的 Unity Windows 产物目录绝对路径。")},
 				},
 				"required":             []string{"project", "build"},
 				"additionalProperties": false,
@@ -103,14 +133,14 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_integrity_verify",
-			Description: "Read-only SHA-256 verification of a packaged build directory against an independently pinned manifest.",
+			Description: loc(lang, "Read-only SHA-256 verification of a packaged build directory against an independently pinned manifest.", "按外部固定可信 SHA-256 清单逐文件只读校验打包目录完整性。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"build":                    map[string]any{"type": "string", "description": "Absolute path to packaged build directory."},
-					"manifest":                 map[string]any{"type": "string", "description": "Absolute path to release manifest JSON."},
-					"build_id":                 map[string]any{"type": "string", "description": "Expected build identifier."},
-					"expected_manifest_sha256": map[string]any{"type": "string", "description": "Independently trusted 64-hex SHA-256 of the manifest file."},
+					"build":                    map[string]any{"type": "string", "description": loc(lang, "Absolute path to packaged build directory.", "已打包发布目录绝对路径。")},
+					"manifest":                 map[string]any{"type": "string", "description": loc(lang, "Absolute path to release manifest JSON.", "发布清单 JSON 文件绝对路径。")},
+					"build_id":                 map[string]any{"type": "string", "description": loc(lang, "Expected build identifier.", "预期构建号 build_id。")},
+					"expected_manifest_sha256": map[string]any{"type": "string", "description": loc(lang, "Independently trusted 64-hex SHA-256 of the manifest file.", "包外独立可信的 64 位清单 SHA-256。")},
 				},
 				"required":             []string{"build", "manifest", "build_id", "expected_manifest_sha256"},
 				"additionalProperties": false,
@@ -119,12 +149,12 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_unreal_plan",
-			Description: "Read-only preview of Unreal Engine 5.x container policy (pak-only / pak+iostore) and CryptoKeys config changes.",
+			Description: loc(lang, "Read-only preview of Unreal Engine 5.x container policy (pak-only / pak+iostore) and CryptoKeys config changes.", "只读预览 Unreal Engine 5.x 容器策略（pak-only / pak+iostore）与 CryptoKeys 配置变更。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to UE .uproject or project root."},
-					"config":  map[string]any{"type": "string", "description": "Absolute path to Unreal policy JSON (schema 2)."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to UE .uproject or project root.", "UE .uproject 或工程根目录绝对路径。")},
+					"config":  map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unreal policy JSON (schema 2).", "Unreal schema 2 策略配置 JSON 路径。")},
 				},
 				"required":             []string{"project", "config"},
 				"additionalProperties": false,
@@ -133,11 +163,11 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_godot_scan",
-			Description: "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.",
+			Description: loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to Godot project directory containing project.godot."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -146,12 +176,12 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_cocos_scan",
-			Description: "Read-only Cocos Creator 3.x / 4.x project scan and optional packaged build audit (Creator version, cc/env guards, Native Encrypt JS/.jsc & script-backup leak checks, Web boundary).",
+			Description: loc(lang, "Read-only Cocos Creator 3.x / 4.x project scan and optional packaged build audit (Creator version, cc/env guards, Native Encrypt JS/.jsc & script-backup leak checks, Web boundary).", "只读扫描 Cocos Creator 3.x / 4.x 工程及可选打包目录（核验 creator.version、cc/env 守卫、script-backup/.map/debug 泄露与 Native JSC/Web 边界）。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to Cocos Creator project root directory."},
-					"build":   map[string]any{"type": "string", "description": "Optional packaged Cocos build directory (must be separate from project root)."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged Cocos build directory (must be separate from project root).", "可选 Cocos 打包产物目录（必须与源工程目录互斥）。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -160,12 +190,12 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_gamemaker_scan",
-			Description: "Read-only GameMaker project scan and optional packaged build audit (.yyp IDEVersion vs Runtime, GML debug_mode/secrets, Included Files audit, data.win IFF VM vs YYC check).",
+			Description: loc(lang, "Read-only GameMaker project scan and optional packaged build audit (.yyp IDEVersion vs Runtime, GML debug_mode/secrets, Included Files audit, data.win IFF VM vs YYC check).", "只读扫描 GameMaker 工程及可选打包目录（解析 .yyp、区分 IDEVersion 与 Runtime、扫描 GML 与 datafiles 高危文件，并对 data.win/game.unx 做 IFF VM/YYC 指标检查）。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project": map[string]any{"type": "string", "description": "Absolute path to GameMaker project directory or .yyp file."},
-					"build":   map[string]any{"type": "string", "description": "Optional packaged GameMaker build directory (must be separate from project root)."},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to GameMaker project directory or .yyp file.", "GameMaker 工程目录或 .yyp 文件绝对路径。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -174,11 +204,11 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_backup_verify",
-			Description: "Read-only SHA-256 verification of a full project backup created by Game Release Guard.",
+			Description: loc(lang, "Read-only SHA-256 verification of a full project backup created by Game Release Guard.", "只读核验 Game Release Guard 生成的工程外完整备份 SHA-256 清单。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"backup": map[string]any{"type": "string", "description": "Absolute path to the backup folder containing srg-project-backup.json."},
+					"backup": map[string]any{"type": "string", "description": loc(lang, "Absolute path to the backup folder containing srg-project-backup.json.", "含 srg-project-backup.json 的备份目录绝对路径。")},
 				},
 				"required":             []string{"backup"},
 				"additionalProperties": false,
@@ -187,14 +217,14 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_backup",
-			Description: "Preview (default dry_run=true) or create (requires dry_run=false and confirm=true) a full verified project backup.",
+			Description: loc(lang, "Preview (default dry_run=true) or create (requires dry_run=false and confirm=true) a full verified project backup.", "预览（默认 dry_run=true）或在双门控（dry_run=false 且 confirm=true）下创建工程外完整校验备份。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"project":    map[string]any{"type": "string", "description": "Absolute path to source project directory."},
-					"backup_dir": map[string]any{"type": "string", "description": "Optional parent folder outside the project for the backup."},
-					"dry_run":    map[string]any{"type": "boolean", "default": true, "description": "Preview only when true (default)."},
-					"confirm":    map[string]any{"type": "boolean", "default": false, "description": "Explicit owner consent required when dry_run is false."},
+					"project":    map[string]any{"type": "string", "description": loc(lang, "Absolute path to source project directory.", "源工程目录绝对路径。")},
+					"backup_dir": map[string]any{"type": "string", "description": loc(lang, "Optional parent folder outside the project for the backup.", "可选工程外备份存放父目录。")},
+					"dry_run":    map[string]any{"type": "boolean", "default": true, "description": loc(lang, "Preview only when true (default).", "为 true 时仅预览不写盘（默认）。")},
+					"confirm":    map[string]any{"type": "boolean", "default": false, "description": loc(lang, "Explicit owner consent required when dry_run is false.", "dry_run=false 时必须显式置 true 确认写入。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -203,16 +233,16 @@ func Tools() []ToolDef {
 		},
 		{
 			Name:        "grg_stage",
-			Description: "Preview (default dry_run=true) or execute (requires dry_run=false and confirm=true) release staging and private symbol separation.",
+			Description: loc(lang, "Preview (default dry_run=true) or execute (requires dry_run=false and confirm=true) release staging and private symbol separation.", "预览（默认 dry_run=true）或执行（需 dry_run=false 且 confirm=true）发布暂存与私有调试符号分离。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"build":   map[string]any{"type": "string", "description": "Absolute path to raw packaged engine build directory."},
-					"release": map[string]any{"type": "string", "description": "Absolute path to a new empty release depot directory."},
-					"symbols": map[string]any{"type": "string", "description": "Absolute path to a new empty private symbols directory."},
-					"project": map[string]any{"type": "string", "description": "Optional source project root to enforce disjointness."},
-					"dry_run": map[string]any{"type": "boolean", "default": true, "description": "Preview only when true (default)."},
-					"confirm": map[string]any{"type": "boolean", "default": false, "description": "Explicit owner consent required when dry_run is false."},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Absolute path to raw packaged engine build directory.", "引擎原始打包目录绝对路径。")},
+					"release": map[string]any{"type": "string", "description": loc(lang, "Absolute path to a new empty release depot directory.", "新建或空的公开发布目标目录绝对路径。")},
+					"symbols": map[string]any{"type": "string", "description": loc(lang, "Absolute path to a new empty private symbols directory.", "新建或空的私有符号目标目录绝对路径。")},
+					"project": map[string]any{"type": "string", "description": loc(lang, "Optional source project root to enforce disjointness.", "可选源工程目录，用于校验路径互不嵌套。")},
+					"dry_run": map[string]any{"type": "boolean", "default": true, "description": loc(lang, "Preview only when true (default).", "为 true 时仅预览不写盘（默认）。")},
+					"confirm": map[string]any{"type": "boolean", "default": false, "description": loc(lang, "Explicit owner consent required when dry_run is false.", "dry_run=false 时必须显式置 true 确认写入。")},
 				},
 				"required":             []string{"build", "release", "symbols"},
 				"additionalProperties": false,
@@ -584,7 +614,7 @@ func errPayload(err error) map[string]any {
 	return map[string]any{"status": "ERROR", "code": code, "error": err.Error()}
 }
 
-func handleOne(msg any) map[string]any {
+func handleOne(msg any, lang string) map[string]any {
 	m, ok := msg.(map[string]any)
 	if !ok {
 		return map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid JSON-RPC 2.0 Request."}}
@@ -618,7 +648,7 @@ func handleOne(msg any) map[string]any {
 	case "ping":
 		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{}}
 	case "tools/list":
-		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"tools": Tools()}}
+		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"tools": ToolsForLang(lang)}}
 	case "tools/call":
 		toolName, ok := params["name"].(string)
 		if !ok || toolName == "" {
@@ -653,13 +683,18 @@ func handleOne(msg any) map[string]any {
 
 // HandlePayload processes one decoded JSON value (single object or JSON-RPC batch array).
 func HandlePayload(val any) any {
+	return HandlePayloadWithLang(val, "bilingual")
+}
+
+// HandlePayloadWithLang processes one decoded JSON value using the chosen tool description language.
+func HandlePayloadWithLang(val any, lang string) any {
 	if arr, isArr := val.([]any); isArr {
 		if len(arr) == 0 {
 			return map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: empty batch."}}
 		}
 		var replies []map[string]any
 		for _, item := range arr {
-			if r := handleOne(item); r != nil {
+			if r := handleOne(item, lang); r != nil {
 				replies = append(replies, r)
 			}
 		}
@@ -668,7 +703,7 @@ func HandlePayload(val any) any {
 		}
 		return replies
 	}
-	if r := handleOne(val); r != nil {
+	if r := handleOne(val, lang); r != nil {
 		return r
 	}
 	return nil
@@ -738,8 +773,14 @@ func writeMessage(w io.Writer, payload any, framing string) error {
 	return err
 }
 
-// ServeStdio runs the JSON-RPC 2.0 MCP server loop over r and w until EOF.
+// ServeStdio runs the JSON-RPC 2.0 MCP server loop over r and w until EOF (bilingual descriptions by default).
 func ServeStdio(r io.Reader, w io.Writer) error {
+	return ServeStdioWithLang(r, w, "")
+}
+
+// ServeStdioWithLang runs the MCP stdio server with the requested tool description language (bilingual, zh, en).
+func ServeStdioWithLang(r io.Reader, w io.Writer, lang string) error {
+	normLang := normalizeLang(lang)
 	br := bufio.NewReader(r)
 	for {
 		val, framing, eof := readMessage(br)
@@ -754,7 +795,7 @@ func ServeStdio(r io.Reader, w io.Writer) error {
 			}, framing)
 			continue
 		}
-		if resp := HandlePayload(val); resp != nil {
+		if resp := HandlePayloadWithLang(val, normLang); resp != nil {
 			if err := writeMessage(w, resp, framing); err != nil {
 				return err
 			}

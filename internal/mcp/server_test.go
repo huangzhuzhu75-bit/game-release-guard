@@ -121,6 +121,23 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 		if len(tools) != 12 {
 			t.Fatalf("expected 12 tools, got %d", len(tools))
 		}
+		firstDesc, _ := tools[0].(map[string]any)["description"].(string)
+		if !strings.Contains(firstDesc, " / ") || !strings.Contains(firstDesc, "只读") {
+			t.Fatalf("expected bilingual default MCP description, got %q", firstDesc)
+		}
+	}
+
+	// Verify explicit --lang zh and --lang en tool descriptions
+	zhTools := ToolsForLang("zh")
+	enTools := ToolsForLang("en")
+	if len(zhTools) != 12 || len(enTools) != 12 {
+		t.Fatalf("expected 12 tools for zh/en")
+	}
+	if strings.Contains(zhTools[0].Description, " / ") || !strings.Contains(zhTools[0].Description, "只读") {
+		t.Fatalf("expected pure zh description, got %q", zhTools[0].Description)
+	}
+	if strings.Contains(enTools[0].Description, "只读") {
+		t.Fatalf("expected pure en description, got %q", enTools[0].Description)
 	}
 
 	// 2) Content-Length framed transport

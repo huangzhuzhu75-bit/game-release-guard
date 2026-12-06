@@ -1,3 +1,5 @@
+[简体中文](unity.md) | [English](unity.en.md)
+
 # Unity 6 安全开发与加固
 
 只在 Unity 工程加载，行为与备份规则沿用核心 Skill。优先读取完整 ProjectVersion、Packages 锁文件、asmdef、构建脚本与 Build Profiles；下面菜单以 Unity 6 为基线，不迁移或升级用户工程。

@@ -9,13 +9,15 @@ host cooperative lock writer.lock under SRG_LOCK_DIRECTORY on first use.
 """
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import __version__, core, project_backup, staging
+from . import __version__, core, engines_scan, project_backup, staging
 from .advanced import binary, integrity, security, unreal
 from .operations import GuardError, Operation
 from .protection._io import Rejected
@@ -26,16 +28,34 @@ DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "game-release-guard"
 
 
-def _tool_definitions() -> list[dict[str, Any]]:
+def _normalize_lang(lang: str = "") -> str:
+    val = (lang or os.environ.get("GRG_LANG", "")).strip().lower()
+    if val in ("zh", "zh-cn", "zh_cn", "cn"):
+        return "zh"
+    if val in ("en", "en-us", "en_us"):
+        return "en"
+    return "bilingual"
+
+
+def _loc(lang: str, en: str, zh: str) -> str:
+    mode = _normalize_lang(lang)
+    if mode == "zh":
+        return zh
+    if mode == "en":
+        return en
+    return f"{en} / {zh}"
+
+
+def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
     return [
         {
             "name": "grg_plan",
-            "description": "Read-only release adaptation preview for a Unity 6 (6000.x) or Unreal Engine 5.x project.",
+            "description": _loc(lang, "Read-only release adaptation preview for a Unity 6 (6000.x) or Unreal Engine 5.x project.", "只读预览 Unity 6 (6000.x) 或 Unreal Engine 5.x 工程的发布适配改动（不改文件）。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to Unity project root or UE .uproject/root."},
-                    "encrypt_pak_index": {"type": "boolean", "default": False, "description": "UE only: preview Pak-index encryption (requires existing 256-bit key)."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
+                    "encrypt_pak_index": {"type": "boolean", "default": False, "description": _loc(lang, "UE only: preview Pak-index encryption (requires existing 256-bit key).", "仅 UE：预览 Pak 索引加密（需已有 256 位密钥）。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -44,17 +64,19 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_audit",
-            "description": (
+            "description": _loc(
+                lang,
                 "Read-only release readiness audit of a Unity 6 or UE 5.x project and optional packaged build directory. "
                 "Never modifies inspected project/build files and never writes HTML/JSON report files; acquires the 0-byte "
                 "host cooperative lock file writer.lock under SRG_LOCK_DIRECTORY (default <temp>/steam-release-guard-locks) "
-                "on first call to serialize against concurrent write operations."
+                "on first call to serialize against concurrent write operations.",
+                "只读审计 Unity 6 或 UE 5.x 工程及可选打包目录。不修改工程或产物文件，也不落盘 HTML/JSON 报告；首次调用会在 SRG_LOCK_DIRECTORY 下创建 0 字节协作锁 writer.lock 防止并发脏读。",
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to Unity project root or UE .uproject/root."},
-                    "build": {"type": "string", "description": "Optional packaged build directory (never the source project root)."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
+                    "build": {"type": "string", "description": _loc(lang, "Optional packaged build directory (never the source project root).", "可选打包产物目录（必须与源工程目录互斥）。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -63,11 +85,11 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_security_inspect",
-            "description": "Read-only static triage of C#/C++/INI files for secret literals, client economy writes, cheat hooks, and authority clues.",
+            "description": _loc(lang, "Read-only static triage of C#/C++/INI/GDScript/GML files for secret literals, client economy writes, cheat hooks, and authority clues.", "只读静态扫描 C#/C++/INI/GDScript/GML 源码中的明文密钥、客户端经济写入、作弊入口与权威校验线索。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to Unity or UE project root."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity or UE project root.", "Unity 或 UE 工程根目录绝对路径。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -76,12 +98,12 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_unity_inspect",
-            "description": "Read-only inspection of a Unity Windows build (PE/DLL imports, Managed vs IL2CPP indicators, metadata).",
+            "description": _loc(lang, "Read-only inspection of a Unity Windows build (PE/DLL imports, Managed vs IL2CPP indicators, metadata).", "只读检查 Unity Windows 打包产物（PE/DLL 导入、Mono/IL2CPP 指标与 metadata）。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to Unity project root."},
-                    "build": {"type": "string", "description": "Absolute path to packaged Unity Windows build directory."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity project root.", "Unity 工程根目录绝对路径。")},
+                    "build": {"type": "string", "description": _loc(lang, "Absolute path to packaged Unity Windows build directory.", "已打包的 Unity Windows 产物目录绝对路径。")},
                 },
                 "required": ["project", "build"],
                 "additionalProperties": False,
@@ -90,14 +112,14 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_integrity_verify",
-            "description": "Read-only SHA-256 verification of a packaged build directory against an independently pinned manifest.",
+            "description": _loc(lang, "Read-only SHA-256 verification of a packaged build directory against an independently pinned manifest.", "按外部固定可信 SHA-256 清单逐文件只读校验打包目录完整性。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "build": {"type": "string", "description": "Absolute path to packaged build directory."},
-                    "manifest": {"type": "string", "description": "Absolute path to release manifest JSON."},
-                    "build_id": {"type": "string", "description": "Expected build identifier."},
-                    "expected_manifest_sha256": {"type": "string", "description": "Independently trusted 64-hex SHA-256 of the manifest file."},
+                    "build": {"type": "string", "description": _loc(lang, "Absolute path to packaged build directory.", "已打包发布目录绝对路径。")},
+                    "manifest": {"type": "string", "description": _loc(lang, "Absolute path to release manifest JSON.", "发布清单 JSON 文件绝对路径。")},
+                    "build_id": {"type": "string", "description": _loc(lang, "Expected build identifier.", "预期构建号 build_id。")},
+                    "expected_manifest_sha256": {"type": "string", "description": _loc(lang, "Independently trusted 64-hex SHA-256 of the manifest file.", "包外独立可信的 64 位清单 SHA-256。")},
                 },
                 "required": ["build", "manifest", "build_id", "expected_manifest_sha256"],
                 "additionalProperties": False,
@@ -106,12 +128,12 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_unreal_plan",
-            "description": "Read-only preview of Unreal Engine 5.x container policy (pak-only / pak+iostore) and CryptoKeys config changes.",
+            "description": _loc(lang, "Read-only preview of Unreal Engine 5.x container policy (pak-only / pak+iostore) and CryptoKeys config changes.", "只读预览 Unreal Engine 5.x 容器策略（pak-only / pak+iostore）与 CryptoKeys 配置变更。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to UE .uproject or project root."},
-                    "config": {"type": "string", "description": "Absolute path to Unreal policy JSON (schema 2)."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to UE .uproject or project root.", "UE .uproject 或工程根目录绝对路径。")},
+                    "config": {"type": "string", "description": _loc(lang, "Absolute path to Unreal policy JSON (schema 2).", "Unreal schema 2 策略配置 JSON 路径。")},
                 },
                 "required": ["project", "config"],
                 "additionalProperties": False,
@@ -120,11 +142,39 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_godot_scan",
-            "description": "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.",
+            "description": _loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to Godot project directory containing project.godot."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
+                },
+                "required": ["project"],
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
+            "name": "grg_cocos_scan",
+            "description": _loc(lang, "Read-only Cocos Creator 3.x / 4.x project scan and optional packaged build audit (Creator version, cc/env guards, Native Encrypt JS/.jsc & script-backup leak checks, Web boundary).", "只读扫描 Cocos Creator 3.x / 4.x 工程及可选打包目录（核验 creator.version、cc/env 守卫、script-backup/.map/debug 泄露与 Native JSC/Web 边界）。"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
+                    "build": {"type": "string", "description": _loc(lang, "Optional packaged Cocos build directory (must be separate from project root).", "可选 Cocos 打包产物目录（必须与源工程目录互斥）。")},
+                },
+                "required": ["project"],
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
+            "name": "grg_gamemaker_scan",
+            "description": _loc(lang, "Read-only GameMaker project scan and optional packaged build audit (.yyp IDEVersion vs Runtime, GML debug_mode/secrets, Included Files audit, data.win IFF VM vs YYC check).", "只读扫描 GameMaker 工程及可选打包目录（解析 .yyp、区分 IDEVersion 与 Runtime、扫描 GML 与 datafiles 高危文件，并对 data.win/game.unx 做 IFF VM/YYC 指标检查）。"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to GameMaker project directory or .yyp file.", "GameMaker 工程目录或 .yyp 文件绝对路径。")},
+                    "build": {"type": "string", "description": _loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -133,11 +183,11 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_backup_verify",
-            "description": "Read-only SHA-256 verification of a full project backup created by Game Release Guard.",
+            "description": _loc(lang, "Read-only SHA-256 verification of a full project backup created by Game Release Guard.", "只读核验 Game Release Guard 生成的工程外完整备份 SHA-256 清单。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "backup": {"type": "string", "description": "Absolute path to the backup folder containing srg-project-backup.json."},
+                    "backup": {"type": "string", "description": _loc(lang, "Absolute path to the backup folder containing srg-project-backup.json.", "含 srg-project-backup.json 的备份目录绝对路径。")},
                 },
                 "required": ["backup"],
                 "additionalProperties": False,
@@ -146,14 +196,14 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_backup",
-            "description": "Preview (default dry_run=true) or create (requires dry_run=false and confirm=true) a full verified project backup.",
+            "description": _loc(lang, "Preview (default dry_run=true) or create (requires dry_run=false and confirm=true) a full verified project backup.", "预览（默认 dry_run=true）或在双门控（dry_run=false 且 confirm=true）下创建工程外完整校验备份。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project": {"type": "string", "description": "Absolute path to source project directory."},
-                    "backup_dir": {"type": "string", "description": "Optional parent folder outside the project for the backup."},
-                    "dry_run": {"type": "boolean", "default": True, "description": "Preview only when true (default)."},
-                    "confirm": {"type": "boolean", "default": False, "description": "Explicit owner consent required when dry_run is false."},
+                    "project": {"type": "string", "description": _loc(lang, "Absolute path to source project directory.", "源工程目录绝对路径。")},
+                    "backup_dir": {"type": "string", "description": _loc(lang, "Optional parent folder outside the project for the backup.", "可选工程外备份存放父目录。")},
+                    "dry_run": {"type": "boolean", "default": True, "description": _loc(lang, "Preview only when true (default).", "为 true 时仅预览不写盘（默认）。")},
+                    "confirm": {"type": "boolean", "default": False, "description": _loc(lang, "Explicit owner consent required when dry_run is false.", "dry_run=false 时必须显式置 true 确认写入。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -162,16 +212,16 @@ def _tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "grg_stage",
-            "description": "Preview (default dry_run=true) or execute (requires dry_run=false and confirm=true) release staging and private symbol separation.",
+            "description": _loc(lang, "Preview (default dry_run=true) or execute (requires dry_run=false and confirm=true) release staging and private symbol separation.", "预览（默认 dry_run=true）或执行（需 dry_run=false 且 confirm=true）发布暂存与私有调试符号分离。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "build": {"type": "string", "description": "Absolute path to raw packaged engine build directory."},
-                    "release": {"type": "string", "description": "Absolute path to a new empty release depot directory."},
-                    "symbols": {"type": "string", "description": "Absolute path to a new empty private symbols directory."},
-                    "project": {"type": "string", "description": "Optional source project root to enforce disjointness."},
-                    "dry_run": {"type": "boolean", "default": True, "description": "Preview only when true (default)."},
-                    "confirm": {"type": "boolean", "default": False, "description": "Explicit owner consent required when dry_run is false."},
+                    "build": {"type": "string", "description": _loc(lang, "Absolute path to raw packaged engine build directory.", "引擎原始打包目录绝对路径。")},
+                    "release": {"type": "string", "description": _loc(lang, "Absolute path to a new empty release depot directory.", "新建或空的公开发布目标目录绝对路径。")},
+                    "symbols": {"type": "string", "description": _loc(lang, "Absolute path to a new empty private symbols directory.", "新建或空的私有符号目标目录绝对路径。")},
+                    "project": {"type": "string", "description": _loc(lang, "Optional source project root to enforce disjointness.", "可选源工程目录，用于校验路径互不嵌套。")},
+                    "dry_run": {"type": "boolean", "default": True, "description": _loc(lang, "Preview only when true (default).", "为 true 时仅预览不写盘（默认）。")},
+                    "confirm": {"type": "boolean", "default": False, "description": _loc(lang, "Explicit owner consent required when dry_run is false.", "dry_run=false 时必须显式置 true 确认写入。")},
                 },
                 "required": ["build", "release", "symbols"],
                 "additionalProperties": False,
@@ -312,6 +362,14 @@ def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str,
                 "findings": [asdict(f) for f in scanned.findings],
             }, False
 
+        if name == "grg_cocos_scan":
+            res = engines_scan.scan_cocos(_require_str(args, "project"), _optional_str(args, "build"))
+            return res, False
+
+        if name == "grg_gamemaker_scan":
+            res = engines_scan.scan_gamemaker(_require_str(args, "project"), _optional_str(args, "build"))
+            return res, False
+
         if name == "grg_backup_verify":
             res = project_backup.verify(Path(_require_str(args, "backup")), operation=op)
             return {"status": res.get("status", "VERIFIED"), "result": res}, False
@@ -352,7 +410,7 @@ def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str,
         return {"status": "ERROR", "code": code, "error": str(err)}, True
 
 
-def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
+def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 request/notification. Returns response dict or None for notifications."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return {
@@ -387,7 +445,7 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _tool_definitions(lang)}}
 
     if method == "tools/call":
         if not isinstance(params, dict) or not isinstance(params.get("name"), str):
@@ -421,7 +479,7 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def handle_payload(payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+def handle_payload(payload: Any, lang: str = "bilingual") -> dict[str, Any] | list[dict[str, Any]] | None:
     """Process one JSON-RPC 2.0 request/notification or JSON-RPC batch array."""
     if isinstance(payload, list):
         if not payload:
@@ -432,11 +490,11 @@ def handle_payload(payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None
             }
         replies: list[dict[str, Any]] = []
         for item in payload:
-            reply = handle_message(item)
+            reply = handle_message(item, lang=lang)
             if reply is not None:
                 replies.append(reply)
         return replies if replies else None
-    return handle_message(payload)
+    return handle_message(payload, lang=lang)
 
 
 def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
@@ -481,9 +539,10 @@ def _write_message(stream, payload: dict[str, Any] | list[dict[str, Any]], frami
     stream.flush()
 
 
-def serve_stdio(stdin=None, stdout=None) -> int:
+def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
     in_stream = stdin if stdin is not None else sys.stdin.buffer
     out_stream = stdout if stdout is not None else sys.stdout.buffer
+    norm_lang = _normalize_lang(lang)
     while True:
         msg, framing, eof = _read_message(in_stream)
         if eof:
@@ -495,13 +554,16 @@ def serve_stdio(stdin=None, stdout=None) -> int:
                 framing,
             )
             continue
-        response = handle_payload(msg)
+        response = handle_payload(msg, lang=norm_lang)
         if response is not None:
             _write_message(out_stream, response, framing)
 
 
-def main() -> int:
-    return serve_stdio()
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Game Release Guard local MCP stdio server")
+    ap.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language")
+    args = ap.parse_args(argv)
+    return serve_stdio(lang=args.lang)
 
 
 if __name__ == "__main__":
