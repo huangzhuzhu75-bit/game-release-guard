@@ -15,7 +15,7 @@
 
 **v0.8.1 · All Five Engines Zero-Python Single Binary (`grg`) + Bilingual Offline Local Console + Bilingual Five-Engine AI Skill (17 Files) + 12-Tool Bilingual Local MCP (Go & Python Parity).** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, no Python or external DLLs needed) to launch the dark offline Web UI (`127.0.0.1` loopback-only, CSRF token protection, instant ZH/EN switch, 5 workspaces covering all five engines), run full CLI workflows (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `build-script`, `audit --report-dir`, and legacy schema-2 backup restore), or connect the 12-tool bilingual local MCP server (`grg mcp [--lang bilingual|zh|en]` and compatible `python -m steam_release_guard mcp` both at 12 tools & `0.8.1`); custom Godot AES export-template source compilation remains provided via the compatible legacy Python pipeline. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
-[Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
+[Anti-RE Architecture](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
 
 ## Core capabilities (Three Delivery Lines)
 
@@ -27,6 +27,20 @@
 | **Cocos Creator & GameMaker Native Read-Only Audit + Skills** | Native `grg cocos scan` / `grg gamemaker scan` and MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator version, `cc/env`, `script-backup` leaks, Native JSC/Web boundary, `.yyp`, `Included Files`, and `data.win` IFF VM/YYC checks) plus AI Skill guidance; no local automated encryptor. |
 
 **Use any line standalone or together.** The AI Skill needs no Python; local toolkit and MCP server require Python 3.10+.
+
+<a id="anti-re"></a>
+## How We Defend Against Reverse Engineering (RE)
+
+Starting from the four most common reverse-engineering and leak vectors, Game Release Guard applies **four offline defense-in-depth layers** across five game engines to raise decompilation, extraction, symbol/key leak, and tampering costs — while keeping security boundaries transparent:
+
+![Game Release Guard — Anti-Reverse-Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
+
+<details open>
+<summary><strong>Detailed 5-Engine Defense &amp; Security Boundary Mindmap (Crisp Vector SVG, click to collapse)</strong></summary>
+
+![Game Release Guard Anti-Reverse-Engineering Defense Map](docs/assets/anti-re-mindmap-en.svg)
+
+</details>
 
 <a id="quick-start"></a>
 ## 30-second quick start

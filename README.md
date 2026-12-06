@@ -15,7 +15,7 @@
 
 **v0.8.1 · 五引擎全覆盖零 Python 单文件原生版 (`grg`) + 中英双语离线控制台 + 中英双语五引擎 AI Skill（17 文件）+ 12 工具双语本地 MCP（Go / Python 全对齐）。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 7–8 MB，无需安装 Python 或任何运行库/DLL）即可双击打开离线深色控制台（`127.0.0.1` 仅本机监听、CSRF 令牌校验、中/英即时切换、5 大工作区覆盖全部五大引擎）、运行全套 CLI（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`**、**GameMaker `gamemaker scan`**、`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 12 工具双语本地 MCP（`grg mcp [--lang bilingual|zh|en]` 与兼容 `python -m steam_release_guard mcp` 同为 12 工具与 `0.8.1`）；自定义 Godot AES 导出模板源码编译仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
 
-[快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
+[对抗逆向架构](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
 
 ## 核心功能（三条交付线）
 
@@ -27,6 +27,20 @@
 | **Cocos Creator & GameMaker 原生只读审计 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 与 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（只读识别版本、`cc/env`、`script-backup` 泄露、Native JSC/Web 边界、`.yyp`、`Included Files` 与 `data.win` IFF VM/YYC 指标）+ AI Skill 指引；不提供本地自动化加密器。 |
 
 **三条线可按需单用或组合。** 只用 AI 指引不需要 Python；启用本地工具或 MCP 需要已有 Python 3.10+。
+
+<a id="anti-re"></a>
+## 我们如何对抗逆向工程（RE）
+
+从攻击者最常用的四类逆向与泄露手段出发，Game Release Guard 在本地离线通过**四层纵深防线**逐层提高反编译、解包提取、符号/密钥泄露与文件篡改的成本，并明确标出诚实安全边界（不做“不可破解”夸大宣传）：
+
+![Game Release Guard — Anti-Reverse-Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
+
+<details open>
+<summary><strong>五引擎防线与诚实安全边界详细思维导图（高清矢量 SVG，点击可收起）</strong></summary>
+
+![Game Release Guard 对抗逆向工程纵深防线全景图](docs/assets/anti-re-mindmap-zh.svg)
+
+</details>
 
 <a id="quick-start"></a>
 ## 30 秒快速开始
