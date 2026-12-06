@@ -889,6 +889,7 @@ func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 		sha   string
 	}
 	expected := map[string]expEntry{}
+	expectedPaths := map[string]bool{}
 	for _, rf := range rawFiles {
 		fm, ok := rf.(map[string]any)
 		if !ok {
@@ -907,8 +908,12 @@ func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Duplicate file entry in manifest: "+p)
 		}
 		expected[p] = expEntry{path: p, bytes: sz, sha: strings.ToLower(sha)}
+		expectedPaths[p] = true
 	}
 
+	if err := checkExactDistInventory(distDir, expectedPaths); err != nil {
+		return nil, err
+	}
 	actualPaths, err := guard.WalkFiles(distDir, nil)
 	if err != nil {
 		return nil, err

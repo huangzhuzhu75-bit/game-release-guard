@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,60 @@ import (
 )
 
 var reResolution = regexp.MustCompile(`^[1-9][0-9]{0,3}x[1-9][0-9]{0,3}$`)
+
+// launchAfterHashHook is nil in production and used only by unit tests to inject
+// deterministic race-window files/directories right between hashing and pre-spawn gate.
+var launchAfterHashHook func(distDir string)
+
+// checkExactDistInventory walks distDir and verifies that BOTH files and
+// subdirectories match the exact manifest inventory (rejecting any symlink,
+// junction, special file, extra file, missing file, or unexpected subdirectory).
+func checkExactDistInventory(distDir string, expectedFiles map[string]bool) error {
+	expectedDirs := map[string]bool{}
+	for p := range expectedFiles {
+		for dir := filepath.ToSlash(filepath.Dir(p)); dir != "." && dir != "/" && dir != ""; dir = filepath.ToSlash(filepath.Dir(dir)) {
+			expectedDirs[dir] = true
+		}
+	}
+	foundFiles := 0
+	err := filepath.WalkDir(distDir, func(fp string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Cannot inspect distribution entry: "+fp)
+		}
+		if fp == distDir {
+			return nil
+		}
+		rel, err := filepath.Rel(distDir, fp)
+		if err != nil {
+			return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Invalid distribution entry path: "+fp)
+		}
+		posix := filepath.ToSlash(rel)
+		if d.Type()&os.ModeSymlink != 0 || guard.IsLinked(fp) {
+			return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Refusing symlink or junction in distribution directory: "+posix)
+		}
+		if d.IsDir() {
+			if !expectedDirs[posix] {
+				return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Unexpected subdirectory in distribution directory: "+posix)
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Unsupported special file in distribution directory: "+posix)
+		}
+		if !expectedFiles[posix] {
+			return guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Unexpected extra file in distribution directory: "+posix)
+		}
+		foundFiles++
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if foundFiles != len(expectedFiles) {
+		return guard.NewCodedError("RELEASE_FILE_MISSING", "One or more signed files are missing from distribution directory.")
+	}
+	return nil
+}
 
 // LaunchReleaseOptions configures zero-Python native verify-then-launch of a
 // signed Godot distribution directory with OS-level TOCTOU file-handle locks.
@@ -253,6 +308,7 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 		sha   string
 	}
 	expected := map[string]expEntry{}
+	expectedPaths := map[string]bool{}
 	var expectedOrder []string
 	for _, rf := range rawFiles {
 		fm, ok := rf.(map[string]any)
@@ -272,6 +328,7 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 			return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Duplicate file entry in manifest: "+p)
 		}
 		expected[p] = expEntry{path: p, bytes: sz, sha: strings.ToLower(sha)}
+		expectedPaths[p] = true
 		expectedOrder = append(expectedOrder, p)
 	}
 	sort.Strings(expectedOrder)
@@ -292,6 +349,9 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 	}
 	held = append(held, dirH)
 
+	if err := checkExactDistInventory(distDir, expectedPaths); err != nil {
+		return nil, err
+	}
 	actualPaths, err := guard.WalkFiles(distDir, nil)
 	if err != nil {
 		return nil, err
@@ -385,6 +445,16 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
+	}
+
+	if launchAfterHashHook != nil {
+		launchAfterHashHook(distDir)
+	}
+	// Re-audit FULL directory inventory (files AND subdirectories) right AFTER hashing
+	// and BEFORE writing runtime-gate.json or spawning the game process, closing the
+	// hashing-window race against planted DLLs/configs/subdirectories.
+	if err := checkExactDistInventory(distDir, expectedPaths); err != nil {
+		return nil, err
 	}
 
 	// Resolve target game executable strictly inside verified manifest inventory
@@ -489,19 +559,9 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 	// 8) Strictly release all held handles AFTER process exit (LIFO)
 	releaseAll()
 
-	// Re-verify distribution directory still has exact manifest inventory after exit
-	postFiles, err := guard.WalkFiles(distDir, nil)
-	if err != nil {
+	// Re-verify distribution directory still has exact manifest inventory (files AND subdirectories) after exit
+	if err := checkExactDistInventory(distDir, expectedPaths); err != nil {
 		return nil, err
-	}
-	if len(postFiles) != len(expected) {
-		return nil, guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Distribution directory file count changed after process exit.")
-	}
-	for _, fp := range postFiles {
-		rel, _ := filepath.Rel(distDir, fp)
-		if _, ok := expected[filepath.ToSlash(rel)]; !ok {
-			return nil, guard.NewCodedError("RELEASE_CANDIDATE_DIRTY", "Distribution directory changed after process exit: "+filepath.ToSlash(rel))
-		}
 	}
 
 	var logSha string

@@ -437,4 +437,63 @@ func TestGDMaimStageVerifyAndLaunchTOCTOU(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(evBad, "runtime-gate.json")); err == nil {
 		t.Fatalf("runtime-gate.json must NOT be written when verification fails")
 	}
+
+	// Restore valid PCK, then test: (a) empty subdirectory rejected by Verify & Launch,
+	// (b) file planted during hashing window before gate rejected with zero gate receipt,
+	// (c) empty subdir planted during hashing window before gate rejected with zero gate receipt.
+	_ = os.WriteFile(filepath.Join(dist, "game.pck"), pckData, 0o644)
+	emptySub := filepath.Join(dist, "unexpected-empty-dir")
+	_ = os.MkdirAll(emptySub, 0o755)
+	if _, err := VerifyRelease(VerifyReleaseOptions{
+		DistDir: dist, ManifestPath: manPath, SignaturePath: sigPath, TrustedPublicKeyPath: pubPath,
+	}); err == nil {
+		t.Fatalf("VerifyRelease must reject unexpected empty subdirectory")
+	}
+	evSub := filepath.Join(tmp, "launch-ev-subdir")
+	if _, err := LaunchRelease(LaunchReleaseOptions{
+		DistDir: dist, ManifestPath: manPath, SignaturePath: sigPath, TrustedPublicKeyPath: pubPath,
+		ExeRelativePath: exeName, EvidenceDir: evSub, ExtraArgs: []string{"-test.run=^$"},
+	}); err == nil {
+		t.Fatalf("LaunchRelease must reject unexpected empty subdirectory before spawning")
+	}
+	if _, err := os.Stat(filepath.Join(evSub, "runtime-gate.json")); err == nil {
+		t.Fatalf("runtime-gate.json must NOT be written when empty subdir exists")
+	}
+	_ = os.Remove(emptySub)
+
+	// Planted DLL right after hashing, before gate & spawn
+	evRaceFile := filepath.Join(tmp, "launch-ev-race-file")
+	launchAfterHashHook = func(d string) {
+		_ = os.WriteFile(filepath.Join(d, "planted.dll"), []byte("EVIL"), 0o644)
+	}
+	_, errRaceFile := LaunchRelease(LaunchReleaseOptions{
+		DistDir: dist, ManifestPath: manPath, SignaturePath: sigPath, TrustedPublicKeyPath: pubPath,
+		ExeRelativePath: exeName, EvidenceDir: evRaceFile, ExtraArgs: []string{"-test.run=^$"},
+	})
+	launchAfterHashHook = nil
+	_ = os.Remove(filepath.Join(dist, "planted.dll"))
+	if errRaceFile == nil {
+		t.Fatalf("LaunchRelease must reject DLL planted between hashing and pre-spawn gate")
+	}
+	if _, err := os.Stat(filepath.Join(evRaceFile, "runtime-gate.json")); err == nil {
+		t.Fatalf("runtime-gate.json must NOT be written when DLL planted in pre-spawn window")
+	}
+
+	// Planted empty subdirectory right after hashing, before gate & spawn
+	evRaceDir := filepath.Join(tmp, "launch-ev-race-dir")
+	launchAfterHashHook = func(d string) {
+		_ = os.MkdirAll(filepath.Join(d, "race-subdir"), 0o755)
+	}
+	_, errRaceDir := LaunchRelease(LaunchReleaseOptions{
+		DistDir: dist, ManifestPath: manPath, SignaturePath: sigPath, TrustedPublicKeyPath: pubPath,
+		ExeRelativePath: exeName, EvidenceDir: evRaceDir, ExtraArgs: []string{"-test.run=^$"},
+	})
+	launchAfterHashHook = nil
+	_ = os.Remove(filepath.Join(dist, "race-subdir"))
+	if errRaceDir == nil {
+		t.Fatalf("LaunchRelease must reject empty subdir planted between hashing and pre-spawn gate")
+	}
+	if _, err := os.Stat(filepath.Join(evRaceDir, "runtime-gate.json")); err == nil {
+		t.Fatalf("runtime-gate.json must NOT be written when empty subdir planted in pre-spawn window")
+	}
 }

@@ -33,7 +33,7 @@
    - `grg godot plan` / `grg godot build`：隔离副本导出 Windows PCK v3/v4（支持外部固定版本号 Ed25519 签名 `GRG_RELEASE_SIGNING_SEED_HEX` / `GRG_RELEASE_SIGNING_KEY_VERSION`，严禁临时生成密钥），支持加密/明文 PCK 检查、探针核验，以及通过 `--gdmaim-archive <gdmaim-0.4.0.zip>` 原生启用 **GDMaim 0.4.0 GDScript 符号混淆**（校验固定归档与 `gdbc` DLL 哈希、白名单保护、私有 `.gd.map` 落盘与无泄漏检查）。
    - `grg godot pck-inspect`：纯 Go `crypto/aes` 跨平台解析 PCK v3/v4（支持 `--exclude` 过滤）。
    - `grg godot verify`：读取**包外独立保存的可信公钥**（`--trusted-public-key`），离线按原样区分大小写核对 Ed25519 签名、签名版本、清单及每个分发文件的大小与 SHA-256（拒绝包内/包旁公钥）。构建生成的 `release-public.json` 会额外绑定当次 `manifest_sha256`、`build_id` 与 `plan_sha256`；如需保存**长期跨版本可信公钥**，请只保留 `public_key_hex` 和 `signer_version`。
-   - `grg godot launch`：原生零 Python / 零外部 DLL 的**逐次签验后启动**（Windows 通过 `FILE_SHARE_READ` 句柄锁定所有分发文件直至游戏进程退出，Unix 使用 `O_NOFOLLOW` 只读文件描述符防 TOCTOU，先落盘 `runtime-gate.json` 再启动游戏进程）。
+   - `grg godot launch`：原生零 Python / 零外部 DLL 的**逐次签验后启动**（Windows 通过 `FILE_SHARE_READ` 句柄锁定所有分发文件直至游戏进程退出，Unix 使用 `O_NOFOLLOW` 只读文件描述符防 TOCTOU；在哈希完成后、写 `runtime-gate.json` 与拉起进程前以及游戏退出后均重新清点全部文件与子目录，多出任意文件或空子目录即以退出码 2 拒验）。**残余风险**：句柄锁能阻止运行期间改动、删除或重命名清单内的文件，但无法阻止其他进程往普通用户可写目录内新增文件或子目录（例如运行期塞入同名 DLL 或 `override.cfg`），因此正式发布版应安装到普通用户不可写的位置（如具备标准系统权限的 `Program Files` / Steam 安装目录）。
 2. **旧 Python M1–M3 兼容流程（`python -m steam_release_guard.protection.godot`）**：
    - 保留自定义 3D AES-256 导出模板源码编译编排（`--enable-3d`）以及 57 KB C 编写的独立 Win64 启动器源码（`native/grg_godot_launcher.c`），供仍在使用原有 Python 流水线的工程兼容沿用。
 - **未验证与边界**：冷缓存首次启动性能仍标 `NOT_VERIFIED`；缺匹配编译工具链/自定义模板或外部签名密钥时 fail-closed，不宣称加密或签名生效；仍不替代服务端校验。
