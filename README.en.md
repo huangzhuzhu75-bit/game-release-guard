@@ -13,7 +13,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
 
-**v0.6.0 · Zero-Python Cross-Platform Single Binary (`grg`) + Five-Engine AI Skill + Zero-Dependency Local MCP.** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, no Python or external DLLs needed) to launch the embedded local Web UI, run full CLI workflows (including `godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 symbol obfuscation, external versioned Ed25519 signing, out-of-package trusted public key verification—keep only `public_key_hex` and `signer_version` for a long-term trusted key file—and TOCTOU-locked verify-then-launch, `build-script`, `audit --report-dir`, and legacy schema-2 backup restore), or connect MCP clients; custom AES export-template source compilation remains provided via the compatible legacy Python pipeline. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.7.0-go-rc1 · Zero-Python Cross-Platform Single Binary (`grg`) + Bilingual Offline Local Console + Five-Engine AI Skill + Zero-Dependency Local MCP.** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, no Python or external DLLs needed) to launch the upgraded dark offline Web UI (`127.0.0.1` loopback-only listener, CSRF token protection, instant ZH/EN switch, structured summary tables + raw JSON view, session history, and explicit write confirmation checkbox), run full CLI workflows (including `godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 symbol obfuscation, external versioned Ed25519 signing, out-of-package trusted public key verification—keep only `public_key_hex` and `signer_version` for a long-term trusted key file—and TOCTOU-locked verify-then-launch, `build-script`, `audit --report-dir`, and legacy schema-2 backup restore), or connect MCP clients; custom AES export-template source compilation remains provided via the compatible legacy Python pipeline. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
 
@@ -33,7 +33,7 @@
 
 **Just want the AI guidance? Download the [complete Skill ZIP](downloads/game-release-guard-skill.zip) and give your assistant the [universal prompt](#use-with-ai) below. No Python required.**
 
-**Want to run locally on any machine with zero Python (single 6–7 MB binary)?** Download the native binary for your OS from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`):
+**Want to run locally on any machine with zero Python (single 7–8 MB binary)?** Download the native binary for your OS from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`):
 
 ```shell
 # Double-click grg-windows-amd64.exe to open the local Web UI, or run from terminal:
@@ -42,6 +42,8 @@
 ./grg godot scan "D:/Games/MyGodotGame"
 ./grg mcp
 ```
+
+![Game Release Guard Local Offline Console (English Live Screenshot)](docs/assets/webui-console-en.png)
 
 To use the legacy Python toolkit instead, an existing **Python 3.10+** installation is required (`tkinter` for Tk GUI); standard library only, no `pip install`. Adapters target Windows / Steam; cross-platform Go binaries and CI verify toolkit logic without installing game engines.
 

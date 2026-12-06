@@ -1,0 +1,1102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Game Release Guard</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --rail: #13171e;
+    --surface: #171c25;
+    --elevated: #1e2430;
+    --border: #262e3c;
+    --border-strong: #354054;
+    --fg: #eef2f7;
+    --muted: #96a0b0;
+    --accent: #38bdf8;
+    --accent-hover: #7dd3fc;
+    --accent-ink: #07131a;
+    --ok: #34d399;
+    --ok-bg: rgba(52, 211, 153, 0.12);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.14);
+    --err: #f87171;
+    --err-bg: rgba(248, 113, 113, 0.14);
+    --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select {
+    font-family: inherit;
+    font-size: 14px;
+  }
+  .app {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Compact single-line top bar */
+  .topbar {
+    height: 56px;
+    padding: 0 24px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+  }
+  .brand-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .brand-ver {
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .loopback-note {
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 12px;
+    border-radius: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease), color 160ms var(--ease);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--elevated);
+    color: var(--fg);
+  }
+  .seg button:hover:not([aria-pressed="true"]) {
+    color: var(--fg);
+  }
+
+  /* Two-column studio workspace */
+  .shell {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 256px minmax(0, 1fr);
+    min-height: calc(100vh - 56px);
+  }
+  .rail {
+    background: var(--rail);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .nav-btn {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 11px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: background-color 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease);
+  }
+  .nav-btn:hover {
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--fg);
+  }
+  .nav-btn[aria-selected="true"] {
+    background: var(--elevated);
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .nav-name {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .nav-desc {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .rail-footer {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .rail-footer strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  /* Main workbench */
+  .main {
+    padding: 22px 30px 32px;
+    max-width: 1080px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .panel-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .panel-head h1 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+  }
+  .panel-sub {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 65ch;
+  }
+
+  /* Form controls */
+  .form-area {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field.full {
+    grid-column: 1 / -1;
+  }
+  .field label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .field .hint {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .field input[type="text"] {
+    width: 100%;
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
+  }
+  .field input[type="text"]:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--elevated);
+  }
+  .field input[type="text"]::placeholder {
+    color: #6b7485;
+  }
+  .confirm-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--warn-bg);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    font-size: 13px;
+    color: var(--fg);
+  }
+  .confirm-box input[type="checkbox"] {
+    margin-top: 2px;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--warn);
+    cursor: pointer;
+  }
+  .action-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+  }
+  .btn-primary {
+    height: 42px;
+    padding: 0 20px;
+    border: none;
+    border-radius: 7px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease), transform 140ms var(--ease);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-primary.danger-mode {
+    background: var(--warn);
+    color: #161005;
+  }
+  .btn-ghost {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
+  }
+  .btn-ghost:hover {
+    border-color: var(--border-strong);
+    background: var(--elevated);
+  }
+  .mode-caption {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  /* Result inspector */
+  .inspector {
+    border-top: 1px solid var(--border);
+    padding-top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .inspector-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .inspector-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .verdict-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .metric {
+    background: var(--surface);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .metric-k {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .metric-v {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+  .state-ok { color: var(--ok); }
+  .state-warn { color: var(--warn); }
+  .state-err { color: var(--err); }
+
+  .summary-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .empty-guide {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0;
+  }
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .data-table th, .data-table td {
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .data-table th {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .data-table td.mono {
+    font-family: var(--font-mono);
+    word-break: break-all;
+  }
+  .status-cell {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .status-cell.ok { background: var(--ok-bg); color: var(--ok); }
+  .status-cell.warn { background: var(--warn-bg); color: var(--warn); }
+  .status-cell.err { background: var(--err-bg); color: var(--err); }
+
+  .raw-pre {
+    margin: 0;
+    background: #090c10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    overflow: auto;
+    max-height: 460px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    color: #d7e0ec;
+  }
+  .hidden { display: none !important; }
+
+  .history-section {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .history-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    color: var(--fg);
+    cursor: pointer;
+    text-align: left;
+    font-size: 13px;
+    transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
+  }
+  .history-item:hover {
+    border-color: var(--border-strong);
+    background: var(--elevated);
+  }
+  .history-path {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 52%;
+  }
+
+  @media (max-width: 860px) {
+    .topbar { padding: 0 14px; gap: 10px; }
+    .loopback-note { display: none; }
+    .brand-ver { display: none; }
+    .shell { grid-template-columns: 1fr; }
+    .rail {
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      gap: 12px;
+    }
+    .nav-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .nav-desc { display: none; }
+    .rail-footer { display: none; }
+    .main { padding: 18px 14px 32px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .verdict-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <path d="M14 2.5L23.5 6.8V13.8C23.5 19.6 19.5 23.9 14 25.8C8.5 23.9 4.5 19.6 4.5 13.8V6.8L14 2.5Z" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.12)"/>
+        <path d="M10.2 14.2L12.8 16.8L18.2 11.2" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-title">Game Release Guard</span>
+      <span class="brand-ver">v{{VERSION}}</span>
+    </div>
+    <div class="top-right">
+      <span class="loopback-note" data-i18n="loopback">127.0.0.1 离线运行</span>
+      <div class="seg" role="group" aria-label="Language">
+        <button id="lang-zh" type="button" aria-pressed="true" onclick="setLang('zh')">中文</button>
+        <button id="lang-en" type="button" aria-pressed="false" onclick="setLang('en')">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Workspaces">
+      <nav class="nav-list" role="tablist">
+        <button class="nav-btn" type="button" role="tab" data-tab="audit" aria-selected="true" onclick="selectTab('audit')">
+          <span class="nav-name" data-i18n="nav_audit">发布检查</span>
+          <span class="nav-desc" data-i18n="nav_audit_d">适配预览、发布审计、源码扫描</span>
+        </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="godot" aria-selected="false" onclick="selectTab('godot')">
+          <span class="nav-name" data-i18n="nav_godot">Godot 4.x 扫描</span>
+          <span class="nav-desc" data-i18n="nav_godot_d">提取字典键白名单与待复核项</span>
+        </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="engines" aria-selected="false" onclick="selectTab('engines')">
+          <span class="nav-name" data-i18n="nav_engines">Unity 与 Unreal</span>
+          <span class="nav-desc" data-i18n="nav_engines_d">产物检查、容器策略、清单核验</span>
+        </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="backup" aria-selected="false" onclick="selectTab('backup')">
+          <span class="nav-name" data-i18n="nav_backup">备份与暂存</span>
+          <span class="nav-desc" data-i18n="nav_backup_d">工程外完整备份与符号分离预览</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <strong data-i18n="boundary_title">本地安全边界</strong>
+        <span data-i18n="boundary_1">仅监听本机 127.0.0.1，不上传任何工程或密钥。</span>
+        <span data-i18n="boundary_2">所有写操作默认只读预览，必须勾选显式确认才执行。</span>
+        <span data-i18n="boundary_3">零 Python、零外部 DLL，单文件离线运行。</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="panel-head">
+        <div>
+          <h1 id="ws-title">发布前只读检查</h1>
+          <p id="ws-sub" class="panel-sub">检查 Unity 6 与 Unreal 5 工程配置、打包产物和源码风险，全程不修改任何文件。</p>
+        </div>
+        <div id="submode-bar" class="seg" role="group" aria-label="Tool mode"></div>
+      </section>
+
+      <section class="form-area">
+        <div id="fields-grid" class="grid-2"></div>
+        <label id="write-confirm-wrap" class="confirm-box hidden">
+          <input id="write-confirm" type="checkbox" onchange="updateRunButton()"/>
+          <span data-i18n="backup_confirm">我已确认在工程目录外创建完整校验备份（原工程只读不改写，恢复只建新目录）。</span>
+        </label>
+        <div class="action-bar">
+          <button id="run-btn" class="btn-primary" type="button" onclick="runActive()">开始只读检查</button>
+          <span id="mode-caption" class="mode-caption"></span>
+        </div>
+      </section>
+
+      <section class="inspector" aria-live="polite">
+        <div class="inspector-head">
+          <h2 class="inspector-title" data-i18n="result_title">检查结果</h2>
+          <div class="inspector-tools">
+            <div class="seg" role="group" aria-label="Result view">
+              <button id="view-summary" type="button" aria-pressed="true" onclick="setResultView('summary')" data-i18n="view_summary">摘要视图</button>
+              <button id="view-raw" type="button" aria-pressed="false" onclick="setResultView('raw')" data-i18n="view_raw">原始 JSON</button>
+            </div>
+            <button id="copy-btn" class="btn-ghost" type="button" onclick="copyJSON()" data-i18n="copy_json">复制 JSON</button>
+          </div>
+        </div>
+
+        <div id="verdict-strip" class="verdict-strip hidden">
+          <div class="metric">
+            <span class="metric-k" data-i18n="m_status">状态</span>
+            <span id="m-status" class="metric-v">-</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k" data-i18n="m_tool">执行入口</span>
+            <span id="m-tool" class="metric-v">-</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k" data-i18n="m_metric">关键指标</span>
+            <span id="m-metric" class="metric-v">-</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k" data-i18n="m_elapsed">耗时</span>
+            <span id="m-elapsed" class="metric-v">-</span>
+          </div>
+        </div>
+
+        <div id="summary-box" class="summary-box">
+          <p class="empty-guide" data-i18n="empty_guide">填写上方目录路径并运行检查。摘要视图会自动整理引擎识别、风险发现、白名单和文件路径，原始 JSON 随时可切换复制。</p>
+        </div>
+        <pre id="raw-pre" class="raw-pre hidden">{}</pre>
+      </section>
+
+      <section id="history-section" class="history-section hidden">
+        <h2 class="inspector-title" data-i18n="history_title">本次会话记录</h2>
+        <div id="history-list" class="history-list"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+const TOKEN = "{{TOKEN}}";
+let lang = "zh";
+let activeTab = "audit";
+let activeTool = "grg_audit";
+let resultView = "summary";
+let lastResult = null;
+const runHistory = [];
+
+const I18N = {
+  zh: {
+    loopback: "127.0.0.1 离线运行",
+    nav_audit: "发布检查",
+    nav_audit_d: "适配预览、发布审计、源码扫描",
+    nav_godot: "Godot 4.x 扫描",
+    nav_godot_d: "提取字典键白名单与待复核项",
+    nav_engines: "Unity 与 Unreal",
+    nav_engines_d: "产物检查、容器策略、清单核验",
+    nav_backup: "备份与暂存",
+    nav_backup_d: "工程外完整备份与符号分离预览",
+    boundary_title: "本地安全边界",
+    boundary_1: "仅监听本机 127.0.0.1，不上传任何工程或密钥。",
+    boundary_2: "所有写操作默认只读预览，必须勾选显式确认才执行。",
+    boundary_3: "零 Python、零外部 DLL，单文件离线运行。",
+    backup_confirm: "我已确认在工程目录外创建完整校验备份（原工程只读不改写，恢复只建新目录）。",
+    result_title: "检查结果",
+    view_summary: "摘要视图",
+    view_raw: "原始 JSON",
+    copy_json: "复制 JSON",
+    copied: "已复制",
+    m_status: "状态",
+    m_tool: "执行入口",
+    m_metric: "关键指标",
+    m_elapsed: "耗时",
+    empty_guide: "填写上方目录路径并运行检查。摘要视图会自动整理引擎识别、风险发现、白名单和文件路径，原始 JSON 随时可切换复制。",
+    history_title: "本次会话记录",
+    running: "正在运行...",
+    err_missing: "请先填写必填路径后再运行。",
+    col_item: "检查项",
+    col_status: "结论",
+    col_detail: "说明",
+    col_path: "文件位置",
+    col_kind: "类别",
+    whitelist_hdr: "自动提取的字典键白名单（防混淆误伤）",
+    scripts_hdr: "已扫描 GDScript 列表",
+    findings_hdr: "风险与待复核发现",
+    changes_hdr: "预计配置变更预览",
+    no_findings: "未发现阻断项或待复核风险。"
+  },
+  en: {
+    loopback: "127.0.0.1 offline",
+    nav_audit: "Release Audit",
+    nav_audit_d: "Plan preview, audit, static scan",
+    nav_godot: "Godot 4.x Scan",
+    nav_godot_d: "Dictionary key whitelist and review items",
+    nav_engines: "Unity & Unreal",
+    nav_engines_d: "Build inspect, container plan, integrity verify",
+    nav_backup: "Backup & Stage",
+    nav_backup_d: "Verified backups and symbol staging preview",
+    boundary_title: "Local trust boundary",
+    boundary_1: "Listens on 127.0.0.1 only; never uploads projects or keys.",
+    boundary_2: "Write actions default to read-only preview until explicitly confirmed.",
+    boundary_3: "Zero Python and zero external DLLs in one standalone binary.",
+    backup_confirm: "I confirm creating a verified full backup outside the project folder (source project stays read-only).",
+    result_title: "Inspection output",
+    view_summary: "Summary",
+    view_raw: "Raw JSON",
+    copy_json: "Copy JSON",
+    copied: "Copied",
+    m_status: "Status",
+    m_tool: "Tool",
+    m_metric: "Key metric",
+    m_elapsed: "Elapsed",
+    empty_guide: "Enter the required paths above and run an inspection. Summary view formats engine detection, findings, whitelists, and files directly from the live JSON output.",
+    history_title: "Session history",
+    running: "Running...",
+    err_missing: "Please fill in all required paths before running.",
+    col_item: "Item",
+    col_status: "Result",
+    col_detail: "Details",
+    col_path: "Location",
+    col_kind: "Kind",
+    whitelist_hdr: "Extracted dictionary-key whitelist",
+    scripts_hdr: "Scanned GDScript files",
+    findings_hdr: "Findings and review items",
+    changes_hdr: "Planned configuration changes",
+    no_findings: "No blocking findings or pending review items."
+  }
+};
+
+const TABS = {
+  audit: {
+    title: { zh: "发布前只读检查", en: "Read-only release inspection" },
+    sub: { zh: "检查 Unity 6 与 Unreal 5 工程配置、发布包产物和源码风险，全程不修改任何文件。", en: "Inspect Unity 6 and Unreal 5 project settings, packaged builds, and static security clues without modifying files." },
+    tools: [
+      { id: "grg_audit", label: { zh: "发布审计 (Audit)", en: "Release audit" }, cta: { zh: "运行发布审计", en: "Run release audit" }, caption: { zh: "只读检查工程与可选打包目录，不落盘报告文件。", en: "Read-only check of project and optional build folder." } },
+      { id: "grg_plan", label: { zh: "适配预览 (Plan)", en: "Adaptation plan" }, cta: { zh: "预览配置适配", en: "Preview adaptation plan" }, caption: { zh: "仅预览将修改的引擎配置，不写入工程。", en: "Preview release config changes without writing." } },
+      { id: "grg_security_inspect", label: { zh: "源码安全扫描", en: "Security scan" }, cta: { zh: "扫描源码线索", en: "Run security scan" }, caption: { zh: "静态扫描明文密钥、客户端经济写入与作弊挂钩。", en: "Static triage for secret literals, client economy writes, and cheat hooks." } }
+    ]
+  },
+  godot: {
+    title: { zh: "Godot 4.x 只读扫描", en: "Godot 4.x read-only scan" },
+    sub: { zh: "扫描 GDScript 源码并自动提取字典字面量键白名单，为原生 GDMaim 混淆与 Ed25519 签验做前置准备。", en: "Scan GDScript sources and extract dictionary-key whitelists before native GDMaim obfuscation and Ed25519 signing." },
+    tools: [
+      { id: "grg_godot_scan", label: { zh: "Godot 工程扫描", en: "Godot project scan" }, cta: { zh: "扫描 Godot 工程", en: "Scan Godot project" }, caption: { zh: "只读读取 project.godot 与全部 .gd 脚本，不改原工程。", en: "Reads project.godot and .gd scripts without mutating the project." } }
+    ]
+  },
+  engines: {
+    title: { zh: "Unity 与 Unreal 专项检查", en: "Unity and Unreal checks" },
+    sub: { zh: "针对已打包 Windows 产物、UE5 容器策略或外部固定清单执行离线校验。", en: "Inspect packaged Windows builds, preview UE5 container policies, or verify pinned release manifests." },
+    tools: [
+      { id: "grg_unity_inspect", label: { zh: "Unity 产物检查", en: "Unity build inspect" }, cta: { zh: "检查 Unity 产物", en: "Inspect Unity build" }, caption: { zh: "检查 PE/DLL 导入、Mono 与 IL2CPP 指标及元数据。", en: "Checks PE/DLL imports, Mono vs IL2CPP indicators, and metadata." } },
+      { id: "grg_unreal_plan", label: { zh: "Unreal 容器计划", en: "Unreal plan" }, cta: { zh: "预览 UE5 容器策略", en: "Preview UE5 policy" }, caption: { zh: "根据策略 JSON 只读预览 pak-only 或 pak+iostore 变更。", en: "Read-only preview of pak-only or pak+iostore policy changes." } },
+      { id: "grg_integrity_verify", label: { zh: "清单完整性核验", en: "Integrity verify" }, cta: { zh: "核验发布包完整性", en: "Verify build integrity" }, caption: { zh: "根据外部固定 SHA-256 与构建号逐文件校验发布包。", en: "Verifies every packaged file against an independently pinned manifest SHA-256." } }
+    ]
+  },
+  backup: {
+    title: { zh: "工程外备份与符号分离", en: "External backup and symbol staging" },
+    sub: { zh: "先做工程外完整备份并核验清单，再进行任何写入；符号分离可把 PDB 等调试文件剥离出公开包。", en: "Create a verified external backup before any write; stage releases cleanly by moving debug symbols out of the shipping folder." },
+    tools: [
+      { id: "grg_backup_preview", realTool: "grg_backup", dryRun: true, label: { zh: "备份预览 (Dry-run)", en: "Backup preview" }, cta: { zh: "预览完整备份", en: "Preview full backup" }, caption: { zh: "统计将备份的文件数量与体积，不写磁盘。", en: "Calculates file count and byte size without writing." } },
+      { id: "grg_backup_exec", realTool: "grg_backup", dryRun: false, needsConfirm: true, label: { zh: "执行完整备份", en: "Create backup" }, cta: { zh: "执行工程外完整备份", en: "Create verified backup" }, caption: { zh: "需勾选上方确认，在工程外创建带 SHA-256 封印的备份。", en: "Requires explicit confirmation above; writes a SHA-256 sealed backup outside the project." } },
+      { id: "grg_stage_preview", realTool: "grg_stage", dryRun: true, label: { zh: "符号分离预览", en: "Stage preview" }, cta: { zh: "预览符号分离", en: "Preview release staging" }, caption: { zh: "预览哪些文件进入发布目录、哪些 PDB 移入私有符号目录。", en: "Previews shipping files vs private debug symbols without modifying files." } }
+    ]
+  }
+};
+
+const FIELD_DEFS = {
+  project: { label: { zh: "工程根目录", en: "Project directory" }, ph: { zh: "例如 D:/Games/MyGame-Copy", en: "e.g. D:/Games/MyGame-Copy" }, req: true },
+  build: { label: { zh: "已打包发布目录", en: "Packaged build directory" }, ph: { zh: "例如 D:/Builds/MyGame-v1", en: "e.g. D:/Builds/MyGame-v1" }, req: false },
+  build_req: { key: "build", label: { zh: "已打包发布目录（必填）", en: "Packaged build directory (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1", en: "e.g. D:/Builds/MyGame-v1" }, req: true },
+  config: { label: { zh: "UE5 策略配置文件 (JSON)", en: "UE5 policy config (JSON)" }, ph: { zh: "例如 D:/Configs/unreal-policy.json", en: "e.g. D:/Configs/unreal-policy.json" }, req: true },
+  manifest: { label: { zh: "发布清单文件路径", en: "Release manifest JSON path" }, ph: { zh: "例如 D:/Trust/manifest.json", en: "e.g. D:/Trust/manifest.json" }, req: true },
+  build_id: { label: { zh: "预期构建号 (build_id)", en: "Expected build ID" }, ph: { zh: "例如 v0.7.0-win64", en: "e.g. v0.7.0-win64" }, req: true },
+  expected_manifest_sha256: { label: { zh: "外部可信清单 SHA-256（64 位十六进制）", en: "Pinned manifest SHA-256 (64 hex)" }, ph: { zh: "64 位小写 SHA-256", en: "64-character hex SHA-256" }, req: true, full: true },
+  backup_dir: { label: { zh: "工程外备份存放目录（可选）", en: "External backup directory (optional)" }, ph: { zh: "留空则使用默认工程外私有目录", en: "Leave blank for default external backup dir" }, req: false },
+  release: { label: { zh: "公开释放目标目录（新建或为空）", en: "Release destination (new or empty)" }, ph: { zh: "例如 D:/Release/MyGame-v1", en: "e.g. D:/Release/MyGame-v1" }, req: true },
+  symbols: { label: { zh: "私有符号目标目录（新建或为空）", en: "Private symbols destination (new or empty)" }, ph: { zh: "例如 D:/PrivateSymbols/MyGame-v1", en: "e.g. D:/PrivateSymbols/MyGame-v1" }, req: true }
+};
+
+const TOOL_FIELDS = {
+  grg_audit: ["project", "build"],
+  grg_plan: ["project"],
+  grg_security_inspect: ["project"],
+  grg_godot_scan: ["project"],
+  grg_unity_inspect: ["project", "build_req"],
+  grg_unreal_plan: ["project", "config"],
+  grg_integrity_verify: ["build_req", "manifest", "build_id", "expected_manifest_sha256"],
+  grg_backup_preview: ["project", "backup_dir"],
+  grg_backup_exec: ["project", "backup_dir"],
+  grg_stage_preview: ["build_req", "release", "symbols"]
+};
+
+const savedValues = {};
+
+function t(k) { return (I18N[lang] && I18N[lang][k]) || k; }
+
+function currentToolDef() {
+  const list = TABS[activeTab].tools;
+  return list.find(x => x.id === activeTool) || list[0];
+}
+
+function setLang(next) {
+  lang = next;
+  document.documentElement.lang = next === "zh" ? "zh-CN" : "en";
+  document.getElementById("lang-zh").setAttribute("aria-pressed", String(next === "zh"));
+  document.getElementById("lang-en").setAttribute("aria-pressed", String(next === "en"));
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (I18N[lang][k]) el.textContent = I18N[lang][k];
+  });
+  renderWorkspace();
+  if (lastResult) renderResult(lastResult);
+  renderHistory();
+}
+
+function selectTab(tab) {
+  activeTab = tab;
+  activeTool = TABS[tab].tools[0].id;
+  document.querySelectorAll(".nav-btn").forEach(b => {
+    b.setAttribute("aria-selected", String(b.getAttribute("data-tab") === tab));
+  });
+  renderWorkspace();
+}
+
+function selectTool(toolId) {
+  activeTool = toolId;
+  renderWorkspace();
+}
+
+function renderWorkspace() {
+  const cfg = TABS[activeTab];
+  document.getElementById("ws-title").textContent = cfg.title[lang];
+  document.getElementById("ws-sub").textContent = cfg.sub[lang];
+
+  const bar = document.getElementById("submode-bar");
+  bar.innerHTML = "";
+  if (cfg.tools.length > 1) {
+    bar.classList.remove("hidden");
+    cfg.tools.forEach(item => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = item.label[lang];
+      b.setAttribute("aria-pressed", String(item.id === activeTool));
+      b.onclick = () => selectTool(item.id);
+      bar.appendChild(b);
+    });
+  } else {
+    bar.classList.add("hidden");
+  }
+
+  const grid = document.getElementById("fields-grid");
+  grid.innerHTML = "";
+  const fKeys = TOOL_FIELDS[activeTool] || ["project"];
+  fKeys.forEach(fk => {
+    const def = FIELD_DEFS[fk];
+    const realKey = def.key || fk;
+    const wrap = document.createElement("div");
+    wrap.className = "field" + (def.full || fKeys.length === 1 ? " full" : "");
+    const lbl = document.createElement("label");
+    lbl.htmlFor = "in-" + realKey;
+    lbl.textContent = def.label[lang];
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.id = "in-" + realKey;
+    inp.placeholder = def.ph[lang];
+    inp.value = savedValues[realKey] || "";
+    inp.oninput = () => { savedValues[realKey] = inp.value; };
+    wrap.appendChild(lbl);
+    wrap.appendChild(inp);
+    grid.appendChild(wrap);
+  });
+
+  const td = currentToolDef();
+  const cWrap = document.getElementById("write-confirm-wrap");
+  const cBox = document.getElementById("write-confirm");
+  if (td.needsConfirm) {
+    cWrap.classList.remove("hidden");
+    cBox.checked = false;
+  } else {
+    cWrap.classList.add("hidden");
+    cBox.checked = false;
+  }
+  document.getElementById("mode-caption").textContent = td.caption[lang];
+  updateRunButton();
+}
+
+function updateRunButton() {
+  const td = currentToolDef();
+  const btn = document.getElementById("run-btn");
+  btn.textContent = td.cta[lang];
+  btn.classList.toggle("danger-mode", Boolean(td.needsConfirm));
+  btn.disabled = Boolean(td.needsConfirm) && !document.getElementById("write-confirm").checked;
+}
+
+function setResultView(mode) {
+  resultView = mode;
+  document.getElementById("view-summary").setAttribute("aria-pressed", String(mode === "summary"));
+  document.getElementById("view-raw").setAttribute("aria-pressed", String(mode === "raw"));
+  document.getElementById("summary-box").classList.toggle("hidden", mode !== "summary");
+  document.getElementById("raw-pre").classList.toggle("hidden", mode !== "raw");
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function deriveStatus(payload, isHttpErr) {
+  if (!payload || typeof payload !== "object") return { text: "ERROR", cls: "state-err" };
+  const s = String(payload.status || (payload.gate && payload.gate.status) || (isHttpErr ? "ERROR" : "OK")).toUpperCase();
+  if (["ERROR", "FAILED", "BLOCKED", "REJECTED", "INTEGRITY_MISMATCH"].includes(s)) return { text: s, cls: "state-err" };
+  if (["WARN", "WARNING", "CONFIRMATION_REQUIRED", "PREVIEW"].includes(s)) return { text: s, cls: "state-warn" };
+  return { text: s, cls: "state-ok" };
+}
+
+function deriveKeyMetric(tool, p) {
+  if (!p || typeof p !== "object") return "-";
+  if (typeof p.script_count === "number") return p.script_count + " scripts / " + (p.whitelist_count || 0) + " whitelist";
+  if (Array.isArray(p.findings)) return p.findings.length + " findings";
+  if (Array.isArray(p.checks)) return p.checks.length + " checks";
+  if (Array.isArray(p.changes)) return p.changes.length + " changes";
+  if (typeof p.file_count === "number") return p.file_count + " files";
+  if (p.engine) return String(p.engine) + (p.version ? " " + p.version : "");
+  return "-";
+}
+
+function renderSummaryHTML(tool, p) {
+  if (!p || typeof p !== "object") return `<p class="empty-guide">${escapeHtml(String(p))}</p>`;
+  const parts = [];
+  if (p.error) {
+    parts.push(`<div class="status-cell err">${escapeHtml(p.code || "ERROR")}</div><p style="margin:6px 0 0">${escapeHtml(p.error)}</p>`);
+    return parts.join("");
+  }
+
+  // Godot scan summary
+  if (tool === "grg_godot_scan" && Array.isArray(p.scripts)) {
+    parts.push(`<div><strong>${escapeHtml(t("scripts_hdr"))} (${p.script_count})</strong></div>`);
+    parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th></tr></thead><tbody>` +
+      p.scripts.map(s => `<tr><td class="mono">${escapeHtml(s)}</td></tr>`).join("") + `</tbody></table>`);
+    if (Array.isArray(p.whitelist) && p.whitelist.length) {
+      parts.push(`<div><strong>${escapeHtml(t("whitelist_hdr"))} (${p.whitelist.length})</strong></div>`);
+      parts.push(`<div class="mono" style="font-family:var(--font-mono);font-size:13px;color:var(--muted);line-height:1.7">${p.whitelist.map(escapeHtml).join(", ")}</div>`);
+    }
+    if (Array.isArray(p.findings) && p.findings.length) {
+      parts.push(`<div><strong>${escapeHtml(t("findings_hdr"))} (${p.findings.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.findings.slice(0, 40).map(f => `<tr><td class="mono">${escapeHtml(f.path)}:${f.line || 0}</td><td>${escapeHtml(f.kind)}</td><td>${escapeHtml(f.detail)}</td></tr>`).join("") + `</tbody></table>`);
+    } else {
+      parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
+    }
+    return parts.join("");
+  }
+
+  // Audit checks table
+  if (Array.isArray(p.checks) && p.checks.length) {
+    parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_item"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+      p.checks.map(c => {
+        const st = String(c.status || "info").toLowerCase();
+        const cls = st === "pass" || st === "ok" ? "ok" : (st === "fail" || st === "error" || st === "block" ? "err" : "warn");
+        return `<tr><td>${escapeHtml(c.id || c.name || c.title || "-")}</td><td><span class="status-cell ${cls}">${escapeHtml(st)}</span></td><td>${escapeHtml(c.detail || c.message || "")}</td></tr>`;
+      }).join("") + `</tbody></table>`);
+    return parts.join("");
+  }
+
+  // Plan changes table
+  if (Array.isArray(p.changes)) {
+    parts.push(`<div><strong>${escapeHtml(t("changes_hdr"))} (${p.changes.length})</strong></div>`);
+    if (p.changes.length === 0) {
+      parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
+    } else {
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.changes.map(c => `<tr><td class="mono">${escapeHtml(c.path || c.relative_path || "-")}</td><td>${escapeHtml(c.purpose || c.action || "")}</td></tr>`).join("") + `</tbody></table>`);
+    }
+    return parts.join("");
+  }
+
+  // Security findings table
+  if (Array.isArray(p.findings)) {
+    parts.push(`<div><strong>${escapeHtml(t("findings_hdr"))} (${p.findings.length})</strong></div>`);
+    if (p.findings.length === 0) {
+      parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
+    } else {
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.findings.slice(0, 50).map(f => `<tr><td class="mono">${escapeHtml(f.path || "-")}:${f.line || 0}</td><td>${escapeHtml(f.category || f.kind || f.rule || "-")}</td><td>${escapeHtml(f.detail || f.message || f.snippet || "")}</td></tr>`).join("") + `</tbody></table>`);
+    }
+    return parts.join("");
+  }
+
+  // Generic key-value table for backup / integrity / unity inspect / stage
+  const rows = Object.entries(p).filter(([k, val]) => typeof val !== "object" || val === null).map(([k, val]) =>
+    `<tr><td class="mono">${escapeHtml(k)}</td><td class="mono">${escapeHtml(val === null ? "null" : String(val))}</td></tr>`
+  ).join("");
+  if (rows) {
+    return `<table class="data-table"><thead><tr><th>${escapeHtml(t("col_item"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  return `<p class="empty-guide">${escapeHtml(JSON.stringify(p))}</p>`;
+}
+
+function renderResult(entry) {
+  lastResult = entry;
+  const strip = document.getElementById("verdict-strip");
+  strip.classList.remove("hidden");
+  const st = deriveStatus(entry.payload, entry.isErr);
+  const elSt = document.getElementById("m-status");
+  elSt.textContent = st.text;
+  elSt.className = "metric-v " + st.cls;
+  document.getElementById("m-tool").textContent = entry.tool;
+  document.getElementById("m-metric").textContent = deriveKeyMetric(entry.tool, entry.payload);
+  document.getElementById("m-elapsed").textContent = entry.elapsedMs + " ms";
+
+  document.getElementById("summary-box").innerHTML = renderSummaryHTML(entry.tool, entry.payload);
+  document.getElementById("raw-pre").textContent = JSON.stringify(entry.payload, null, 2);
+}
+
+function renderHistory() {
+  const sec = document.getElementById("history-section");
+  const list = document.getElementById("history-list");
+  if (!runHistory.length) { sec.classList.add("hidden"); return; }
+  sec.classList.remove("hidden");
+  list.innerHTML = "";
+  runHistory.slice(0, 6).forEach(entry => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "history-item";
+    const st = deriveStatus(entry.payload, entry.isErr);
+    b.innerHTML = `<span><strong>${escapeHtml(entry.tool)}</strong> <span class="${st.cls}" style="margin-left:8px;font-weight:700">${escapeHtml(st.text)}</span></span><span class="history-path">${escapeHtml(entry.target || "")}</span>`;
+    b.onclick = () => renderResult(entry);
+    list.appendChild(b);
+  });
+}
+
+async function runActive() {
+  const td = currentToolDef();
+  const realTool = td.realTool || td.id;
+  const fKeys = TOOL_FIELDS[activeTool] || ["project"];
+  const args = {};
+  for (const fk of fKeys) {
+    const def = FIELD_DEFS[fk];
+    const realKey = def.key || fk;
+    const el = document.getElementById("in-" + realKey);
+    const val = el ? el.value.trim() : "";
+    if (def.req && !val) {
+      renderResult({ tool: realTool, elapsedMs: 0, isErr: true, payload: { status: "ERROR", error: t("err_missing") } });
+      return;
+    }
+    if (val) args[realKey] = val;
+  }
+  if (typeof td.dryRun === "boolean") {
+    args.dry_run = td.dryRun;
+    if (!td.dryRun) args.confirm = true;
+  }
+
+  const btn = document.getElementById("run-btn");
+  btn.disabled = true;
+  btn.textContent = t("running");
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/tool", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-GRG-Token": TOKEN },
+      body: JSON.stringify({ name: realTool, arguments: args })
+    });
+    const payload = await res.json();
+    const entry = {
+      tool: realTool,
+      target: args.project || args.build || "",
+      elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+      isErr: !res.ok,
+      payload
+    };
+    runHistory.unshift(entry);
+    renderResult(entry);
+    renderHistory();
+  } catch (err) {
+    renderResult({ tool: realTool, elapsedMs: Math.round(performance.now() - t0), isErr: true, payload: { status: "ERROR", error: String(err) } });
+  } finally {
+    updateRunButton();
+  }
+}
+
+async function copyJSON() {
+  if (!lastResult) return;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(lastResult.payload, null, 2));
+    const btn = document.getElementById("copy-btn");
+    btn.textContent = t("copied");
+    setTimeout(() => { btn.textContent = t("copy_json"); }, 1400);
+  } catch (_) {}
+}
+
+renderWorkspace();
+</script>
+</body>
+</html>
