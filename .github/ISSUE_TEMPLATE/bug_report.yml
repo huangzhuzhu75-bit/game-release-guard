@@ -1,0 +1,56 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior in grg CLI, local Web UI, MCP, or Python toolkit. / 反馈 grg 单文件、本地控制台、MCP 或 Python 工具链中的缺陷。
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security Notice / 安全提醒**：请勿粘贴任何真实游戏源码、未公开资源、加密密钥（AES / XXTEA / Ed25519 私钥）、Steam 凭据或隐私路径。
+        Never paste private game source code, assets, encryption/signing keys, or personal paths. For security vulnerabilities, follow `SECURITY.md`.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 模块
+      options:
+        - Zero-Python Binary (grg CLI)
+        - Local Web UI (grg ui)
+        - Local MCP Server (grg mcp / Python mcp)
+        - Five-Engine AI Skill (SKILL.md / Skill ZIP)
+        - Legacy Python Toolkit (steam_release_guard)
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Game Engine / 游戏引擎
+      options:
+        - Godot 4.x
+        - Unity 6 (6000.x)
+        - Unreal Engine 5.x
+        - Cocos Creator 3.x / 4.x
+        - GameMaker
+        - General / N/A
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tool & OS Version / 工具版本与系统
+      placeholder: "e.g. grg v0.8.1 on Windows 11 x64 / macOS 15 arm64 / Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Synthetic Reproduction / 最小复现步骤
+      placeholder: "Describe exact commands, expected output, and actual output (with synthetic fixture paths only)."
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Privacy & Safety Check / 安全自检
+      options:
+        - label: I confirmed this report contains NO real keys, credentials, private game code, or private assets. / 我确认本反馈不含任何密钥、凭据、私密源码或游戏资产。
+          required: true

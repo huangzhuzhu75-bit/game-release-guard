@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions / 讨论区（问答、经验交流、功能建议）
+    url: https://github.com/huangzhuzhu75-bit/game-release-guard/discussions
+    about: Ask questions, share engine hardening experiences, or propose new features in Discussions. / 使用疑问、引擎加固经验交流与新功能建议请发讨论区。
+  - name: Security Policy / 安全漏洞私密披露
+    url: https://github.com/huangzhuzhu75-bit/game-release-guard/blob/main/SECURITY.md
+    about: Never open a public issue for security vulnerabilities; follow SECURITY.md. / 安全漏洞请勿公开提 Issue，请按 SECURITY.md 流程私密反馈。

@@ -1,0 +1,44 @@
+name: Engine Compatibility & Real-Build Evidence / 引擎兼容与实机验证反馈
+description: Share versioned compatibility results or request support for a specific engine minor version. / 提交带精确引擎版本号的实机兼容证据或新版本适配建议。
+title: "[Engine]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share reproducible compatibility evidence (engine exact version, target platform, sanitized logs). Do NOT upload private keys, source code, or proprietary assets.
+        欢迎提交带精确引擎版本与平台信息的兼容结果（脱敏日志）。请勿上传私钥、源码或游戏资产。
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine / 引擎
+      options:
+        - Godot 4.x
+        - Unity 6 (6000.x)
+        - Unreal Engine 5.x
+        - Cocos Creator 3.x / 4.x
+        - GameMaker
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: engine_version
+    attributes:
+      label: Exact Engine & Runtime Version / 精确引擎与运行时版本
+      placeholder: "e.g. Godot 4.7.2 / Unity 6000.6.6f1 IL2CPP / UE 5.6 / Cocos Creator 3.8.5 / GM Runtime 2024.11"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Observed Behavior & Evidence / 实测情况与建议
+      placeholder: "Describe what was tested (config, build artifact, runtime), what passed, and what failed or needs adaptation."
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Privacy & Safety Check / 安全自检
+      options:
+        - label: No secrets, private keys, or proprietary game files are included. / 不含密钥、私钥或私密游戏文件。
+          required: true

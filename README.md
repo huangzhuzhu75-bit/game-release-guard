@@ -258,7 +258,7 @@ Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或
 
 ## 贡献与反馈
 
-欢迎最小合成复现、文档改进和带版本/证据的兼容性结果。先读 [CONTRIBUTING.md](CONTRIBUTING.md)，保留旧测试、备份/回滚与证据边界。[提交 Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 前移除源码、资源、密钥及个人信息；安全问题按 [SECURITY.md](SECURITY.md) 处理。未启用 Discussions，不展示其入口。
+欢迎最小合成复现、文档改进和带版本/证据的兼容性结果。先读 [CONTRIBUTING.md](CONTRIBUTING.md)，保留旧测试、备份/回滚与证据边界。使用疑问、经验交流与功能想法欢迎前往 [Discussions 讨论区](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions)；[提交 Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 前请移除源码、资源、密钥及个人信息；安全问题按 [SECURITY.md](SECURITY.md) 处理。
 
 ---
 
