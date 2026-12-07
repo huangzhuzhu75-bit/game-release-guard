@@ -275,7 +275,7 @@ Unity、Unreal、Steam は各権利者の商標であり、本プロジェクト
 
 ## コントリビューションとフィードバック
 
-最小限の合成再現ケース、ドキュメント改善、バージョンと証跡を添えた互換性報告を歓迎します。[CONTRIBUTING.md](../../CONTRIBUTING.md) を読み、既存テスト・バックアップ／ロールバック・エビデンス境界を維持してください。質問・アイデア・交流は [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) または [Discord コミュニティ](https://discord.gg/C23jf8TugM) へ。[Issue を立てる](https://github.com/huangzhuzhu75-bit/game-release-guard/issues)前にソースコード・アセット・機密・個人情報を除去し、セキュリティ報告は [SECURITY.md](../../SECURITY.md) に従ってください。
+最小限の合成再現ケース、ドキュメント改善、バージョンと証跡を添えた互換性報告を歓迎します。[CONTRIBUTING.md](../../CONTRIBUTING.md) を読み、既存テスト・バックアップ／ロールバック・エビデンス境界を維持してください。質問・アイデア・交流は [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) または [BoBopig Dev Lab (Discord)](https://discord.gg/u9CmGFhzvc) へ。[Issue を立てる](https://github.com/huangzhuzhu75-bit/game-release-guard/issues)前にソースコード・アセット・機密・個人情報を除去し、セキュリティ報告は [SECURITY.md](../../SECURITY.md) に従ってください。
 
 ---
 

@@ -275,7 +275,7 @@ Unity وUnreal وSteam علامات تجارية لمالكيها المعنيي
 
 ## المساهمة والملاحظات
 
-نرحّب بأمثلة إعادة الإنتاج الاصطناعية المصغّرة، وتحسينات التوثيق، ونتائج التوافق الموثّقة بالإصدار والأدلة. اقرأ [CONTRIBUTING.md](../../CONTRIBUTING.md)، وحافظ على الاختبارات القائمة والنسخ الاحتياطي/التراجع وحدود الأدلة. للأسئلة والأفكار والنقاش المجتمعي تفضّل بزيارة [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) أو الانضمام إلى [مجتمع Discord](https://discord.gg/C23jf8TugM). أزل الشيفرة المصدرية والأصول والأسرار والبيانات الشخصية قبل [فتح Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues)، واتبع [SECURITY.md](../../SECURITY.md) للبلاغات الأمنية.
+نرحّب بأمثلة إعادة الإنتاج الاصطناعية المصغّرة، وتحسينات التوثيق، ونتائج التوافق الموثّقة بالإصدار والأدلة. اقرأ [CONTRIBUTING.md](../../CONTRIBUTING.md)، وحافظ على الاختبارات القائمة والنسخ الاحتياطي/التراجع وحدود الأدلة. للأسئلة والأفكار والنقاش المجتمعي تفضّل بزيارة [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) أو الانضمام إلى [BoBopig Dev Lab على Discord](https://discord.gg/u9CmGFhzvc). أزل الشيفرة المصدرية والأصول والأسرار والبيانات الشخصية قبل [فتح Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues)، واتبع [SECURITY.md](../../SECURITY.md) للبلاغات الأمنية.
 
 ---
 

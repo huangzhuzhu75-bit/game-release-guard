@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Discord Community / Discord 交流群
-    url: https://discord.gg/C23jf8TugM
-    about: Join the Discord community for quick chat and indie game dev discussion. / 加入 Discord 群快速交流讨论。
+  - name: BoBopig Dev Lab (Discord) / BoBopig Dev Lab 开源开发者 Discord
+    url: https://discord.gg/u9CmGFhzvc
+    about: Join BoBopig Dev Lab on Discord for open-source tooling, release hardening, and developer discussion. / 加入 BoBopig Dev Lab Discord 社区，交流开源工具、发布加固与开发经验。
   - name: GitHub Discussions / 讨论区（问答、经验交流、功能建议）
     url: https://github.com/huangzhuzhu75-bit/game-release-guard/discussions
     about: Ask questions, share engine hardening experiences, or propose new features in Discussions. / 使用疑问、引擎加固经验交流与新功能建议请发讨论区。

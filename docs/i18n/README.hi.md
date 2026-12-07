@@ -275,7 +275,7 @@ Unity, Unreal और Steam अपने-अपने स्वामियों
 
 ## योगदान और प्रतिक्रिया
 
-न्यूनतम सिंथेटिक पुनरुत्पादन, दस्तावेज़ सुधार और सटीक वर्ज़न व साक्ष्य सहित संगतता परिणामों का स्वागत है। [CONTRIBUTING.md](../../CONTRIBUTING.md) पढ़ें; मौजूदा टेस्ट, बैकअप/रोलबैक और साक्ष्य सीमाएँ बनाए रखें। प्रश्नों, विचारों और समुदाय संवाद के लिए [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) देखें या हमारे [Discord समुदाय](https://discord.gg/C23jf8TugM) से जुड़ें। [Issue खोलने](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) से पहले सोर्स कोड, एसेट, सीक्रेट और व्यक्तिगत डेटा हटा दें, तथा सुरक्षा मामलों के लिए [SECURITY.md](../../SECURITY.md) का पालन करें।
+न्यूनतम सिंथेटिक पुनरुत्पादन, दस्तावेज़ सुधार और सटीक वर्ज़न व साक्ष्य सहित संगतता परिणामों का स्वागत है। [CONTRIBUTING.md](../../CONTRIBUTING.md) पढ़ें; मौजूदा टेस्ट, बैकअप/रोलबैक और साक्ष्य सीमाएँ बनाए रखें। प्रश्नों, विचारों और समुदाय संवाद के लिए [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) देखें या [BoBopig Dev Lab (Discord)](https://discord.gg/u9CmGFhzvc) से जुड़ें। [Issue खोलने](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) से पहले सोर्स कोड, एसेट, सीक्रेट और व्यक्तिगत डेटा हटा दें, तथा सुरक्षा मामलों के लिए [SECURITY.md](../../SECURITY.md) का पालन करें।
 
 ---
 

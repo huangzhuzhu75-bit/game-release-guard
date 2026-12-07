@@ -275,7 +275,7 @@ Unity、Unreal 與 Steam 為各自權利人的商標，本專案與其無隸屬�
 
 ## 貢獻與回饋
 
-歡迎提供最小合成重現、文件改進與附版本／證據的相容性結果。請先閱讀 [CONTRIBUTING.md](../../CONTRIBUTING.md)，保留既有測試、備份／回滾與證據邊界。疑問、交流與功能想法歡迎前往 [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) 或加入 [Discord 社群](https://discord.gg/C23jf8TugM)；[提交 Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 前請移除原始碼、資源、金鑰與個人資料；安全問題請依 [SECURITY.md](../../SECURITY.md) 處理。
+歡迎提供最小合成重現、文件改進與附版本／證據的相容性結果。請先閱讀 [CONTRIBUTING.md](../../CONTRIBUTING.md)，保留既有測試、備份／回滾與證據邊界。疑問、交流與功能想法歡迎前往 [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) 或加入 [BoBopig Dev Lab Discord 開發者社群](https://discord.gg/u9CmGFhzvc)；[提交 Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 前請移除原始碼、資源、金鑰與個人資料；安全問題請依 [SECURITY.md](../../SECURITY.md) 處理。
 
 ---
 

@@ -275,7 +275,7 @@ Unity, Unreal, Steam은 각 소유자의 상표이며 본 프로젝트와 제휴
 
 ## 기여 및 피드백
 
-최소 합성 재현 사례, 문서 개선, 버전 및 증빙을 포함한 호환성 결과를 환영합니다. [CONTRIBUTING.md](../../CONTRIBUTING.md)를 먼저 읽고 기존 테스트, 백업/롤백, 증빙 경계를 유지해 주세요. 질문, 아이디어, 커뮤니티 대화는 [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) 또는 [Discord 커뮤니티](https://discord.gg/C23jf8TugM)에서 나눌 수 있습니다. [Issue 등록](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 전 소스 코드, 에셋, 시크릿, 개인정보를 제거하고 보안 문제는 [SECURITY.md](../../SECURITY.md)를 따라 주세요.
+최소 합성 재현 사례, 문서 개선, 버전 및 증빙을 포함한 호환성 결과를 환영합니다. [CONTRIBUTING.md](../../CONTRIBUTING.md)를 먼저 읽고 기존 테스트, 백업/롤백, 증빙 경계를 유지해 주세요. 질문, 아이디어, 커뮤니티 대화는 [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) 또는 [BoBopig Dev Lab Discord 커뮤니티](https://discord.gg/u9CmGFhzvc)에서 나눌 수 있습니다. [Issue 등록](https://github.com/huangzhuzhu75-bit/game-release-guard/issues) 전 소스 코드, 에셋, 시크릿, 개인정보를 제거하고 보안 문제는 [SECURITY.md](../../SECURITY.md)를 따라 주세요.
 
 ---
 

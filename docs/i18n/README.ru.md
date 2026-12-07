@@ -275,7 +275,7 @@ Unity, Unreal и Steam являются товарными знаками сво
 
 ## Участие и обратная связь
 
-Приветствуются минимальные синтетические воспроизведения, улучшения документации и отчёты о совместимости с указанием версий и доказательств. Прочитайте [CONTRIBUTING.md](../../CONTRIBUTING.md); сохраняйте существующие тесты, бэкап/откат и границы доказательств. Для вопросов, идей и общения заходите в [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) или присоединяйтесь к нашему [сообществу в Discord](https://discord.gg/C23jf8TugM). Удалите исходный код, ассеты, секреты и личные данные перед [созданием Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues), а по вопросам безопасности следуйте [SECURITY.md](../../SECURITY.md).
+Приветствуются минимальные синтетические воспроизведения, улучшения документации и отчёты о совместимости с указанием версий и доказательств. Прочитайте [CONTRIBUTING.md](../../CONTRIBUTING.md); сохраняйте существующие тесты, бэкап/откат и границы доказательств. Для вопросов, идей и общения заходите в [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) или присоединяйтесь к [BoBopig Dev Lab в Discord](https://discord.gg/u9CmGFhzvc). Удалите исходный код, ассеты, секреты и личные данные перед [созданием Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues), а по вопросам безопасности следуйте [SECURITY.md](../../SECURITY.md).
 
 ---
 

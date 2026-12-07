@@ -275,7 +275,7 @@ Unity, Unreal e Steam são marcas registradas de seus respectivos proprietários
 
 ## Contribuição e feedback
 
-Reproduções sintéticas mínimas, melhorias de documentação e evidências de compatibilidade com versão exata são bem-vindas. Leia [CONTRIBUTING.md](../../CONTRIBUTING.md); preserve testes existentes, backup/rollback e limites de evidência. Para dúvidas, ideias e conversa com a comunidade, acesse [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) ou entre na nossa [comunidade no Discord](https://discord.gg/C23jf8TugM). Remova código-fonte, assets, segredos e dados pessoais antes de [abrir uma Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues), e siga [SECURITY.md](../../SECURITY.md) para questões de segurança.
+Reproduções sintéticas mínimas, melhorias de documentação e evidências de compatibilidade com versão exata são bem-vindas. Leia [CONTRIBUTING.md](../../CONTRIBUTING.md); preserve testes existentes, backup/rollback e limites de evidência. Para dúvidas, ideias e conversa com a comunidade, acesse [GitHub Discussions](https://github.com/huangzhuzhu75-bit/game-release-guard/discussions) ou entre no [BoBopig Dev Lab no Discord](https://discord.gg/u9CmGFhzvc). Remova código-fonte, assets, segredos e dados pessoais antes de [abrir uma Issue](https://github.com/huangzhuzhu75-bit/game-release-guard/issues), e siga [SECURITY.md](../../SECURITY.md) para questões de segurança.
 
 ---
 
