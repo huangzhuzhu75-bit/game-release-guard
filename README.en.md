@@ -1,12 +1,14 @@
-<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a></p>
+<div align="center">
+
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
+
+</div>
 
 ![Game Release Guard — Protect your game. From day one.](docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>从开发第一天开始，保护你的游戏。</p>
 <p align="center">Three-part release protection for Unity, Unreal, Godot, Cocos Creator and GameMaker: <strong>Local CLI/GUI Toolkit + Five-Engine AI Skill + Zero-Dependency Local MCP Server</strong>.</p>
-
-<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a></p>
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
@@ -23,10 +25,10 @@
 |---|---|
 | **1. Engine Release Toolkit (Zero-Python `grg` + Legacy Python CLI/GUI)** | Unity 6 & Unreal 5 backups, restore, config adaptation, symbol staging, audits and rollback; **Godot 4.6.3 / 4.7.2 native protection** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 symbol obfuscation, PCK v3/v4, external versioned Ed25519 signing/verification and handle-locked verify-then-launch; legacy Python retains custom 3D AES-256 template compilation and the 57 KB C launcher). |
 | **2. Bilingual Five-Engine Standalone AI Skill** | Single-folder [Skill ZIP](downloads/game-release-guard-skill.zip) (17 files, no Python, full `SKILL.md` / `SKILL.en.md` + bilingual guides for all 5 engines) covering multilingual secure development, read-only review, and authorized hardening. |
-| **3. Zero-Dependency Bilingual Local MCP Server (13 Tools)** | Native `grg mcp [--lang bilingual|zh|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual|zh|en]` both at 13 tools & `0.8.2`, defaulting to EN/ZH bilingual tool descriptions (11 read-only tools with a 32 KiB inline budget and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
+| **3. Zero-Dependency Bilingual Local MCP Server (13 Tools)** | Native `grg mcp [--lang bilingual\|zh\|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` both at 13 tools & `0.8.2`, defaulting to EN/ZH bilingual tool descriptions (11 read-only tools with a 32 KiB inline budget and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
 | **Cocos Creator & GameMaker Native Read-Only Audit + Skills** | Native `grg cocos scan` / `grg gamemaker scan` and MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator version, `cc/env`, `script-backup` leaks, Native JSC/Web boundary, `.yyp`, `Included Files`, and `data.win` IFF VM/YYC checks) plus AI Skill guidance; no local automated encryptor. |
 
-**Use any line standalone or together.** The AI Skill needs no Python; local toolkit and MCP server require Python 3.10+.
+**Use any line standalone or together.** The AI Skill and single-binary `grg` (CLI / offline Web UI / MCP) require zero Python; the compatible legacy Python toolkit requires Python 3.10+.
 
 <a id="anti-re"></a>
 ## How We Defend Against Reverse Engineering (RE)
@@ -136,15 +138,15 @@ Replace `BACKUP_ID` with the directory name returned by the backup operation. Re
 ### Copy this to your AI
 
 ```text
-Read README.en.md and skills/game-release-guard/SKILL.md at https://github.com/huangzhuzhu75-bit/game-release-guard.
+Read README.md and skills/game-release-guard/SKILL.en.md (or skills/game-release-guard/SKILL.md) at https://github.com/huangzhuzhu75-bit/game-release-guard.
 Set up the entire game-release-guard Skill folder, including engines/ and LICENSE, for this project. Use project-level native Skill support if available; otherwise read it as Markdown.
 Identify the engine and version, then read only its engine guide. Preserve existing instructions. Do not overwrite files, change global configuration or install extra software.
 State the actual path and wait for my task: review means read-only; an explicit hardening request means back up, implement scoped changes and verify. Do not upload the project or create a separate report.
 ```
 
-**Or download it directly:** [Standalone Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.md](skills/game-release-guard/SKILL.md) · [LICENSE](skills/game-release-guard/LICENSE)
+**Or download it directly:** [Standalone Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](skills/game-release-guard/SKILL.en.md) · [SKILL.md](skills/game-release-guard/SKILL.md) · [LICENSE](skills/game-release-guard/LICENSE)
 
-The ZIP contains one core Skill, five engine guides, the MIT license and bilingual instructions: 11 files, with no Python required. Keep the whole folder. The AI identifies the project and reads only its engine guide. Without internet access, use the local folder. The core text is Chinese; request replies in your preferred language.
+The ZIP contains the bilingual core Skill (`SKILL.md` / `SKILL.en.md`), bilingual guides for all five engines, the MIT license, and bilingual installation/example docs: 17 files, with no Python required. Keep the whole folder. The AI identifies the project and reads only its engine guide. Without internet access, use the local folder, and request replies in your preferred language.
 
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [Example prompts](skills/game-release-guard/EXAMPLES.en.md)
 
@@ -193,9 +195,9 @@ Example MCP client config (recommended: point directly to the **zero-Python sing
 
 ## Godot, Cocos Creator and GameMaker
 
-- [Godot 4.x](skills/game-release-guard/engines/godot.md): The zero-Python single binary `grg` natively provides `godot scan`, `godot plan`, `godot build` (requiring an external versioned Ed25519 signing key, supporting PCK v3/v4 export, probes, and `--gdmaim-archive` GDMaim 0.4.0 symbol obfuscation), `godot pck-inspect`, `godot verify` (case-sensitive file and subdirectory inventory check against an external trusted public key only), and zero-DLL `godot launch` (re-checking all files and subdirectories immediately before spawn and after exit), alongside read-only MCP `grg_godot_scan`. **Residual risk**: OS handle locks (`FILE_SHARE_READ` on Windows / `O_NOFOLLOW` on Unix) prevent modifying, deleting, or renaming signed manifest files while running, but cannot block another process from creating new files or subdirectories inside a user-writable folder during runtime; production releases should be installed to a directory not writable by standard users (such as `Program Files` / SteamApps with standard OS permissions). Custom 3D AES-256 export-template compilation and the legacy 57 KB C Win64 launcher remain in the compatible Python module `python -m steam_release_guard.protection.godot`. GDScript tokens/compression are not encryption; cold-cache first launch remains `NOT_VERIFIED`.
-- [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.md): Zero-Python `grg cocos scan <project> [--build <dir>]` (supporting both Cocos Creator's default `<project>/build/<target>` output and separate directories) + MCP `grg_cocos_scan` + AI Skill guidance; reads `package.json#creator.version` (not app `version`), checks `cc/env` guards, high-entropy literals, plaintext `http://` hot-update URLs, `script-backup`/`.map`/inline `sourceMappingURL=data:`/`settings.json` `debug=true`/`.env`/`.pdb`/`.git` leaks, and separates Native `.jsc` from Web builds. Verified live on Cocos Creator `3.8.8` IDE positive/negative builds.
-- [GameMaker](skills/game-release-guard/engines/gamemaker.md): Zero-Python `grg gamemaker scan <project-or-yyp> [--build <dir>]` + MCP `grg_gamemaker_scan` + AI Skill guidance; parses trailing-comma `.yyp`, distinguishes `IDEVersion` from Runtime, flags `debug_mode`/`code_is_compiled()`/high-entropy/secrets and risky `datafiles/` (`Included Files`), and inspects packaged `data.win`/`game.unx` IFF `FORM` chunks for VM vs YYC indicators (native compilation is not encryption). Verified live on a real GameMaker `2024.14.4.222` `.yyp` project (compiling `data.win` requires IDE account login).
+- [Godot 4.x](skills/game-release-guard/engines/godot.en.md): The zero-Python single binary `grg` natively provides `godot scan`, `godot plan`, `godot build` (requiring an external versioned Ed25519 signing key, supporting PCK v3/v4 export, probes, and `--gdmaim-archive` GDMaim 0.4.0 symbol obfuscation), `godot pck-inspect`, `godot verify` (case-sensitive file and subdirectory inventory check against an external trusted public key only), and zero-DLL `godot launch` (re-checking all files and subdirectories immediately before spawn and after exit), alongside read-only MCP `grg_godot_scan`. **Residual risk**: OS handle locks (`FILE_SHARE_READ` on Windows / `O_NOFOLLOW` on Unix) prevent modifying, deleting, or renaming signed manifest files while running, but cannot block another process from creating new files or subdirectories inside a user-writable folder during runtime; production releases should be installed to a directory not writable by standard users (such as `Program Files` / SteamApps with standard OS permissions). Custom 3D AES-256 export-template compilation and the legacy 57 KB C Win64 launcher remain in the compatible Python module `python -m steam_release_guard.protection.godot`. GDScript tokens/compression are not encryption; cold-cache first launch remains `NOT_VERIFIED`.
+- [Cocos Creator 3.x / 4.x](skills/game-release-guard/engines/cocos-creator.en.md): Zero-Python `grg cocos scan <project> [--build <dir>]` (supporting both Cocos Creator's default `<project>/build/<target>` output and separate directories) + MCP `grg_cocos_scan` + AI Skill guidance; reads `package.json#creator.version` (not app `version`), checks `cc/env` guards, high-entropy literals, plaintext `http://` hot-update URLs, `script-backup`/`.map`/inline `sourceMappingURL=data:`/`settings.json` `debug=true`/`.env`/`.pdb`/`.git` leaks, and separates Native `.jsc` from Web builds. Verified live on Cocos Creator `3.8.8` IDE positive/negative builds.
+- [GameMaker](skills/game-release-guard/engines/gamemaker.en.md): Zero-Python `grg gamemaker scan <project-or-yyp> [--build <dir>]` + MCP `grg_gamemaker_scan` + AI Skill guidance; parses trailing-comma `.yyp`, distinguishes `IDEVersion` from Runtime, flags `debug_mode`/`code_is_compiled()`/high-entropy/secrets and risky `datafiles/` (`Included Files`), and inspects packaged `data.win`/`game.unx` IFF `FORM` chunks for VM vs YYC indicators (native compilation is not encryption). Verified live on a real GameMaker `2024.14.4.222` `.yyp` project (compiling `data.win` requires IDE account login).
 
 Real Cocos Creator `3.8.8` positive/negative IDE builds and real GameMaker `2024.14.4.222` `.yyp` scanning have been verified; neither engine ships a local automated encryptor, and compiling `data.win` in GameMaker IDE remains dependent on an authenticated IDE login.
 
@@ -277,4 +279,4 @@ Minimal synthetic reproductions, documentation improvements and versioned compat
 
 ---
 
-[简体中文](README.md) | [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)

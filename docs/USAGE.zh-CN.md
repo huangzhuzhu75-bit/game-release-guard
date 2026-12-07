@@ -1,6 +1,6 @@
 # 详细操作参考
 
-[中文首页](../README.md) · [English overview](../README.en.md)
+[中文首页](../README.zh-CN.md) · [English overview](../README.md)
 
 以下保留完整操作边界；首页提供更短的安装入口。
 

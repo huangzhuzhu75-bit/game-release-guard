@@ -9,8 +9,28 @@ from pathlib import Path
 from steam_release_guard.cli import parser
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENTS = [ROOT / name for name in ("README.md", "README.en.md", "CONTRIBUTING.md", "docs/USAGE.zh-CN.md", "AI-START.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
-                                    "skills/game-release-guard/SKILL.md", "skills/game-release-guard/SKILL.en.md")]
+
+I18N_READMES = (
+    ("README.md", "English", "en"),
+    ("README.zh-CN.md", "简体中文", "zh"),
+    ("docs/i18n/README.zh-TW.md", "繁體中文", "zh"),
+    ("docs/i18n/README.ja.md", "日本語", "en"),
+    ("docs/i18n/README.ko.md", "한국어", "en"),
+    ("docs/i18n/README.es.md", "Español", "en"),
+    ("docs/i18n/README.fr.md", "Français", "en"),
+    ("docs/i18n/README.de.md", "Deutsch", "en"),
+    ("docs/i18n/README.pt-BR.md", "Português (BR)", "en"),
+    ("docs/i18n/README.ru.md", "Русский", "en"),
+    ("docs/i18n/README.ar.md", "العربية", "en"),
+    ("docs/i18n/README.hi.md", "हिन्दी", "en"),
+)
+ALL_READMES = tuple(rel for rel, _, _ in I18N_READMES) + ("README.en.md",)
+
+DOCUMENTS = [ROOT / name for name in (
+    *ALL_READMES,
+    "CONTRIBUTING.md", "docs/USAGE.zh-CN.md", "AI-START.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+    "skills/game-release-guard/SKILL.md", "skills/game-release-guard/SKILL.en.md",
+)]
 DOCUMENTS += sorted((ROOT / "workflows").glob("*.md"))
 DOCUMENTS += [ROOT / "skills/game-release-guard" / name for name in ("INSTALL.md", "INSTALL.en.md", "EXAMPLES.md", "EXAMPLES.en.md")]
 DOCUMENTS += sorted((ROOT / "skills/game-release-guard/engines").glob("*.md"))
@@ -21,8 +41,74 @@ class MarkdownTests(unittest.TestCase):
         def commands(name):
             return [shlex.split(line) for line in (ROOT / name).read_text(encoding="utf-8").splitlines()
                     if line.startswith("python -m steam_release_guard ")]
-        self.assertTrue(commands("README.md"))
-        self.assertEqual(commands("README.md"), commands("README.en.md"))
+        baseline = commands("README.md")
+        self.assertTrue(baseline)
+        for rel in ALL_READMES[1:]:
+            with self.subTest(readme=rel):
+                self.assertEqual(baseline, commands(rel))
+        # README.md is the English default; README.en.md stays synced; README.zh-CN.md is Chinese.
+        root_en = (ROOT / "README.md").read_text(encoding="utf-8")
+        alias_en = (ROOT / "README.en.md").read_text(encoding="utf-8")
+        root_zh = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+        self.assertEqual(root_en, alias_en)
+        self.assertIn("## Core capabilities", root_en)
+        self.assertIn("## 核心功能", root_zh)
+
+    def test_all_12_i18n_readmes_switcher_version_and_links(self):
+        all_labels = [label for _, label, _ in I18N_READMES]
+        entries = [(rel, label, visual) for rel, label, visual in I18N_READMES] + [("README.en.md", "English", "en")]
+        for rel, active_label, visual in entries:
+            path = ROOT / rel
+            with self.subTest(readme=rel):
+                self.assertTrue(path.is_file(), f"Missing README: {rel}")
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("v0.8.2", text)
+                self.assertIn(f"**{active_label}**", text)
+                for other_rel, other_label, _ in I18N_READMES:
+                    if other_label == active_label:
+                        continue
+                    expected_target = (
+                        other_rel
+                        if path.parent == ROOT
+                        else (
+                            f"../../{other_rel}"
+                            if not other_rel.startswith("docs/i18n/")
+                            else Path(other_rel).name
+                        )
+                    )
+                    self.assertIn(f"[{other_label}]({expected_target})", text)
+                for label in all_labels:
+                    self.assertIn(label, text)
+                if visual == "zh":
+                    self.assertIn("webui-console-zh.png", text)
+                    self.assertIn("anti-re-mindmap-zh.svg", text)
+                else:
+                    self.assertIn("webui-console-en.png", text)
+                    self.assertIn("anti-re-mindmap-en.svg", text)
+                # Verify every relative Markdown link/image and HTML src/href resolves to a real file.
+                refs = re.findall(r"\]\(([^)]+)\)", text)
+                refs += re.findall(r'(?:src|href)="([^"]+)"', text)
+                self.assertGreater(len(refs), 40)
+                for ref in refs:
+                    if "://" in ref or ref.startswith("#") or ref.startswith("mailto:"):
+                        continue
+                    target = (path.parent / ref.split("#")[0]).resolve()
+                    self.assertTrue(target.is_relative_to(ROOT), f"{rel} -> {ref} escapes repo root")
+                    self.assertTrue(target.is_file(), f"Broken relative link in {rel}: {ref} -> {target}")
+                # Verify Markdown tables have consistent column counts (no unescaped pipes).
+                in_table = False
+                cols = None
+                for lineno, line in enumerate(text.splitlines(), 1):
+                    if line.startswith("|") and line.endswith("|"):
+                        col_count = len(re.findall(r"(?<!\\)\|", line)) - 1
+                        if not in_table:
+                            in_table = True
+                            cols = col_count
+                        else:
+                            self.assertEqual(col_count, cols, f"Broken table row in {rel}:{lineno}")
+                    else:
+                        in_table = False
+                        cols = None
 
     def test_documented_commands_parse_with_real_cli(self):
         commands = 0
@@ -76,14 +162,15 @@ class MarkdownTests(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        for readme in ("README.md", "README.en.md"):
+        for readme in ALL_READMES:
             content = (ROOT / readme).read_text(encoding="utf-8")
-            self.assertIn("python -m steam_release_guard mcp", content)
-            self.assertIn("steam_release_guard.protection.godot", content)
-            self.assertIn("grg_godot_scan", content)
-            self.assertIn("writer.lock", content)
-            self.assertIn("SRG_LOCK_DIRECTORY", content)
-            self.assertIn("6000.6.6f1", content)
+            with self.subTest(readme=readme):
+                self.assertIn("python -m steam_release_guard mcp", content)
+                self.assertIn("steam_release_guard.protection.godot", content)
+                self.assertIn("grg_godot_scan", content)
+                self.assertIn("writer.lock", content)
+                self.assertIn("SRG_LOCK_DIRECTORY", content)
+                self.assertIn("6000.6.6f1", content)
         godot_doc = (ROOT / "skills/game-release-guard/engines/godot.md").read_text(encoding="utf-8")
         self.assertIn("4.7.2", godot_doc)
         self.assertIn("steam_release_guard.protection.godot", godot_doc)
