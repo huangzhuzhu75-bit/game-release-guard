@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import struct
 
-from .. import core as c
+from .. import core as c, hygiene
 from ..operations import GuardError
 from ..project_backup import safe_path, disjoint
 from .common import finding, result
@@ -140,6 +140,14 @@ def unity_audit(project, build):
     paths = list(c.walk_files(build))
     findings = [finding("METADATA_PROTECTOR", "configuration", "NOT_VERIFIED",
                         "No metadata encryption provider approved for this exact Unity version. Engine/loader patches are not performed.")]
+    found_meta = False
+    plain_meta = False
+    meta_ver = None
+    managed_count = 0
+    bin_secret_hits = 0
+    sym_map_leaks = 0
+    hygiene_leaks = 0
+    extra_hygiene = []
     for path in paths:
         name = path.relative_to(build).as_posix()
         if path.suffix.lower() in {".exe", ".dll"}:
@@ -148,24 +156,62 @@ def unity_audit(project, build):
             except GuardError:
                 findings.append(finding("PE_STRUCTURE", "artifact", "FAIL", "Invalid/truncated executable or DLL; do not delete dependencies to hide it.", [name]))
                 continue
+            if info["managed"]:
+                managed_count += 1
             findings.append(finding("MANAGED_MODULE" if info["managed"] else "NATIVE_MODULE", "artifact", "REVIEW",
                                     "Managed code exposes IL; native code remains reversible. Import names are dependencies, not a deletion list.",
                                     [{"path": name, "sha256": c.file_digest(path), **info}]))
             candidates = literal_candidates(path)
             if candidates:
+                bin_secret_hits += len(candidates)
                 findings.append(finding("BINARY_SECRET_CANDIDATE", "artifact", "REVIEW", "Potential sensitive literals; confirm locally, never copy values to reports.",
                                         [{"path": name, **m} for m in candidates]))
         if path.name.lower() == "global-metadata.dat":
+            found_meta = True
             with path.open("rb") as handle:
                 header = handle.read(8)
             plain = len(header) == 8 and header[:4] == b"\xaf\x1b\xb1\xfa"
+            if plain:
+                plain_meta = True
+                meta_ver = struct.unpack("<I", header[4:])[0]
             findings.append(finding("IL2CPP_METADATA", "artifact", "REVIEW" if plain else "NOT_VERIFIED",
                                     "Standard metadata header visible; metadata is not encrypted." if plain else
                                     "Unknown/missing metadata header is not proof of encryption; it may be corrupted or a different layout.",
-                                    [{"path": name, "sha256": c.file_digest(path), "header_version": struct.unpack("<I", header[4:])[0] if plain else None}]))
-        if c.private_symbol(path.relative_to(build)):
+                                    [{"path": name, "sha256": c.file_digest(path), "header_version": meta_ver if plain else None}]))
+        is_sym = c.private_symbol(path.relative_to(build))
+        if is_sym:
+            sym_map_leaks += 1
             findings.append(finding("PRIVATE_SYMBOL", "artifact", "FAIL", "Separate debug symbols into private storage using stage; retain crash diagnostics.", [name]))
-    if not any(p.name.lower() == "global-metadata.dat" for p in paths):
+        h_kind = hygiene.classify_build_hygiene(name, path)
+        if h_kind:
+            hygiene_leaks += 1
+            if h_kind in ("sourcemap", "inline_sourcemap"):
+                sym_map_leaks += 1
+            if not is_sym:
+                extra_hygiene.append({"path": name, "kind": h_kind})
+    if extra_hygiene:
+        findings.append(finding("RELEASE_HYGIENE_LEAK", "artifact", "FAIL",
+                                "Packaged build contains leaked source maps, inline maps, .env, .git, or private key files; exclude before release.", extra_hygiene))
+    if not found_meta:
         findings.append(finding("IL2CPP_METADATA", "artifact", "NOT_VERIFIED", "Metadata file not found. Absence does not establish protection."))
     findings.append(finding("NATIVE_RUNTIME", "runtime", "NOT_VERIFIED", "Verify plugin loads, saves, reflection, RPC and exact distributed game. No modules modified. UTF16/encoded/runtime secrets need separate review."))
-    return result(project.engine, project.version, findings)
+    if managed_count > 0:
+        meta_detail, container_status = "managed_clr_bsjb", "managed_unencrypted"
+    elif found_meta and plain_meta:
+        meta_detail, container_status = f"il2cpp_metadata_v{meta_ver}", "metadata_header_visible"
+    elif found_meta:
+        meta_detail, container_status = "il2cpp_metadata_unknown", "unverified_metadata_layout"
+    else:
+        meta_detail, container_status = "not_found", "not_detected"
+    out = result(project.engine, project.version, findings)
+    out["recon_exposure"] = hygiene.make_recon_exposure(
+        exposed_scripts_count=managed_count,
+        metadata_exposed=(found_meta and plain_meta) or managed_count > 0,
+        metadata_detail=meta_detail,
+        symbol_and_sourcemap_leaks=sym_map_leaks,
+        hygiene_leaks=hygiene_leaks,
+        secret_and_entropy_hits=bin_secret_hits,
+        container_protection_status=container_status,
+        boundary_note="Static PE and IL2CPP header inspection only; Unity 6 metadata v108 and runtime behavior require dedicated verification.",
+    )
+    return out

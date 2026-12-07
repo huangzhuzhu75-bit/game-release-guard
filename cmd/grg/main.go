@@ -46,7 +46,7 @@ Usage:
   grg <command> [options]
 
 Core commands:
-  mcp [--lang bilingual|zh|en] Run the local zero-dependency MCP JSON-RPC 2.0 stdio server (12 tools)
+  mcp [--lang bilingual|zh|en] Run the local zero-dependency MCP JSON-RPC 2.0 stdio server (13 tools)
   ui [--no-open]              Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index]
   audit <project> [--build <dir>] [--report-dir <dir>]

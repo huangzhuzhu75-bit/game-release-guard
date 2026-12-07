@@ -158,6 +158,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	findings := []Finding{}
 	gmlFiles := []string{}
 	includedFiles := []string{}
+	secretHits := 0
 
 	findings = append(findings, Finding{
 		ID:       "GM_IDE_VS_RUNTIME",
@@ -202,6 +203,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 				if b, err := os.ReadFile(path); err == nil {
 					text, _ := guard.DecodeConfig(b)
 					if rePrivKeyPEM.MatchString(text) || reSecretLit.MatchString(text) {
+						secretHits++
 						findings = append(findings, Finding{
 							ID:       "HARDCODED_SECRET",
 							Status:   "FAIL",
@@ -232,6 +234,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		for i, line := range lines {
 			ln := i + 1
 			if rePrivKeyPEM.MatchString(line) {
+				secretHits++
 				findings = append(findings, Finding{
 					ID:       "PRIVATE_KEY_MATERIAL",
 					Status:   "FAIL",
@@ -241,6 +244,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 					Detail:   "Private-key PEM marker in GML script; remove credentials from client code.",
 				})
 			} else if reSecretLit.MatchString(line) {
+				secretHits++
 				findings = append(findings, Finding{
 					ID:       "HARDCODED_SECRET",
 					Status:   "FAIL",
@@ -248,6 +252,16 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 					Line:     ln,
 					Category: "secret",
 					Detail:   "Potential hardcoded secret in GML script (value redacted); move server credentials off the client.",
+				})
+			} else if litLen, ent, ok := guard.FindHighEntropyLiteral(line); ok {
+				secretHits++
+				findings = append(findings, Finding{
+					ID:       "HIGH_ENTROPY_LITERAL",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   fmt.Sprintf("High-entropy string literal candidate in GML (length=%d, entropy=%.2f bits/char, value redacted); confirm whether this is a secret/token.", litLen, ent),
 				})
 			}
 			if reDebugMode.MatchString(line) {
@@ -335,6 +349,25 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		gate = "failed"
 	}
 
+	reconMetaExposed := false
+	reconMetaDetail := "no_build_supplied"
+	reconSymMaps := 0
+	reconHygiene := 0
+	reconContainer := "no_build_supplied"
+	if buildAudit != nil {
+		if rh, ok := buildAudit["runtime_hint"].(string); ok {
+			reconMetaDetail = rh
+			reconContainer = rh
+			reconMetaExposed = (rh == "vm_bytecode_present")
+		}
+		if n, ok := buildAudit["symbol_count"].(int); ok {
+			reconSymMaps += n
+		}
+		if n, ok := buildAudit["hygiene_leak_count"].(int); ok {
+			reconHygiene = n
+		}
+	}
+
 	out := map[string]any{
 		"status":              status,
 		"automated_gate":      gate,
@@ -350,6 +383,10 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		"included_files":      includedFiles,
 		"finding_count":       len(findings),
 		"findings":            findings,
+		"recon_exposure": guard.NewReconExposure(
+			len(gmlFiles), reconMetaExposed, reconMetaDetail, reconSymMaps, reconHygiene, secretHits, reconContainer,
+			"Read-only static GameMaker exposure summary; YYC native compilation raises analysis cost but is not encryption.",
+		),
 		"notes": []string{
 			"YYC compiles GML to native C++ machine code to raise analysis cost, but YYC is not encryption and does not protect strings or assets.",
 			"Do not treat Debug Run as YYC validation; verify the final Create Executable output and build log.",
@@ -451,6 +488,7 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 
 	symbols := []string{}
 	sourceLeaks := []string{}
+	hygieneLeaks := []string{}
 	dataFiles := []dataWinSummary{}
 	executables := []string{}
 
@@ -469,11 +507,16 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		lowerName := strings.ToLower(d.Name())
 		ext := strings.ToLower(filepath.Ext(d.Name()))
 
-		if symbolExts[ext] {
+		isSym := symbolExts[ext] || strings.Contains("/"+strings.ToLower(relSlash)+"/", ".dsym/") || strings.HasSuffix(lowerName, ".dsym") || ext == ".dwp"
+		if isSym {
 			symbols = append(symbols, relSlash)
 		}
-		if ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext] {
+		isSrcLeak := ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext]
+		if isSrcLeak {
 			sourceLeaks = append(sourceLeaks, relSlash)
+		}
+		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" && !isSym && !isSrcLeak {
+			hygieneLeaks = append(hygieneLeaks, relSlash)
 		}
 		if lowerName == "data.win" || lowerName == "game.unx" || lowerName == "game.ios" || lowerName == "game.droid" {
 			dataFiles = append(dataFiles, inspectDataWin(path, relSlash))
@@ -488,6 +531,7 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 
 	sort.Strings(symbols)
 	sort.Strings(sourceLeaks)
+	sort.Strings(hygieneLeaks)
 	sort.Strings(executables)
 
 	if len(symbols) > 0 {
@@ -496,7 +540,7 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 			Status:   "FAIL",
 			File:     symbols[0],
 			Category: "build_leak",
-			Detail:   fmt.Sprintf("Packaged build contains %d debug symbol file(s) (.pdb/.debug/.sym/.map); separate private symbols before release.", len(symbols)),
+			Detail:   fmt.Sprintf("Packaged build contains %d debug symbol file(s) (.pdb/.debug/.sym/.map/.dSYM); separate private symbols before release.", len(symbols)),
 		})
 	}
 	if len(sourceLeaks) > 0 {
@@ -506,6 +550,15 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 			File:     sourceLeaks[0],
 			Category: "build_leak",
 			Detail:   fmt.Sprintf("Packaged build contains %d source or sensitive file(s) (.yyp/.yy/.gml/.env/.key/etc.); remove from release package.", len(sourceLeaks)),
+		})
+	}
+	if len(hygieneLeaks) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "RELEASE_HYGIENE_LEAK",
+			Status:   "FAIL",
+			File:     hygieneLeaks[0],
+			Category: "hygiene",
+			Detail:   fmt.Sprintf("Packaged build contains %d leaked .git, .env, or inline sourceMappingURL=data: artifact(s); exclude before release.", len(hygieneLeaks)),
 		})
 	}
 
@@ -533,13 +586,15 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	}
 
 	return map[string]any{
-		"build_root":      buildRoot,
-		"executables":     executables,
-		"data_containers": dataFiles,
-		"runtime_hint":    runtimeSummary,
-		"symbol_count":    len(symbols),
-		"symbols":         symbols,
-		"source_leaks":    sourceLeaks,
+		"build_root":         buildRoot,
+		"executables":        executables,
+		"data_containers":    dataFiles,
+		"runtime_hint":       runtimeSummary,
+		"symbol_count":       len(symbols),
+		"hygiene_leak_count": len(hygieneLeaks) + len(symbols) + len(sourceLeaks),
+		"symbols":            symbols,
+		"source_leaks":       sourceLeaks,
+		"hygiene_leaks":      hygieneLeaks,
 	}, nil
 }
 

@@ -9,7 +9,7 @@ from unittest import mock
 import test_guard as fixtures
 from steam_release_guard import core, project_backup
 from steam_release_guard.advanced import obfuscation as ob
-from steam_release_guard.advanced.common import private_run, read_json
+from steam_release_guard.advanced.common import private_run, read_json, subprocess_path
 
 
 class ObfuscationTests(fixtures.GuardTests.__bases__[0]):
@@ -154,3 +154,44 @@ class ObfuscationTests(fixtures.GuardTests.__bases__[0]):
                     record = ob.build(project, config, self.root / "Unity.exe", output, self.root / f"proof{index}")
                     self.assertEqual(record["status"], "REVIEW")
                     self.assertEqual(record["artifact"]["runtime"], "NOT_VERIFIED")
+
+    def test_subprocess_path_strips_windows_extended_prefix_for_unity_cli(self):
+        self.assertEqual(subprocess_path(r"\\?\D:\Unity\6000.6.6f1\Editor\Unity.exe"), r"D:\Unity\6000.6.6f1\Editor\Unity.exe")
+        self.assertEqual(subprocess_path(r"\\?\UNC\server\share\build"), r"\\server\share\build")
+        self.assertEqual(subprocess_path(r"D:\plain\path"), r"D:\plain\path")
+
+        project, config = self.unity(), self.config()
+        output = self.root / "build_ext"
+        executable = self.put("Game.exe", b"synthetic receipt subject", output)
+        receipt = {"configuration": "PASS", "artifact": "PASS", "runtime": "NOT_VERIFIED",
+                   "engine_version": project.version, "tool_version": "4.0.0",
+                   "executable_sha256": core.file_digest(executable),
+                   "assemblies": [{"name": "Game.Core", "before_sha256": "a" * 64,
+                                   "after_sha256": "b" * 64, "renamed_selected_types": 1}]}
+        captured_argv = []
+
+        def fake_tool(argv, folder, **kwargs):
+            captured_argv.extend(argv)
+            (folder / "obfuscation.json").write_text(json.dumps(receipt), encoding="utf-8")
+            return {"exit_code": 0}
+
+        ext_editor = Path(r"\\?\D:\Unity\Unity Hub\6000.6.6f1\Editor\Unity.exe")
+        with mock.patch.object(ob, "build_preview", return_value={}), \
+             mock.patch.object(ob.ObfuzAdapter, "plan", return_value=[]), \
+             mock.patch.object(ob, "private_run", side_effect=fake_tool):
+            record = ob.build(project, config, ext_editor, output, self.root / "proof_ext")
+        self.assertEqual(record["status"], "REVIEW")
+        self.assertTrue(captured_argv)
+        for arg in captured_argv:
+            self.assertFalse(str(arg).startswith("\\\\?\\"), f"Extended path leaked into Unity argv: {arg}")
+        self.assertEqual(captured_argv[0], r"D:\Unity\Unity Hub\6000.6.6f1\Editor\Unity.exe")
+
+    def test_unity_obfuscation_adapter_finally_guards_destroyed_settings(self):
+        adapter_path = Path(__file__).resolve().parents[1] / "adapters" / "unity-advanced" / "SteamReleaseGuardObfuscation.cs"
+        source = adapter_path.read_text(encoding="utf-8")
+        finally_block = source.split("finally", 1)[1]
+        write_idx = finally_block.index("File.WriteAllBytes(settingsPath, settingsBytes);")
+        guard_idx = finally_block.index("var current = settings ? settings : ObfuzSettings.Instance;")
+        overwrite_idx = finally_block.index("EditorJsonUtility.FromJsonOverwrite(saved, current);")
+        self.assertLess(write_idx, guard_idx)
+        self.assertLess(guard_idx, overwrite_idx)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import core as c, project_backup, transactions
 from ..operations import GuardError, writer
-from .common import ProtectionAdapter, changes, names, new_output, private_run, read_json, shape
+from .common import ProtectionAdapter, changes, names, new_output, private_run, read_json, shape, subprocess_path
 
 PACKAGE = "com.code-philosophy.obfuz"
 VERSION = "4.0.0"
@@ -125,9 +125,10 @@ def build(project, config, editor, output, evidence_dir, *, operation=None, time
     with writer():
         preview = build_preview(project, config, editor, output, evidence_dir)
         evidence = new_output(evidence_dir, project.root, output, create=True)
-        argv = [str(editor), "-batchmode", "-quit", "-projectPath", str(project.root), "-buildTarget", "Win64",
-                "-executeMethod", "SteamReleaseGuard.Advanced.ObfuscatedBuild.BuildWindows", "-srgOutput", str(Path(output) / "Game.exe"),
-                "-srgEvidence", str(evidence), "-logFile", "-"]
+        argv = [subprocess_path(editor), "-batchmode", "-quit", "-projectPath", subprocess_path(project.root),
+                "-buildTarget", "Win64", "-executeMethod", "SteamReleaseGuard.Advanced.ObfuscatedBuild.BuildWindows",
+                "-srgOutput", subprocess_path(Path(output) / "Game.exe"),
+                "-srgEvidence", subprocess_path(evidence), "-logFile", "-"]
         record = {**preview, "status": "INCOMPLETE"}
         c.write_json(evidence / "execution.json", record)
         execution = private_run(argv, evidence, operation=operation, timeout=timeout)

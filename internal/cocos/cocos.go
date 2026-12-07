@@ -179,6 +179,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	scripts := []string{}
 	ccEnvFiles := 0
 	hotUpdateManifests := []string{}
+	secretHits := 0
 
 	if info.VersionLine == "2.x-legacy" {
 		findings = append(findings, Finding{
@@ -261,6 +262,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		for i, line := range lines {
 			ln := i + 1
 			if rePrivKeyPEM.MatchString(line) {
+				secretHits++
 				findings = append(findings, Finding{
 					ID:       "PRIVATE_KEY_MATERIAL",
 					Status:   "FAIL",
@@ -270,6 +272,7 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 					Detail:   "Private-key PEM header found in client script; keep keys out of client repo and builds.",
 				})
 			} else if reSecretLit.MatchString(line) {
+				secretHits++
 				findings = append(findings, Finding{
 					ID:       "HARDCODED_SECRET",
 					Status:   "FAIL",
@@ -277,6 +280,16 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 					Line:     ln,
 					Category: "secret",
 					Detail:   "Potential literal secret or encryption key in client script (value redacted); move secrets to server/private store.",
+				})
+			} else if litLen, ent, ok := guard.FindHighEntropyLiteral(line); ok {
+				secretHits++
+				findings = append(findings, Finding{
+					ID:       "HIGH_ENTROPY_LITERAL",
+					Status:   "REVIEW",
+					File:     relSlash,
+					Line:     ln,
+					Category: "secret",
+					Detail:   fmt.Sprintf("High-entropy string literal candidate (length=%d, entropy=%.2f bits/char, value redacted); verify whether this is a secret/token and move secrets off the client.", litLen, ent),
 				})
 			}
 			if reCheatHook.MatchString(line) {
@@ -351,6 +364,45 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		gate = "failed"
 	}
 
+	reconScripts := len(scripts)
+	reconMetaDetail := "project_scripts_only"
+	reconSymMaps := 0
+	reconHygiene := 0
+	reconContainer := "no_build_supplied"
+	if buildAudit != nil {
+		if n, ok := buildAudit["js_count"].(int); ok {
+			reconScripts = n
+		}
+		if n, ok := buildAudit["source_map_count"].(int); ok {
+			reconSymMaps += n
+		}
+		if n, ok := buildAudit["inline_source_map_count"].(int); ok {
+			reconSymMaps += n
+		}
+		if n, ok := buildAudit["script_backup_count"].(int); ok {
+			reconSymMaps += n
+		}
+		if n, ok := buildAudit["hygiene_leak_count"].(int); ok {
+			reconHygiene = n
+		}
+		pk, _ := buildAudit["platform_kind"].(string)
+		jscN, _ := buildAudit["jsc_count"].(int)
+		switch {
+		case pk == "native" && jscN > 0:
+			reconMetaDetail = "native_jsc_and_js"
+			reconContainer = "native_jsc_present_unverified"
+		case pk == "native":
+			reconMetaDetail = "native_plaintext_js"
+			reconContainer = "native_plaintext_js"
+		case pk == "web":
+			reconMetaDetail = "web_js_bundle"
+			reconContainer = "web_plaintext_js"
+		default:
+			reconMetaDetail = "build_layout_unknown"
+			reconContainer = "unknown"
+		}
+	}
+
 	out := map[string]any{
 		"status":               status,
 		"automated_gate":       gate,
@@ -366,6 +418,10 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 		"profiles":             profileSummary,
 		"finding_count":        len(findings),
 		"findings":             findings,
+		"recon_exposure": guard.NewReconExposure(
+			reconScripts, false, reconMetaDetail, reconSymMaps, reconHygiene, secretHits, reconContainer,
+			"Read-only static Cocos exposure summary; .jsc presence does not prove key secrecy, and Web targets remain inspectable in browser.",
+		),
 		"notes": []string{
 			"TypeScript-to-JS transpilation, minification, and MD5 filenames are not encryption.",
 			"Native Encrypt JS (.jsc) does not apply to Web targets and does not automatically encrypt textures, audio, or models.",
@@ -433,6 +489,25 @@ func inspectProfiles(root string, profiles []string, findings *[]Finding) []map[
 	return res
 }
 
+// validateCocosBuildPath allows read-only cocos scan when buildRoot is strictly
+// disjoint from projectRoot, OR equals <projectRoot>/build or any subdirectory
+// strictly under <projectRoot>/build/ (Cocos Creator's official default output).
+// It rejects build == project, project inside build, build inside assets/settings/profiles,
+// and symlinks/junctions (already checked by guard.SafePath).
+func validateCocosBuildPath(projectRoot, buildRoot string) error {
+	if !guard.IsRelativeTo(projectRoot, buildRoot) && !guard.IsRelativeTo(buildRoot, projectRoot) {
+		return nil
+	}
+	if guard.IsRelativeTo(projectRoot, buildRoot) {
+		return guard.NewError("Build directory must not be the Cocos Creator source project root or its parent.")
+	}
+	defaultBuildDir := filepath.Join(projectRoot, "build")
+	if guard.IsRelativeTo(buildRoot, defaultBuildDir) {
+		return nil
+	}
+	return guard.NewError("Build directory inside a Cocos Creator project must be under <project>/build/; otherwise use a separate directory outside the project root.")
+}
+
 func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string]any, error) {
 	buildRoot, err := guard.SafePath(rawBuild)
 	if err != nil {
@@ -442,13 +517,15 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	if err != nil || !fi.IsDir() {
 		return nil, guard.NewError("Select an existing Cocos Creator packaged build directory.")
 	}
-	if err := guard.RequireDisjoint(projectRoot, buildRoot, "Build directory must be separate from the Cocos Creator source project root."); err != nil {
+	if err := validateCocosBuildPath(projectRoot, buildRoot); err != nil {
 		return nil, err
 	}
 
 	jscFiles := []string{}
 	jsFiles := []string{}
 	sourceMaps := []string{}
+	inlineSourceMaps := []string{}
+	hygieneLeaks := []string{}
 	scriptBackupEntries := []string{}
 	rawAssets := 0
 	hasIndexHTML := false
@@ -494,6 +571,13 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		case ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".dylib" || ext == ".apk" || ext == ".aab" || ext == ".ipa":
 			hasNativeBinary = true
 		}
+		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" {
+			if hKind == "inline_sourcemap" {
+				inlineSourceMaps = append(inlineSourceMaps, relSlash)
+			} else if hKind != "sourcemap" {
+				hygieneLeaks = append(hygieneLeaks, relSlash)
+			}
+		}
 		if rawAssetExts[ext] {
 			rawAssets++
 		}
@@ -505,6 +589,8 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	sort.Strings(jscFiles)
 	sort.Strings(jsFiles)
 	sort.Strings(sourceMaps)
+	sort.Strings(inlineSourceMaps)
+	sort.Strings(hygieneLeaks)
 	sort.Strings(scriptBackupEntries)
 	sort.Strings(settingsFiles)
 
@@ -526,13 +612,29 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		})
 	}
 
-	if len(sourceMaps) > 0 {
+	if len(sourceMaps) > 0 || len(inlineSourceMaps) > 0 {
+		firstMap := ""
+		if len(sourceMaps) > 0 {
+			firstMap = sourceMaps[0]
+		} else {
+			firstMap = inlineSourceMaps[0]
+		}
 		*findings = append(*findings, Finding{
 			ID:       "COCOS_SOURCEMAP_LEAK",
 			Status:   "FAIL",
-			File:     sourceMaps[0],
+			File:     firstMap,
 			Category: "build_leak",
-			Detail:   fmt.Sprintf("Packaged build contains %d source map file(s) (.map); keep source maps private outside release packages.", len(sourceMaps)),
+			Detail:   fmt.Sprintf("Packaged build contains %d .map file(s) and %d inline data-URI sourceMappingURL file(s); keep source maps private outside release packages.", len(sourceMaps), len(inlineSourceMaps)),
+		})
+	}
+
+	if len(hygieneLeaks) > 0 {
+		*findings = append(*findings, Finding{
+			ID:       "RELEASE_HYGIENE_LEAK",
+			Status:   "FAIL",
+			File:     hygieneLeaks[0],
+			Category: "hygiene",
+			Detail:   fmt.Sprintf("Packaged build contains %d sensitive dev/debug hygiene artifact(s) (.env/.pdb/.dSYM/.git/private key); exclude from distribution.", len(hygieneLeaks)),
 		})
 	}
 
@@ -581,16 +683,20 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	}
 
 	return map[string]any{
-		"build_root":           buildRoot,
-		"platform_kind":        platformKind,
-		"jsc_count":            len(jscFiles),
-		"js_count":             len(jsFiles),
-		"source_map_count":     len(sourceMaps),
-		"script_backup_count":  len(scriptBackupEntries),
-		"raw_asset_count":      rawAssets,
-		"settings_files":       settingsFiles,
-		"script_backup_leaks":  scriptBackupEntries,
-		"source_maps":          sourceMaps,
+		"build_root":              buildRoot,
+		"platform_kind":           platformKind,
+		"jsc_count":               len(jscFiles),
+		"js_count":                len(jsFiles),
+		"source_map_count":        len(sourceMaps),
+		"inline_source_map_count": len(inlineSourceMaps),
+		"hygiene_leak_count":      len(hygieneLeaks) + len(sourceMaps) + len(inlineSourceMaps) + len(scriptBackupEntries),
+		"script_backup_count":     len(scriptBackupEntries),
+		"raw_asset_count":         rawAssets,
+		"settings_files":          settingsFiles,
+		"script_backup_leaks":     scriptBackupEntries,
+		"source_maps":             sourceMaps,
+		"inline_source_maps":      inlineSourceMaps,
+		"hygiene_leaks":           hygieneLeaks,
 	}, nil
 }
 

@@ -26,7 +26,7 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--json", action="store_true", help="Emit one structured JSON result; never prompts")
     sub = root.add_subparsers(dest="command", required=True)
     sub.add_parser("gui", help="Open the local desktop interface")
-    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (12 tools, bilingual)")
+    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (13 tools, bilingual)")
     mcp_cmd.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language (default: bilingual or GRG_LANG)")
     for name in ("audit", "plan", "apply", "rollback", "build-script"):
         command = sub.add_parser(name)

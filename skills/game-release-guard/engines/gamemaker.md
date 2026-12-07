@@ -13,7 +13,7 @@
 
 ## VM、YYC 与调试
 
-- VM 使用平台 runner 执行游戏代码；YYC（YoYo Compiler）将 GML 经 C++ 编译为目标原生代码，增加直接分析成本。**YYC 不是加密**，不自动保护字符串、资源、接口和客户端秘密；优化/剥离也不是加密。
+- VM 使用平台 runner 执行游戏代码；YYC（YoYo Compiler）将 GML 经 C++ 编译为目标原生代码，增加直接分析成本。**Anti-REA 边界**：VM 构建的 `data.win`（IFF `FORM` 容器）包含完整的 `CODE`/`STRG` 字节码与字符串表，极易被自动化工具直接反编译还原 GML；切换 YYC 可移除 `CODE` 字节码显著提高静态逆向门槛，但 **YYC 仍不是加密**，字符串、资源、`Included Files` 与客户端秘密依然可读，同时必须剥离发行目录内的 `.pdb`/`.map`/`.env`/`.git` 与调试残留。
 - 核对用户许可对应的目标、Runtime YYC 模块和 SDK/C++ 工具链；缺失就说明，不代购或下载。按实际项目评估性能和编译时间，不承诺固定提升倍数。
 - 在支持的目标选择 YYC Output 和发行配置，通过 Create Executable 生成新产物；核对 Runtime、构建日志与编译证据。`code_is_compiled()` 返回 true 不足以证明 YYC，官方说明 JS 目标也可返回 true。
 - 检查作弊按键、调试菜单、命令入口、敏感日志和发行配置。`debug_mode` 反映当前是否在调试运行，不证明开发代码已物理移除。Debug 操作可能回落到 VM，不能拿 Debug Run 充当 YYC 验证。

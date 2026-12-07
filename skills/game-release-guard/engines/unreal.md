@@ -14,6 +14,7 @@
 | Pak 签名 | 用于检测篡改和验证受信来源，提供完整性而非保密。签名私钥留构建/签名环境，客户端可有公钥；核对目标版本运行时确实验证/拒绝错误签名。不是防资源读取或服务端反作弊。 |
 | Crypto Keys / 全资源加密 | 管理构建使用的加密/签名材料。需要运行时解密的客户端仍有可利用的解密路径；不要随意生成/轮换、泄漏 `DefaultCrypto.ini` 或签名私钥。`Encrypt All Asset Files` 的覆盖范围按实际容器核对，增加 I/O 与补丁代价，应实测加载时间、包/补丁体积和旧版本升级。 |
 | 调试符号 | Shipping 仍可能生成符号；“不随包分发”与“停止生成”不同。关闭适用版本的 Include Debug Files in Shipping Builds，另存匹配构建的 PDB/符号，不丢弃唯一崩溃诊断资料。 |
+| **Anti-REA 暴露面（反射/符号/Pak）** | UE 的 UHT/UObject 反射名（`UCLASS`/`UFUNCTION`/`UPROPERTY`）、Blueprint 资产名、残留 `.pdb`/`.dSYM` 与未加密 Pak 索引是自动化逆向工具的首要入口。切忌强插假 PE 区段或破坏二进制签名；优先在 Shipping 构建中剥离调试符号、关闭非必要控制台/Exec 反射暴露、清理高熵明文凭据与开发日志字符串，并按容器策略实测 Pak/IoStore 加密与签名。 |
 
 授权配置时，在 **Edit → Project Settings → Packaging** 核对 Shipping 和调试文件选项；按所用版本在 Encryption/Crypto Keys 检查已有策略。审查 `Config/`、`Source/`、插件、Target 规则、Blueprint/输入绑定的可达开发入口；`WITH_EDITOR` / `UE_BUILD_SHIPPING` 等正确条件隔离是已有保护。没有打开/解析 Blueprint 时，不声称其已审计。
 

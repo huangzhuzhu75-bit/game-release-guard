@@ -342,6 +342,13 @@ func UnityInspect(p *guard.Project, buildDir string) (map[string]any, error) {
 			"No metadata encryption provider approved for this exact Unity version. Engine/loader patches are not performed.", nil),
 	}
 	foundMeta := false
+	plainMeta := false
+	var metaVer uint32
+	managedCount := 0
+	binSecretHits := 0
+	symMapLeaks := 0
+	hygieneLeaks := 0
+	var extraHygiene []map[string]any
 	for _, fp := range paths {
 		rel, _ := filepath.Rel(b, fp)
 		rel = filepath.ToSlash(rel)
@@ -362,11 +369,13 @@ func UnityInspect(p *guard.Project, buildDir string) (map[string]any, error) {
 			kind := "NATIVE_MODULE"
 			if info["managed"] == true {
 				kind = "MANAGED_MODULE"
+				managedCount++
 			}
 			findings = append(findings, makeFinding(kind, "artifact", "REVIEW",
 				"Managed code exposes IL; native code remains reversible. Import names are dependencies, not a deletion list.",
 				[]map[string]any{ev}))
 			if cands := literalCandidates(fp); len(cands) > 0 {
+				binSecretHits += len(cands)
 				var cEv []map[string]any
 				for _, c := range cands {
 					cEv = append(cEv, map[string]any{"path": rel, "rule": c["rule"], "byte_offset": c["byte_offset"]})
@@ -390,17 +399,34 @@ func UnityInspect(p *guard.Project, buildDir string) (map[string]any, error) {
 			st := "NOT_VERIFIED"
 			detail := "Unknown/missing metadata header is not proof of encryption; it may be corrupted or a different layout."
 			if plain {
+				plainMeta = true
 				st = "REVIEW"
-				hdrVer = binary.LittleEndian.Uint32(hdr[4:8])
+				metaVer = binary.LittleEndian.Uint32(hdr[4:8])
+				hdrVer = metaVer
 				detail = "Standard metadata header visible; metadata is not encrypted."
 			}
 			findings = append(findings, makeFinding("IL2CPP_METADATA", "artifact", st, detail,
 				[]map[string]any{{"path": rel, "sha256": sha, "header_version": hdrVer}}))
 		}
-		if guard.IsPrivateSymbol(rel) {
+		isSym := guard.IsPrivateSymbol(rel)
+		if isSym {
+			symMapLeaks++
 			findings = append(findings, makeFinding("PRIVATE_SYMBOL", "artifact", "FAIL",
 				"Separate debug symbols into private storage using stage; retain crash diagnostics.", []string{rel}))
 		}
+		if hKind := guard.ClassifyBuildHygiene(rel, fp); hKind != "" {
+			hygieneLeaks++
+			if hKind == "sourcemap" || hKind == "inline_sourcemap" {
+				symMapLeaks++
+			}
+			if !isSym {
+				extraHygiene = append(extraHygiene, map[string]any{"path": rel, "kind": hKind})
+			}
+		}
+	}
+	if len(extraHygiene) > 0 {
+		findings = append(findings, makeFinding("RELEASE_HYGIENE_LEAK", "artifact", "FAIL",
+			"Packaged build contains leaked source maps, inline maps, .env, .git, or private key files; exclude before release.", extraHygiene))
 	}
 	if !foundMeta {
 		findings = append(findings, makeFinding("IL2CPP_METADATA", "artifact", "NOT_VERIFIED",
@@ -408,5 +434,24 @@ func UnityInspect(p *guard.Project, buildDir string) (map[string]any, error) {
 	}
 	findings = append(findings, makeFinding("NATIVE_RUNTIME", "runtime", "NOT_VERIFIED",
 		"Verify plugin loads, saves, reflection, RPC and exact distributed game. No modules modified.", nil))
-	return makeResult(p.Engine, p.Version, findings), nil
+	metaDetail := "not_found"
+	containerStatus := "not_detected"
+	switch {
+	case managedCount > 0:
+		metaDetail = "managed_clr_bsjb"
+		containerStatus = "managed_unencrypted"
+	case foundMeta && plainMeta:
+		metaDetail = fmt.Sprintf("il2cpp_metadata_v%d", metaVer)
+		containerStatus = "metadata_header_visible"
+	case foundMeta:
+		metaDetail = "il2cpp_metadata_unknown"
+		containerStatus = "unverified_metadata_layout"
+	}
+	out := makeResult(p.Engine, p.Version, findings)
+	out["recon_exposure"] = guard.NewReconExposure(
+		managedCount, (foundMeta && plainMeta) || managedCount > 0, metaDetail,
+		symMapLeaks, hygieneLeaks, binSecretHits, containerStatus,
+		"Static PE and IL2CPP header inspection only; Unity 6 metadata v108 and runtime behavior require dedicated verification.",
+	)
+	return out, nil
 }

@@ -75,9 +75,27 @@ func TestCocosScanProjectAndBuildAudits(t *testing.T) {
 		}
 	}
 
-	// Overlapping build directory MUST fail closed
-	if _, err := Scan(proj, filepath.Join(proj, "assets")); err == nil {
-		t.Fatalf("expected error when build overlaps project root")
+	// Official Cocos default <project>/build/<target> and <project>/build MUST be allowed for read-only scan
+	inProjBuild := filepath.Join(proj, "build", "web-desktop")
+	_ = os.MkdirAll(inProjBuild, 0o755)
+	_ = os.WriteFile(filepath.Join(inProjBuild, "index.html"), []byte("<html></html>"), 0o644)
+	_ = os.WriteFile(filepath.Join(inProjBuild, "settings.json"), []byte(`{"debug":false}`), 0o644)
+	resInProj, err := Scan(proj, inProjBuild)
+	if err != nil || resInProj["status"] != "SCANNED" {
+		t.Fatalf("expected <project>/build/web-desktop scan to succeed, got err=%v res=%#v", err, resInProj)
+	}
+	resBuildRoot, err := Scan(proj, filepath.Join(proj, "build"))
+	if err != nil || resBuildRoot["status"] != "SCANNED" {
+		t.Fatalf("expected <project>/build scan to succeed, got err=%v res=%#v", err, resBuildRoot)
+	}
+
+	// Disallowed overlapping paths MUST still fail closed
+	_ = os.MkdirAll(filepath.Join(proj, "settings"), 0o755)
+	_ = os.MkdirAll(filepath.Join(proj, "build2"), 0o755)
+	for _, bad := range []string{proj, tmp, filepath.Join(proj, "assets"), filepath.Join(proj, "settings"), filepath.Join(proj, "profiles"), filepath.Join(proj, "build2")} {
+		if _, err := Scan(proj, bad); err == nil {
+			t.Fatalf("expected error for disallowed build path %s", bad)
+		}
 	}
 
 	// Non-Cocos directory MUST fail closed

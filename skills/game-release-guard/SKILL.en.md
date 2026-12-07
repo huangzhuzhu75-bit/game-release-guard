@@ -1,6 +1,6 @@
 [简体中文](SKILL.md) | [English](SKILL.en.md)
 
-# Game Release Guard — Multi-Engine AI Skill (v0.8.1)
+# Game Release Guard — Multi-Engine AI Skill (v0.8.2)
 
 Protect your game. From day one.
 
@@ -45,6 +45,7 @@ Start from the user-specified project root to list files and read version eviden
 - Assume players can read client code/memory, edit local saves, and replay packets. Never place server API keys, Steam publisher Web API keys, database passwords, or private signing keys in client code, assets, or compiled build-time env vars.
 - For multiplayer games, validate identity, ownership, currency, inventory, rewards, damage, cooldowns, and transactions on an authoritative server. Do not force single-player games to become always-online.
 - Isolate debug menus, level skips, cheat consoles, and remote debug endpoints behind compile-time/module guards—hiding UI or dimming logs does not strip callable code.
+- **Zero-bloat Anti-REA semantic noise hygiene**: Never append decoy text to binary EOF, inject executable PE sections, zero PE CheckSums, or add padding/tarpit bloat (which breaks signatures/embedded tails, triggers AV/anti-cheat false positives, and can be bypassed by raising analyzer budgets). Instead, screen high-entropy literal secrets (`H >= 4.0` bits/char), strip leaked `.map`, inline `sourceMappingURL=data:`, `.env`, `.pdb`, `.dSYM`, `.git`, and `script-backup` from release builds, remove state-machine/formula clues from client logs, and enforce server authority.
 - Compression, renaming, hashing, or container packing is **not** encryption.
 
 ## Scenario B: Read-Only Project Audit
@@ -62,15 +63,15 @@ Start from the user-specified project root to list files and read version eviden
 3. Implement minimal, reversible edits using official mechanisms or approved tools. Keep serialization fields, reflection entries, saves, and update contracts intact.
 4. Verify diffs, syntax, tests, and (when engine/toolchain is available and authorized) build in a fresh output directory and test runtime behavior. When engine build tools are unavailable, complete verified static hardening and clearly mark build/runtime as `NOT_VERIFIED`.
 
-## Optional Local Toolkit & MCP (`v0.8.1`)
+## Optional Local Toolkit & MCP (`v0.8.2`)
 
 The full repository provides two local tool paths alongside this standalone Skill:
 
-1. **Zero-Python Single Binary (`grg`, `v0.8.1`, Windows / macOS / Linux)**:
-   - Covers all **5 engines**: Unity 6 & Unreal 5 (`plan`/`audit`/`apply`/`rollback`/`backup`/`stage`/`build-script`/`advanced`), Godot 4.6.3/4.7.2 (`godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 obfuscation, external versioned Ed25519 signing, and zero-DLL TOCTOU-locked launch), **Cocos Creator 3.x/4.x (`cocos scan`)**, and **GameMaker (`gamemaker scan`)**.
-   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`) and **12-tool bilingual local MCP stdio server** (`grg mcp [--lang bilingual|zh|en]`).
-2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.1`)**:
-   - Retains Unity/Unreal CLI/GUI, custom Godot 3D AES-256 export-template compilation (`python -m steam_release_guard.protection.godot`), and the matching **12-tool bilingual local MCP server** (`python -m steam_release_guard mcp [--lang bilingual|zh|en]`, 10 read-only tools + 2 double-gated `dry_run=false` & `confirm=true` write tools).
+1. **Zero-Python Single Binary (`grg`, `v0.8.2`, Windows / macOS / Linux)**:
+   - Covers all **5 engines**: Unity 6 & Unreal 5 (`plan`/`audit`/`apply`/`rollback`/`backup`/`stage`/`build-script`/`advanced`), Godot 4.6.3/4.7.2 (`godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 obfuscation, external versioned Ed25519 signing, and zero-DLL TOCTOU-locked launch), **Cocos Creator 3.x/4.x (`cocos scan`, supporting default `<project>/build/<target>`)**, and **GameMaker (`gamemaker scan`)**, plus Shannon-entropy secret screening, universal release hygiene checks, and `recon_exposure` summaries.
+   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`) and **13-tool bilingual local MCP stdio server** (`grg mcp [--lang bilingual|zh|en]`, with a 32 KiB inline delivery budget and `grg_read_chunk` session pagination).
+2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.2`)**:
+   - Retains Unity/Unreal CLI/GUI, custom Godot 3D AES-256 export-template compilation (`python -m steam_release_guard.protection.godot`), and the matching **13-tool bilingual local MCP server** (`python -m steam_release_guard mcp [--lang bilingual|zh|en]`, 11 read-only tools including `grg_read_chunk` + 2 double-gated `dry_run=false` & `confirm=true` write tools).
    - `grg_audit` never edits projects or writes report files, but acquires the 0-byte cooperative host lock `writer.lock` under `SRG_LOCK_DIRECTORY` on first use.
 
 Always check the local `--help` before invoking commands. Never invent flags, never auto-install tools, and never modify the user's global MCP client config.

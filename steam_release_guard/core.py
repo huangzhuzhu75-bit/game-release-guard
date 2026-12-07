@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, hygiene
 from .operations import GuardError, Operation, serialized
 
 _WIN_GET_FILE_ATTRIBUTES = None
@@ -455,6 +455,12 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
     add("RUNTIME_DEBUG_REVIEW", "review", "debug", "Run the actual release build",
         "Try test menus, cheat consoles, level skipping and developer shortcuts. A clean text scan cannot establish their absence, including in Blueprints, scenes, prefabs and plugins.")
     inventory = {}
+    recon_exposed_scripts = 0
+    recon_meta_exposed = False
+    recon_meta_detail = "no_build_supplied"
+    recon_sym_map_leaks = 0
+    recon_hygiene_leaks = 0
+    recon_container_status = "no_build_supplied"
     op.step("inspecting packaged files", 2, 3)
     if build is None:
         add("BUILD_REQUIRED", "review", "artifact", "No packaged build supplied", "Select the exact Steam depot content folder for post-build inspection.")
@@ -490,6 +496,22 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         symbols = [p.as_posix() for p in relative if private_symbol(p)]
         add("BUILD_SYMBOLS", "fail" if symbols else "pass", "debug", "Debug symbols and Unity debug folders",
             "Use stage to create separate release and private-symbol copies; never delete the originals." if symbols else "No known debug-symbol files or Unity do-not-ship folders were found.", symbols)
+        hygiene_items = []
+        sourcemap_count = 0
+        for full_fp, rel_p in zip(files, relative):
+            rel_posix = rel_p.as_posix()
+            h_kind = hygiene.classify_build_hygiene(rel_posix, full_fp)
+            if h_kind:
+                recon_hygiene_leaks += 1
+                if h_kind in ("sourcemap", "inline_sourcemap"):
+                    sourcemap_count += 1
+                if h_kind in ("sourcemap", "inline_sourcemap", "private_key_file") or (
+                    h_kind == "dotenv" and rel_p.name.lower() != ".env"
+                ) or (h_kind == "debug_symbol" and not private_symbol(rel_p)):
+                    hygiene_items.append({"path": rel_posix, "kind": h_kind})
+        if hygiene_items:
+            add("RELEASE_HYGIENE_LEAK", "fail", "hygiene", "Source maps, inline maps, or sensitive dev artifacts in release build",
+                "Remove leaked .map files, inline sourceMappingURL=data: maps, .env files, private keys, and extra debug artifacts from release output without deleting source backups.", hygiene_items)
         raw = [p.as_posix() for p in relative if p.suffix.lower() in RAW_EXTENSIONS and not private_symbol(p)]
         if raw:
             add("LOOSE_ASSETS", "warn", "assets", "Directly accessible audio, models or textures",
@@ -504,10 +526,23 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         if any(p.suffix.lower() in {".utoc", ".ucas"} for p in relative):
             add("IOSTORE_ARTIFACT", "review", "assets", "IoStore containers detected",
                 "No IoStore encryption verification is performed. A Pak index setting does not attest these containers.")
+        recon_sym_map_leaks = len(symbols) + sourcemap_count
         if project.engine == "unity":
             managed = [p.as_posix() for p in relative if p.suffix.lower() == ".dll" and any(x.lower() == "managed" for x in p.parts)]
             native = any(p.name.lower() == "gameassembly.dll" for p in relative)
             metadata = any(p.name.lower() == "global-metadata.dat" for p in relative)
+            recon_exposed_scripts = len(source) + len(managed)
+            if managed:
+                recon_meta_exposed = True
+                recon_meta_detail = "managed_dlls"
+                recon_container_status = "managed_unencrypted"
+            elif native and metadata:
+                recon_meta_exposed = True
+                recon_meta_detail = "il2cpp_global_metadata"
+                recon_container_status = "il2cpp_standard_layout"
+            else:
+                recon_meta_detail = "not_detected"
+                recon_container_status = "not_verified_by_audit"
             add("UNITY_BUILD_CODE", "fail" if managed else ("pass" if native and metadata else "review"), "code",
                 "Unity compiled-code indicators", "Managed DLLs remain readily inspectable." if managed else
                 ("GameAssembly.dll and IL2CPP metadata are present. Native code and metadata can still be reverse engineered." if native and metadata else "Could not establish an IL2CPP layout. Check the actual build and adapter log."), managed)
@@ -522,6 +557,9 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
                 add("UNITY_DEBUG_BOOT", "fail", "debug", "Player debugging/profiling flags found",
                     "Rebuild with development, debugging and profiling disabled.", debug_boot)
         else:
+            recon_exposed_scripts = len(source)
+            recon_meta_detail = "unreal_packaged_build"
+            recon_container_status = "archives_present_unverified" if archives else "no_archives_detected"
             nonshipping = [p.as_posix() for p in relative if re.search(r"-(debug|debuggame|development|test)(?:\.|-)", p.name, re.I)]
             if nonshipping:
                 add("UE_NONSHIPPING_BINARY", "fail", "debug", "Non-Shipping binary name found",
@@ -536,6 +574,16 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
     op.step("audit completed", 3, 3)
     return {"schema": 1, "tool_version": __version__, "created_utc": utc_now(), "engine": project.engine,
             "engine_version": project.version, "project_name": project.root.name, "inventory": inventory,
+            "recon_exposure": hygiene.make_recon_exposure(
+                exposed_scripts_count=recon_exposed_scripts,
+                metadata_exposed=recon_meta_exposed,
+                metadata_detail=recon_meta_detail,
+                symbol_and_sourcemap_leaks=recon_sym_map_leaks,
+                hygiene_leaks=recon_hygiene_leaks,
+                secret_and_entropy_hits=0,
+                container_protection_status=recon_container_status,
+                boundary_note="Read-only static audit exposure counts only; not a composite security score or proof of runtime protection.",
+            ),
             "automated_gate": "failed" if failed else "no_detected_blocker",
             "release_status": "BLOCKED" if failed else "REQUIRES_MANUAL_REVIEW", "findings": findings}
 

@@ -12,7 +12,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
+import threading
+from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,89 @@ from .protection.godot import scan as godot_scan
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "game-release-guard"
+INLINE_BUDGET_BYTES = 32768
+MAX_CACHED_CHUNKS = 16
+DEFAULT_CHUNK_LIMIT = 16384
+MAX_CHUNK_LIMIT = 28672
+PREVIEW_BYTES = 4096
+
+
+class _ChunkCache:
+    def __init__(self, max_entries: int = MAX_CACHED_CHUNKS) -> None:
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._store: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
+
+    def put(self, tool: str, data: bytes) -> str:
+        with self._lock:
+            chunk_id = "chk-" + secrets.token_hex(8)
+            self._store[chunk_id] = (tool, data)
+            self._store.move_to_end(chunk_id)
+            while len(self._store) > self._max_entries:
+                self._store.popitem(last=False)
+            return chunk_id
+
+    def get(self, chunk_id: str) -> tuple[str, bytes] | None:
+        with self._lock:
+            entry = self._store.get(chunk_id)
+            if entry is None:
+                return None
+            self._store.move_to_end(chunk_id)
+            return entry
+
+    def reset(self) -> None:
+        with self._lock:
+            self._store.clear()
+
+
+_SESSION_CHUNKS = _ChunkCache()
+
+
+def _reset_chunk_cache() -> None:
+    _SESSION_CHUNKS.reset()
+
+
+def _utf8_safe_slice(data: bytes, offset: int, limit: int) -> tuple[bytes, int]:
+    total = len(data)
+    if offset < 0:
+        offset = 0
+    if offset >= total:
+        return b"", total
+    end = min(offset + limit, total)
+    if end < total:
+        while end > offset and (data[end] & 0xC0) == 0x80:
+            end -= 1
+        if end == offset:
+            end = offset + 1
+            while end < total and (data[end] & 0xC0) == 0x80:
+                end += 1
+    return data[offset:end], end
+
+
+def _apply_delivery_budget(tool_name: str, payload: dict[str, Any], is_error: bool) -> dict[str, Any]:
+    if is_error or tool_name == "grg_read_chunk":
+        return payload
+    tool_def = TOOL_MAP.get(tool_name)
+    if not tool_def or not tool_def.get("annotations", {}).get("readOnlyHint"):
+        return payload
+    raw = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    if len(raw) <= INLINE_BUDGET_BYTES:
+        return payload
+    chunk_id = _SESSION_CHUNKS.put(tool_name, raw)
+    preview_bytes, next_offset = _utf8_safe_slice(raw, 0, PREVIEW_BYTES)
+    out: dict[str, Any] = {
+        "truncated": True,
+        "tool": tool_name,
+        "total_bytes": len(raw),
+        "budget_bytes": INLINE_BUDGET_BYTES,
+        "chunk_id": chunk_id,
+        "next_offset": next_offset,
+        "preview": preview_bytes.decode("utf-8", errors="replace"),
+        "hint": "Full read-only payload exceeded 32 KiB inline budget and is retained in this MCP session cache. Do NOT re-run the scan; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+    }
+    if "status" in payload:
+        out["status"] = payload["status"]
+    return out
 
 
 def _normalize_lang(lang: str = "") -> str:
@@ -160,7 +246,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "type": "object",
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
-                    "build": {"type": "string", "description": _loc(lang, "Optional packaged Cocos build directory (must be separate from project root).", "可选 Cocos 打包产物目录（必须与源工程目录互斥）。")},
+                    "build": {"type": "string", "description": _loc(lang, "Optional packaged Cocos build directory (<project>/build/<target> or a separate directory outside the project root).", "可选 Cocos 打包产物目录（支持默认 <project>/build/<target> 或源工程外的独立目录）。")},
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -177,6 +263,21 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                     "build": {"type": "string", "description": _loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
                 },
                 "required": ["project"],
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
+            "name": "grg_read_chunk",
+            "description": _loc(lang, "Read-only paginated retrieval of a cached MCP tool response that exceeded the 32 KiB inline delivery budget.", "只读分页读取超出 32 KiB 内联交付预算并保留在本次 MCP 会话内存缓存中的完整结果切片。"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "chunk_id": {"type": "string", "description": _loc(lang, "Chunk identifier returned by a truncated read-only MCP tool response.", "被截断的只读 MCP 工具响应返回的 chunk_id。")},
+                    "offset": {"type": "integer", "default": 0, "minimum": 0, "description": _loc(lang, "UTF-8 byte offset to start reading from (default 0).", "起始 UTF-8 字节偏移量（默认 0）。")},
+                    "limit": {"type": "integer", "default": DEFAULT_CHUNK_LIMIT, "minimum": 1, "maximum": MAX_CHUNK_LIMIT, "description": _loc(lang, "Maximum UTF-8 bytes to return (default 16384, capped at 28672).", "单次最大返回 UTF-8 字节数（默认 16384，上限 28672）。")},
+                },
+                "required": ["chunk_id"],
                 "additionalProperties": False,
             },
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
@@ -258,6 +359,15 @@ def _optional_bool(args: dict[str, Any], key: str, default: bool) -> bool:
     return val
 
 
+def _optional_int(args: dict[str, Any], key: str, default: int) -> int:
+    val = args.get(key, default)
+    if val is None:
+        return default
+    if type(val) is not int:
+        raise GuardError(f"Expected integer for argument '{key}'.")
+    return val
+
+
 def _check_allowed_args(tool_name: str, args: dict[str, Any]) -> None:
     if not isinstance(args, dict):
         raise GuardError("Tool arguments must be a JSON object.")
@@ -270,6 +380,11 @@ def _check_allowed_args(tool_name: str, args: dict[str, Any]) -> None:
 
 def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
     """Execute one MCP tool safely. Returns (structured_payload, is_error)."""
+    payload, is_error = _execute_tool_raw(name, arguments)
+    return _apply_delivery_budget(name, payload, is_error), is_error
+
+
+def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
     if name not in TOOL_MAP:
         return {"status": "ERROR", "error": f"Unknown tool: {name}"}, True
     args = {} if arguments is None else arguments
@@ -299,6 +414,7 @@ def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str,
                 "automated_gate": report.get("automated_gate"),
                 "engine": report.get("engine"),
                 "engine_version": report.get("engine_version"),
+                "recon_exposure": report.get("recon_exposure"),
                 "findings": report.get("findings", []),
             }, False
 
@@ -369,6 +485,34 @@ def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str,
         if name == "grg_gamemaker_scan":
             res = engines_scan.scan_gamemaker(_require_str(args, "project"), _optional_str(args, "build"))
             return res, False
+
+        if name == "grg_read_chunk":
+            chunk_id = _require_str(args, "chunk_id")
+            offset = _optional_int(args, "offset", 0)
+            if offset < 0:
+                raise GuardError("Argument 'offset' must be >= 0.")
+            limit = _optional_int(args, "limit", DEFAULT_CHUNK_LIMIT)
+            if limit < 1:
+                raise GuardError("Argument 'limit' must be >= 1.")
+            if limit > MAX_CHUNK_LIMIT:
+                limit = MAX_CHUNK_LIMIT
+            entry = _SESSION_CHUNKS.get(chunk_id)
+            if entry is None:
+                return {"status": "ERROR", "code": "CHUNK_NOT_FOUND", "error": "Chunk ID not found or evicted from session cache."}, True
+            orig_tool, data = entry
+            chunk_bytes, next_off = _utf8_safe_slice(data, offset, limit)
+            eof = next_off >= len(data)
+            return {
+                "status": "CHUNK",
+                "chunk_id": chunk_id,
+                "tool": orig_tool,
+                "offset": offset,
+                "returned_bytes": len(chunk_bytes),
+                "total_bytes": len(data),
+                "next_offset": None if eof else next_off,
+                "eof": eof,
+                "content": chunk_bytes.decode("utf-8", errors="replace"),
+            }, False
 
         if name == "grg_backup_verify":
             res = project_backup.verify(Path(_require_str(args, "backup")), operation=op)

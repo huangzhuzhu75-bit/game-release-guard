@@ -187,3 +187,74 @@ func TestSafePathCanonicalizesMissingChildAndAllowsTempDir(t *testing.T) {
 		t.Fatalf("RequireDisjoint must reject missing child nested under canonical parent")
 	}
 }
+
+func TestHighEntropyLiteralAndReleaseHygieneAudit(t *testing.T) {
+	// 1) High-entropy literal detection & false-positive filtering
+	const tok = "grg_test_9xK2mP7qR4tV8wZ1bN5cF3hJ6yL0dS"
+	l, ent, ok := guard.FindHighEntropyLiteral(`const tok = "` + tok + `";`)
+	if !ok || l != len(tok) || ent < 4.0 {
+		t.Fatalf("expected high-entropy hit, got len=%d ent=%.2f ok=%v", l, ent, ok)
+	}
+	for _, benign := range []string{
+		`const u = "https://api.example.com/v1/auth/AbC9xYz123456789";`,
+		`const p = "Assets/Textures/Hero_Diffuse_v02.png";`,
+		`const id = "550e8400-e29b-41d4-a716-446655440000";`,
+		`const ns = "SteamReleaseGuard.Advanced.ObfuscatedBuild";`,
+		`const msg = "Welcome player 12345 to the arena!";`,
+	} {
+		if _, _, hit := guard.FindHighEntropyLiteral(benign); hit {
+			t.Fatalf("false positive on benign line: %s", benign)
+		}
+	}
+
+	// 2) Universal release build hygiene checks in Audit (.map, inline sourceMappingURL=data:, .env, .pdb, .dSYM, .git)
+	tmp := t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
+	uproj := filepath.Join(tmp, "u6")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	proj, err := guard.DetectProject(uproj)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	buildDir := filepath.Join(tmp, "release_build")
+	_ = os.MkdirAll(filepath.Join(buildDir, "Game_Data", "il2cpp_data", "Metadata"), 0o755)
+	_ = os.MkdirAll(filepath.Join(buildDir, "App.dSYM", "Contents"), 0o755)
+	_ = os.MkdirAll(filepath.Join(buildDir, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(buildDir, "Game.exe"), []byte("MZ"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "GameAssembly.dll"), []byte("MZ"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "Game_Data", "il2cpp_data", "Metadata", "global-metadata.dat"), []byte{0xAF, 0x1B, 0xB1, 0xFA, 108, 0, 0, 0}, 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "bundle.js.map"), []byte(`{"version":3}`), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "inline.js"), []byte("console.log(1);\n//# sourceMappingURL=data:application/json;base64,e30=\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, ".env"), []byte("KEY=val\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, ".env.production"), []byte("PROD=val\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "Game.pdb"), []byte("PDB"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, "App.dSYM", "Contents", "Info.plist"), []byte("plist"), 0o644)
+	_ = os.WriteFile(filepath.Join(buildDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+
+	rep, err := guard.Audit(proj, buildDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep["release_status"] != "BLOCKED" {
+		t.Fatalf("expected BLOCKED on dirty build, got %#v", rep["release_status"])
+	}
+	seen := map[string]string{}
+	for _, f := range rep["findings"].([]guard.Finding) {
+		seen[f.ID] = f.Status
+	}
+	for _, id := range []string{"PRIVATE_BUILD_FILES", "BUILD_SYMBOLS", "RELEASE_HYGIENE_LEAK"} {
+		if seen[id] != "fail" {
+			t.Fatalf("expected %s=fail, got %q (all=%v)", id, seen[id], seen)
+		}
+	}
+	reExp, ok := rep["recon_exposure"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing recon_exposure in audit report")
+	}
+	if reExp["metadata_exposed"] != true || reExp["symbol_and_sourcemap_leaks"].(int) < 4 || reExp["hygiene_leaks"].(int) < 6 {
+		t.Fatalf("unexpected recon_exposure: %#v", reExp)
+	}
+}

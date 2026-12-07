@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .. import core as c
+from .. import core as c, hygiene
 from ..operations import Operation
 from .common import finding, result
 
@@ -48,10 +48,14 @@ RNG = re.compile(r"\b(?:Random\.(?:Range|Next|value)|FMath::Rand\w*)\b")
 def audit(project, *, operation=None):
     op = operation or Operation()
     findings, scanned, skipped = [], 0, []
+    secret_hits, env_files = 0, 0
     for path in c.walk_files(project.root, SKIP):
         op.check_cancel()
-        if path.suffix.lower() not in TEXT and path.name != ".env":
+        is_env = hygiene.is_env_leak_name(path.name.lower())
+        if path.suffix.lower() not in TEXT and not is_env:
             continue
+        if is_env:
+            env_files += 1
         relative = path.relative_to(project.root).as_posix()
         if path.stat().st_size > 2 * 1024 * 1024:
             skipped.append({"path": relative, "reason": "text file exceeds 2 MiB review limit"})
@@ -67,10 +71,24 @@ def audit(project, *, operation=None):
         observations = {"authority_tokens_present_in_file": bool(SERVER_HINT.search(text)),
                         "development_guard_tokens_present_in_file": bool(DEV_HINT.search(text))}
         for line_number, line in enumerate(lines, 1):
+            matched_secret = False
             for identifier, pattern, problem, remedy in RULES:
                 if pattern.search(line):
+                    if identifier in ("HARDCODED_SECRET", "PRIVATE_KEY_MATERIAL"):
+                        matched_secret = True
+                        secret_hits += 1
                     findings.append(finding(identifier, "configuration", "REVIEW", problem + " " + remedy,
                                             [{"path": relative, "line": line_number, **observations}]))
+            if not matched_secret:
+                ent_hit = hygiene.find_high_entropy_literal(line)
+                if ent_hit is not None:
+                    lit_len, ent_val = ent_hit
+                    secret_hits += 1
+                    findings.append(finding(
+                        "HIGH_ENTROPY_LITERAL", "configuration", "REVIEW",
+                        "High-entropy string literal candidate in client text (value redacted). Confirm whether this is a secret/token, public identifier, or fixture; move privileged secrets off the client.",
+                        [{"path": relative, "line": line_number, "length": lit_len, "entropy": ent_val, **observations}],
+                    ))
             if RNG.search(line) and re.search(ECONOMY, "\n".join(lines[max(0, line_number - 4):line_number + 3]), re.I):
                 findings.append(finding("LOCAL_REWARD_RANDOMNESS", "configuration", "REVIEW",
                                         "Local RNG near valuable outcomes. Trace whether it is cosmetic/offline or authoritative; multiplayer reward outcomes must be generated/validated by the server.",
@@ -85,5 +103,19 @@ def audit(project, *, operation=None):
     findings.append(finding("SCAN_COVERAGE", "configuration", "REVIEW" if skipped else "NOT_VERIFIED",
                             "Heuristic text triage only; comments/examples may match. Negative results and authority tokens are not a security PASS. Blueprints, binaries, dynamic code, encoded secrets and external services require separate review.", skipped))
     output = result(project.engine, project.version, findings)
-    output.update(scanned_text_files=scanned, excluded_directory_names=sorted(SKIP), output="Conversation/stdout only; no report file written.")
+    output.update(
+        scanned_text_files=scanned,
+        excluded_directory_names=sorted(SKIP),
+        recon_exposure=hygiene.make_recon_exposure(
+            exposed_scripts_count=scanned,
+            metadata_exposed=False,
+            metadata_detail="source_triage_only",
+            symbol_and_sourcemap_leaks=0,
+            hygiene_leaks=env_files,
+            secret_and_entropy_hits=secret_hits,
+            container_protection_status="not_assessed",
+            boundary_note="Static text triage counts only; high-entropy and regex hits require manual confirmation and do not prove exploitability or safety.",
+        ),
+        output="Conversation/stdout only; no report file written.",
+    )
     return output

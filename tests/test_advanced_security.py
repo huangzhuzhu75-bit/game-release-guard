@@ -68,3 +68,28 @@ void EnableCheats();
         self.assertIn("HARDCODED_SECRET", text)
         self.assertNotIn("fixture-value-123456", text)
         self.assertFalse((project.root / core.STATE).exists())
+
+    def test_high_entropy_literal_detection_filters_benign_and_redacts_values(self):
+        project = self.unity()
+        secret_tok = "grg_test_9xK2mP7qR4tV8wZ1bN5cF3hJ6yL0dS"
+        self.put("Assets/Game/Tokens.cs", f'''public class Tokens {{
+    public string live = "{secret_tok}";
+    public string url = "https://api.example.com/v1/auth/AbC9xYz123456789";
+    public string path = "Assets/Textures/Hero_Diffuse_v02.png";
+    public string guid = "550e8400-e29b-41d4-a716-446655440000";
+    public string ns = "SteamReleaseGuard.Advanced.ObfuscatedBuild";
+    public string ui = "Welcome back adventurer 12345!";
+}}
+''', project.root)
+        report = audit(project)
+        ent_findings = [f for f in report["findings"] if f["id"] == "HIGH_ENTROPY_LITERAL"]
+        self.assertEqual(len(ent_findings), 1)
+        ev = ent_findings[0]["evidence"][0]
+        self.assertEqual(ev["path"], "Assets/Game/Tokens.cs")
+        self.assertEqual(ev["line"], 2)
+        self.assertEqual(ev["length"], len(secret_tok))
+        self.assertGreaterEqual(ev["entropy"], 4.0)
+        self.assertEqual(ent_findings[0]["status"], "REVIEW")
+        self.assertNotIn(secret_tok, json.dumps(report))
+        self.assertIn("recon_exposure", report)
+        self.assertGreaterEqual(report["recon_exposure"]["secret_and_entropy_hits"], 1)

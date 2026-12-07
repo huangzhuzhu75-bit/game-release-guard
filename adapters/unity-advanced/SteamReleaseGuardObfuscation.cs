@@ -152,8 +152,10 @@ namespace SteamReleaseGuard.Advanced
             finally
             {
                 ObfuscationProcess.OnObfuscationEnd -= onEnd;
-                EditorJsonUtility.FromJsonOverwrite(saved, settings);
                 File.WriteAllBytes(settingsPath, settingsBytes);
+                var current = settings ? settings : ObfuzSettings.Instance;
+                if (current != null && !string.IsNullOrEmpty(saved))
+                    EditorJsonUtility.FromJsonOverwrite(saved, current);
             }
         }
     }

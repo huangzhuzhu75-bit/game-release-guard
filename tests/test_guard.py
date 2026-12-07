@@ -368,6 +368,27 @@ class GuardTests(unittest.TestCase):
         core.save_report(core.audit(project, self.unity_build()), directory)
         self.assertEqual(json.loads((directory / "report.json").read_text(encoding="utf-8"))["inventory"]["file_count"], 3)
 
+    def test_universal_release_hygiene_and_recon_exposure(self):
+        project = self.unity()
+        build = self.unity_build()
+        self.put("bundle.js.map", '{"version":3}', build)
+        self.put("inline.js", "console.log(1);\n//# sourceMappingURL=data:application/json;base64,e30=\n", build)
+        self.put(".env", "SECRET=1\n", build)
+        self.put(".env.production", "PROD=1\n", build)
+        self.put("Game.pdb", b"PDB", build)
+        self.put("App.dSYM/Contents/Info.plist", "plist", build)
+        self.put(".git/HEAD", "ref: refs/heads/main\n", build)
+        report = core.audit(project, build)
+        self.assertEqual(report["release_status"], "BLOCKED")
+        by_id = self.ids(report)
+        self.assertEqual(by_id["PRIVATE_BUILD_FILES"]["status"], "fail")
+        self.assertEqual(by_id["BUILD_SYMBOLS"]["status"], "fail")
+        self.assertEqual(by_id["RELEASE_HYGIENE_LEAK"]["status"], "fail")
+        re_exp = report["recon_exposure"]
+        self.assertTrue(re_exp["metadata_exposed"])
+        self.assertGreaterEqual(re_exp["symbol_and_sourcemap_leaks"], 4)
+        self.assertGreaterEqual(re_exp["hygiene_leaks"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ Load only for Godot projects; core rules and backup discipline come from `SKILL.
 2. **PCK AES-256 requires compiling matching Export Templates with the exact same `SCRIPT_AES256_ENCRYPTION_KEY`.** Official prebuilt templates cannot decrypt encrypted PCKs. Without matching templates, fail closed—never leave broken encryption config or claim encryption succeeded.
 3. Never commit, log, or echo keys; never auto-generate/rotate production keys or modify Godot core.
 4. Configure include/exclude filters carefully (empty include encrypts nothing); loose files outside the PCK are not encrypted. Client-embedded decryption keys remain recoverable at runtime; PCK encryption does not replace origin signing or server validation.
+5. **Anti-REA & embedded `GDPC` tail boundary**: automated static analyzers locate standalone PCK v1–v4 and executable-embedded **`GDPC` tails** (trailing 12 bytes: 8-byte size + `GDPC` magic) in $O(1)$ time to enumerate all `res://` paths and scripts. Enabling `PACK_DIR_ENCRYPTED` (AES-256 directory encryption) stops plain static enumeration at the directory header, whereas appending decoy data to an embedded-PCK executable or injecting fake PE sections breaks the `GDPC` tail offset and code signatures. Combine with zero-bloat semantic hygiene (strip debug logs, high-entropy tokens, and private `.gd.map` files).
 
 ## Local Protection Toolchain (Godot 4.6.3 / 4.7.2)
 

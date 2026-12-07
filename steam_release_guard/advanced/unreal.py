@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import core as c, transactions
 from ..operations import Cancelled, GuardError, writer
 from ..project_backup import safe_path, disjoint, relative_name
-from .common import ProtectionAdapter, changes, finding, new_output, private_run, read_json, shape
+from .common import ProtectionAdapter, changes, finding, new_output, private_run, read_json, shape, subprocess_path
 
 FLAGS = {"index": "bEncryptPakIndex", "ini": "bEncryptPakIniFiles", "uasset": "bEncryptUAssetFiles",
          "all_assets": "bEncryptAllAssetFiles", "signing": "bEnablePakSigning"}
@@ -189,7 +189,7 @@ def _verify_group(kind, entry, items, build, folder, crypto_json, secrets, opera
     help_dir = folder / "help"
     help_dir.mkdir()
     try:
-        group["help"] = private_run([tool, *prefix, "-Help"], help_dir, secrets=secrets, operation=operation)
+        group["help"] = private_run([subprocess_path(tool), *prefix, "-Help"], help_dir, secrets=secrets, operation=operation)
     except Cancelled:
         raise
     except (GuardError, OSError):
@@ -217,10 +217,10 @@ def _verify_group(kind, entry, items, build, folder, crypto_json, secrets, opera
             private = folder / str(len(group["checks"]))
             private.mkdir()
             listing = private / "contents.csv"
-            argv = ([tool, str(path), command] if kind == "pak" else
-                    [tool, *prefix, "-List=" + str(path), "-Csv=" + str(listing)])
+            argv = ([subprocess_path(tool), subprocess_path(path), command] if kind == "pak" else
+                    [subprocess_path(tool), *prefix, "-List=" + subprocess_path(path), "-Csv=" + subprocess_path(listing)])
             if crypto_json:
-                argv.append("-CryptoKeys=" + str(safe_path(crypto_json)))
+                argv.append("-CryptoKeys=" + subprocess_path(safe_path(crypto_json)))
             if c.file_digest(path) != item["sha256"]:
                 raise GuardError("Container changed before verification; evidence invalid.")
             try:

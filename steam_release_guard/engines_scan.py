@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from . import core, project_backup
+from . import core, hygiene, project_backup
 from .operations import GuardError
 
 _COCOS_SKIP = {".git", core.STATE, "node_modules", "temp", "library", "local", "build", "dist", ".creator"}
@@ -37,11 +37,28 @@ _RE_GM_CHEAT = re.compile(r"(?i)\b(?:show_debug_overlay|god_mode|godmode|skip_le
 _RE_GM_SAVE_ECON = re.compile(r"(?i)\b(?:ini_write_(?:real|string)|file_text_write_string)\b[^\n]{0,80}(?:coins?|gold|money|gems?|currency|wallet|inventory|unlock|score|admin)")
 
 
+def _is_relative_to(child: Path, base: Path) -> bool:
+    cr = os.path.normcase(os.path.normpath(os.path.abspath(str(child))))
+    br = os.path.normcase(os.path.normpath(os.path.abspath(str(base))))
+    if cr == br:
+        return True
+    prefix = br if br.endswith(os.sep) else br + os.sep
+    return cr.startswith(prefix)
+
+
 def _require_disjoint(a: Path, b: Path, msg: str) -> None:
-    ar = os.path.normcase(os.path.abspath(str(a)))
-    br = os.path.normcase(os.path.abspath(str(b)))
-    if ar == br or ar.startswith(br + os.sep) or br.startswith(ar + os.sep):
+    if _is_relative_to(a, b) or _is_relative_to(b, a):
         raise GuardError(msg)
+
+
+def _validate_cocos_build_path(project_root: Path, build_root: Path) -> None:
+    if not _is_relative_to(project_root, build_root) and not _is_relative_to(build_root, project_root):
+        return
+    if _is_relative_to(project_root, build_root):
+        raise GuardError("Build directory must not be the Cocos Creator source project root or its parent.")
+    if _is_relative_to(build_root, project_root / "build"):
+        return
+    raise GuardError("Build directory inside a Cocos Creator project must be under <project>/build/; otherwise use a separate directory outside the project root.")
 
 
 def _walk_checked(root: Path, skip_dirs: set[str], label: str):
@@ -140,6 +157,7 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
     scripts: list[str] = []
     hot_manifests: list[str] = []
     cc_env_files = 0
+    secret_hits = 0
 
     if ver_line == "2.x-legacy":
         findings.append({"id": "COCOS_LEGACY_2X", "status": "REVIEW", "category": "version",
@@ -175,11 +193,20 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
         has_dbg = bool(_RE_DEBUG_CONST.search(txt))
         for idx, line in enumerate(txt.splitlines(), 1):
             if _RE_PEM.search(line):
+                secret_hits += 1
                 findings.append({"id": "PRIVATE_KEY_MATERIAL", "status": "FAIL", "file": rel, "line": idx, "category": "secret",
                                  "detail": "Private-key PEM header found in client script; keep keys out of client repo and builds."})
             elif _RE_SECRET.search(line):
+                secret_hits += 1
                 findings.append({"id": "HARDCODED_SECRET", "status": "FAIL", "file": rel, "line": idx, "category": "secret",
                                  "detail": "Potential literal secret or encryption key in client script (value redacted); move secrets to server/private store."})
+            else:
+                ent_hit = hygiene.find_high_entropy_literal(line)
+                if ent_hit is not None:
+                    lit_len, ent_val = ent_hit
+                    secret_hits += 1
+                    findings.append({"id": "HIGH_ENTROPY_LITERAL", "status": "REVIEW", "file": rel, "line": idx, "category": "secret",
+                                     "detail": f"High-entropy string literal candidate (length={lit_len}, entropy={ent_val:.2f} bits/char, value redacted); verify whether this is a secret/token and move secrets off the client."})
             if _RE_CHEAT.search(line):
                 detail = ("Potential debug/cheat entry point found; verify compile-time DEBUG/DEV stripping."
                           if has_dbg else
@@ -215,8 +242,8 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
         broot = project_backup.safe_path(raw_build)
         if not broot.is_dir():
             raise GuardError("Select an existing Cocos Creator packaged build directory.")
-        _require_disjoint(root, broot, "Build directory must be separate from the Cocos Creator source project root.")
-        jsc, js, smaps, backups, settings_files = [], [], [], [], []
+        _validate_cocos_build_path(root, broot)
+        jsc, js, smaps, inline_smaps, hygiene_leaks, backups, settings_files = [], [], [], [], [], [], []
         raw_assets = 0
         has_html = False
         has_native = False
@@ -240,15 +267,24 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
                 smaps.append(rel)
             elif ext in (".exe", ".dll", ".so", ".dylib", ".apk", ".aab", ".ipa"):
                 has_native = True
+            h_kind = hygiene.classify_build_hygiene(rel, full)
+            if h_kind == "inline_sourcemap":
+                inline_smaps.append(rel)
+            elif h_kind and h_kind != "sourcemap":
+                hygiene_leaks.append(rel)
             if ext in _RAW_ASSET_EXTS:
                 raw_assets += 1
         platform_kind = "native" if (jsc or has_native) else ("web" if has_html else "unknown")
         if backups:
             findings.append({"id": "COCOS_SCRIPT_BACKUP_LEAK", "status": "FAIL", "file": backups[0], "category": "build_leak",
                              "detail": f"Packaged build contains {len(backups)} script-backup entry(ies) with unencrypted original scripts."})
-        if smaps:
-            findings.append({"id": "COCOS_SOURCEMAP_LEAK", "status": "FAIL", "file": smaps[0], "category": "build_leak",
-                             "detail": f"Packaged build contains {len(smaps)} source map file(s) (.map)."})
+        if smaps or inline_smaps:
+            first_map = smaps[0] if smaps else inline_smaps[0]
+            findings.append({"id": "COCOS_SOURCEMAP_LEAK", "status": "FAIL", "file": first_map, "category": "build_leak",
+                             "detail": f"Packaged build contains {len(smaps)} .map file(s) and {len(inline_smaps)} inline data-URI sourceMappingURL file(s)."})
+        if hygiene_leaks:
+            findings.append({"id": "RELEASE_HYGIENE_LEAK", "status": "FAIL", "file": hygiene_leaks[0], "category": "hygiene",
+                             "detail": f"Packaged build contains {len(hygiene_leaks)} sensitive dev/debug hygiene artifact(s) (.env/.pdb/.dSYM/.git/private key)."})
         for srel in settings_files:
             try:
                 doc = json.loads((broot / srel).read_text(encoding="utf-8-sig"))
@@ -269,13 +305,28 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
                              "detail": "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web."})
         build_audit = {
             "build_root": str(broot), "platform_kind": platform_kind, "jsc_count": len(jsc),
-            "js_count": len(js), "source_map_count": len(smaps), "script_backup_count": len(backups),
-            "raw_asset_count": raw_assets, "settings_files": settings_files,
-            "script_backup_leaks": backups, "source_maps": smaps,
+            "js_count": len(js), "source_map_count": len(smaps), "inline_source_map_count": len(inline_smaps),
+            "hygiene_leak_count": len(hygiene_leaks) + len(smaps) + len(inline_smaps) + len(backups),
+            "script_backup_count": len(backups), "raw_asset_count": raw_assets,
+            "settings_files": settings_files, "script_backup_leaks": backups,
+            "source_maps": smaps, "inline_source_maps": inline_smaps, "hygiene_leaks": hygiene_leaks,
         }
 
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
+    recon_scripts = build_audit["js_count"] if build_audit is not None else len(scripts)
+    recon_sym_maps = (build_audit["source_map_count"] + build_audit["inline_source_map_count"] + build_audit["script_backup_count"]) if build_audit is not None else 0
+    recon_hygiene = build_audit["hygiene_leak_count"] if build_audit is not None else 0
+    if build_audit is None:
+        recon_meta_detail, recon_container = "project_scripts_only", "no_build_supplied"
+    elif build_audit["platform_kind"] == "native" and build_audit["jsc_count"] > 0:
+        recon_meta_detail, recon_container = "native_jsc_and_js", "native_jsc_present_unverified"
+    elif build_audit["platform_kind"] == "native":
+        recon_meta_detail, recon_container = "native_plaintext_js", "native_plaintext_js"
+    elif build_audit["platform_kind"] == "web":
+        recon_meta_detail, recon_container = "web_js_bundle", "web_plaintext_js"
+    else:
+        recon_meta_detail, recon_container = "build_layout_unknown", "unknown"
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
@@ -291,6 +342,16 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
         "profiles": profiles_summary,
         "finding_count": len(findings),
         "findings": findings,
+        "recon_exposure": hygiene.make_recon_exposure(
+            exposed_scripts_count=recon_scripts,
+            metadata_exposed=False,
+            metadata_detail=recon_meta_detail,
+            symbol_and_sourcemap_leaks=recon_sym_maps,
+            hygiene_leaks=recon_hygiene,
+            secret_and_entropy_hits=secret_hits,
+            container_protection_status=recon_container,
+            boundary_note="Read-only static Cocos exposure summary; .jsc presence does not prove key secrecy, and Web targets remain inspectable in browser.",
+        ),
     }
     if build_audit is not None:
         out["build_audit"] = build_audit
@@ -375,6 +436,7 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
     }]
     gml_files: list[str] = []
     included_files: list[str] = []
+    secret_hits = 0
 
     for full in _walk_checked(root, _GM_SKIP, "GameMaker project"):
         rel = full.relative_to(root).as_posix()
@@ -388,6 +450,7 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
             if full.stat().st_size <= 512 * 1024 and ext in (".json", ".ini", ".txt", ".cfg", ".xml"):
                 txt = full.read_text(encoding="utf-8-sig", errors="replace")
                 if _RE_PEM.search(txt) or _RE_SECRET.search(txt):
+                    secret_hits += 1
                     findings.append({"id": "HARDCODED_SECRET", "status": "FAIL", "file": rel, "category": "secret",
                                      "detail": "Potential secret or private key material inside datafiles/ (value redacted)."})
             continue
@@ -399,11 +462,20 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
         txt = full.read_text(encoding="utf-8-sig", errors="replace")
         for idx, line in enumerate(txt.splitlines(), 1):
             if _RE_PEM.search(line):
+                secret_hits += 1
                 findings.append({"id": "PRIVATE_KEY_MATERIAL", "status": "FAIL", "file": rel, "line": idx, "category": "secret",
                                  "detail": "Private-key PEM marker in GML script."})
             elif _RE_SECRET.search(line):
+                secret_hits += 1
                 findings.append({"id": "HARDCODED_SECRET", "status": "FAIL", "file": rel, "line": idx, "category": "secret",
                                  "detail": "Potential hardcoded secret in GML script (value redacted)."})
+            else:
+                ent_hit = hygiene.find_high_entropy_literal(line)
+                if ent_hit is not None:
+                    lit_len, ent_val = ent_hit
+                    secret_hits += 1
+                    findings.append({"id": "HIGH_ENTROPY_LITERAL", "status": "REVIEW", "file": rel, "line": idx, "category": "secret",
+                                     "detail": f"High-entropy string literal candidate in GML (length={lit_len}, entropy={ent_val:.2f} bits/char, value redacted); confirm whether this is a secret/token."})
             if _RE_GM_DEBUG_MODE.search(line):
                 findings.append({"id": "GM_DEBUG_MODE_CHECK", "status": "REVIEW", "file": rel, "line": idx, "category": "debug",
                                  "detail": "debug_mode checks runtime debugger state and does not physically strip development code."})
@@ -423,15 +495,20 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
         if not broot.is_dir():
             raise GuardError("Select an existing GameMaker packaged build directory.")
         _require_disjoint(root, broot, "Build directory must be separate from the GameMaker source project root.")
-        symbols, source_leaks, exes, containers = [], [], [], []
+        symbols, source_leaks, hygiene_leaks, exes, containers = [], [], [], [], []
         for full in _walk_checked(broot, set(), "GameMaker build directory"):
             rel = full.relative_to(broot).as_posix()
             lname = full.name.lower()
             ext = full.suffix.lower()
-            if ext in _SYMBOL_EXTS:
+            is_sym = ext in _SYMBOL_EXTS or ext == ".dwp" or ".dsym/" in f"/{rel.lower()}/" or lname.endswith(".dsym")
+            if is_sym:
                 symbols.append(rel)
-            if ext in (".yyp", ".yy", ".gml") or ext in _RISKY_INC_EXTS:
+            is_src_leak = ext in (".yyp", ".yy", ".gml") or ext in _RISKY_INC_EXTS
+            if is_src_leak:
                 source_leaks.append(rel)
+            h_kind = hygiene.classify_build_hygiene(rel, full)
+            if h_kind and not is_sym and not is_src_leak:
+                hygiene_leaks.append(rel)
             if lname in ("data.win", "game.unx", "game.ios", "game.droid"):
                 containers.append(_inspect_data_win(full, rel))
             if ext in (".exe", ".app", ".appimage"):
@@ -442,6 +519,9 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
         if source_leaks:
             findings.append({"id": "GM_SOURCE_OR_SENSITIVE_LEAK", "status": "FAIL", "file": source_leaks[0], "category": "build_leak",
                              "detail": f"Packaged build contains {len(source_leaks)} source or sensitive file(s)."})
+        if hygiene_leaks:
+            findings.append({"id": "RELEASE_HYGIENE_LEAK", "status": "FAIL", "file": hygiene_leaks[0], "category": "hygiene",
+                             "detail": f"Packaged build contains {len(hygiene_leaks)} leaked .git, .env, or inline sourceMappingURL=data: artifact(s)."})
         runtime_hint = "not_detected"
         for dw in containers:
             runtime_hint = dw["runtime_hint"]
@@ -454,11 +534,13 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
         build_audit = {
             "build_root": str(broot), "executables": sorted(exes), "data_containers": containers,
             "runtime_hint": runtime_hint, "symbol_count": len(symbols),
-            "symbols": sorted(symbols), "source_leaks": sorted(source_leaks),
+            "hygiene_leak_count": len(hygiene_leaks) + len(symbols) + len(source_leaks),
+            "symbols": sorted(symbols), "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
         }
 
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
+    gm_rh = build_audit["runtime_hint"] if build_audit is not None else "no_build_supplied"
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
@@ -474,6 +556,16 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
         "included_files": sorted(included_files),
         "finding_count": len(findings),
         "findings": findings,
+        "recon_exposure": hygiene.make_recon_exposure(
+            exposed_scripts_count=len(gml_files),
+            metadata_exposed=(gm_rh == "vm_bytecode_present"),
+            metadata_detail=gm_rh,
+            symbol_and_sourcemap_leaks=build_audit["symbol_count"] if build_audit is not None else 0,
+            hygiene_leaks=build_audit["hygiene_leak_count"] if build_audit is not None else 0,
+            secret_and_entropy_hits=secret_hits,
+            container_protection_status=gm_rh,
+            boundary_note="Read-only static GameMaker exposure summary; YYC native compilation raises analysis cost but is not encryption.",
+        ),
     }
     if build_audit is not None:
         out["build_audit"] = build_audit

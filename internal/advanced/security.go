@@ -138,11 +138,18 @@ func SecurityInspect(p *guard.Project) (map[string]any, error) {
 	var findings []map[string]any
 	var skipped []map[string]any
 	scanned := 0
+	secretHits := 0
+	envFiles := 0
 	for _, fp := range paths {
 		ext := strings.ToLower(filepath.Ext(fp))
 		base := filepath.Base(fp)
-		if !secTextExts[ext] && base != ".env" {
+		baseLow := strings.ToLower(base)
+		isEnv := guard.IsEnvLeakName(baseLow)
+		if !secTextExts[ext] && !isEnv {
 			continue
+		}
+		if isEnv {
+			envFiles++
 		}
 		rel, _ := filepath.Rel(p.Root, fp)
 		rel = filepath.ToSlash(rel)
@@ -165,11 +172,31 @@ func SecurityInspect(p *guard.Project) (map[string]any, error) {
 		devTok := reDevHint.MatchString(text)
 		for idx, line := range lines {
 			ln := idx + 1
+			matchedSecret := false
 			for _, rule := range secRules {
 				if rule.re.MatchString(line) {
+					if rule.id == "HARDCODED_SECRET" || rule.id == "PRIVATE_KEY_MATERIAL" {
+						matchedSecret = true
+						secretHits++
+					}
 					findings = append(findings, makeFinding(rule.id, "configuration", "REVIEW", rule.problem+" "+rule.remedy, []map[string]any{
 						{"path": rel, "line": ln, "authority_tokens_present_in_file": authTok, "development_guard_tokens_present_in_file": devTok},
 					}))
+				}
+			}
+			if !matchedSecret {
+				if litLen, ent, ok := guard.FindHighEntropyLiteral(line); ok {
+					secretHits++
+					findings = append(findings, makeFinding("HIGH_ENTROPY_LITERAL", "configuration", "REVIEW",
+						"High-entropy string literal candidate in client text (value redacted). Confirm whether this is a secret/token, public identifier, or fixture; move privileged secrets off the client.",
+						[]map[string]any{{
+							"path":                                     rel,
+							"line":                                     ln,
+							"length":                                   litLen,
+							"entropy":                                  ent,
+							"authority_tokens_present_in_file":         authTok,
+							"development_guard_tokens_present_in_file": devTok,
+						}}))
 				}
 			}
 			if reRNG.MatchString(line) {
@@ -213,6 +240,10 @@ func SecurityInspect(p *guard.Project) (map[string]any, error) {
 	out := makeResult(p.Engine, p.Version, findings)
 	out["scanned_text_files"] = scanned
 	out["excluded_directory_names"] = excl
+	out["recon_exposure"] = guard.NewReconExposure(
+		scanned, false, "source_triage_only", 0, envFiles, secretHits, "not_assessed",
+		"Static text triage counts only; high-entropy and regex hits require manual confirmation and do not prove exploitability or safety.",
+	)
 	out["output"] = "Conversation/stdout only; no report file written."
 	return out, nil
 }

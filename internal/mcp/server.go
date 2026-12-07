@@ -1,18 +1,21 @@
 // Package mcp implements a zero-dependency local MCP (Model Context Protocol)
 // JSON-RPC 2.0 stdio server supporting both newline-delimited JSONL and
 // Content-Length framed transport, MCP 2024-11-05 & 2025-03-26, JSON-RPC
-// batching, top-level -32602 unknown-tool protocol errors, and 10 local tools.
+// batching, top-level -32602 unknown-tool protocol errors, 32 KiB inline
+// delivery budget with LRU session chunk pagination, and 13 local tools.
 package mcp
 
 import (
 	"bufio"
 	"bytes"
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/backup"
@@ -26,7 +29,138 @@ import (
 const (
 	ServerName             = "game-release-guard"
 	DefaultProtocolVersion = "2024-11-05"
+	InlineBudgetBytes      = 32768
+	MaxCachedChunks        = 16
+	DefaultChunkLimit      = 16384
+	MaxChunkLimit          = 28672
+	PreviewBytes           = 4096
 )
+
+type cachedChunk struct {
+	id   string
+	tool string
+	data []byte
+}
+
+type chunkLRU struct {
+	mu      sync.Mutex
+	maxSize int
+	order   *list.List
+	items   map[string]*list.Element
+}
+
+func newChunkLRU(maxSize int) *chunkLRU {
+	return &chunkLRU{
+		maxSize: maxSize,
+		order:   list.New(),
+		items:   map[string]*list.Element{},
+	}
+}
+
+func (c *chunkLRU) Put(tool string, data []byte) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	id := "chk-" + guard.RandomHex(8)
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	el := c.order.PushFront(&cachedChunk{id: id, tool: tool, data: cp})
+	c.items[id] = el
+	for c.order.Len() > c.maxSize {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		c.order.Remove(oldest)
+		delete(c.items, oldest.Value.(*cachedChunk).id)
+	}
+	return id
+}
+
+func (c *chunkLRU) Get(id string) (*cachedChunk, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[id]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(*cachedChunk), true
+}
+
+func (c *chunkLRU) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.order = list.New()
+	c.items = map[string]*list.Element{}
+}
+
+var sessionChunks = newChunkLRU(MaxCachedChunks)
+
+// ResetChunkCache clears the in-memory session chunk cache (primarily for tests).
+func ResetChunkCache() {
+	sessionChunks.Reset()
+}
+
+func utf8SafeSlice(data []byte, offset, limit int) ([]byte, int) {
+	total := len(data)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= total {
+		return nil, total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	if end < total {
+		for end > offset && (data[end]&0xC0) == 0x80 {
+			end--
+		}
+		if end == offset {
+			// Single multibyte rune larger than limit; advance to next rune boundary.
+			end = offset + 1
+			for end < total && (data[end]&0xC0) == 0x80 {
+				end++
+			}
+		}
+	}
+	return data[offset:end], end
+}
+
+func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool) map[string]any {
+	if isErr || toolName == "grg_read_chunk" {
+		return payload
+	}
+	td, ok := toolIndex[toolName]
+	if !ok {
+		return payload
+	}
+	ro, _ := td.Annotations["readOnlyHint"].(bool)
+	if !ro {
+		return payload
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil || len(raw) <= InlineBudgetBytes {
+		return payload
+	}
+	chunkID := sessionChunks.Put(toolName, raw)
+	previewBytes, nextOff := utf8SafeSlice(raw, 0, PreviewBytes)
+	out := map[string]any{
+		"truncated":    true,
+		"tool":         toolName,
+		"total_bytes":  len(raw),
+		"budget_bytes": InlineBudgetBytes,
+		"chunk_id":     chunkID,
+		"next_offset":  nextOff,
+		"preview":      string(previewBytes),
+		"hint":         "Full read-only payload exceeded 32 KiB inline budget and is retained in this MCP session cache. Do NOT re-run the scan; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+	}
+	if st, ok := payload["status"]; ok {
+		out["status"] = st
+	}
+	return out
+}
 
 var supportedVersions = map[string]bool{
 	"2025-03-26": true,
@@ -181,7 +315,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
-					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged Cocos build directory (must be separate from project root).", "可选 Cocos 打包产物目录（必须与源工程目录互斥）。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged Cocos build directory (<project>/build/<target> or a separate directory outside the project root).", "可选 Cocos 打包产物目录（支持默认 <project>/build/<target> 或源工程外的独立目录）。")},
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -198,6 +332,21 @@ func ToolsForLang(lang string) []ToolDef {
 					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
 				},
 				"required":             []string{"project"},
+				"additionalProperties": false,
+			},
+			Annotations: ro,
+		},
+		{
+			Name:        "grg_read_chunk",
+			Description: loc(lang, "Read-only paginated retrieval of a cached MCP tool response that exceeded the 32 KiB inline delivery budget.", "只读分页读取超出 32 KiB 内联交付预算并保留在本次 MCP 会话内存缓存中的完整结果切片。"),
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"chunk_id": map[string]any{"type": "string", "description": loc(lang, "Chunk identifier returned by a truncated read-only MCP tool response.", "被截断的只读 MCP 工具响应返回的 chunk_id。")},
+					"offset":   map[string]any{"type": "integer", "default": 0, "minimum": 0, "description": loc(lang, "UTF-8 byte offset to start reading from (default 0).", "起始 UTF-8 字节偏移量（默认 0）。")},
+					"limit":    map[string]any{"type": "integer", "default": DefaultChunkLimit, "minimum": 1, "maximum": MaxChunkLimit, "description": loc(lang, "Maximum UTF-8 bytes to return (default 16384, capped at 28672).", "单次最大返回 UTF-8 字节数（默认 16384，上限 28672）。")},
+				},
+				"required":             []string{"chunk_id"},
 				"additionalProperties": false,
 			},
 			Annotations: ro,
@@ -296,6 +445,18 @@ func optBool(args map[string]any, key string, def bool) (bool, error) {
 	return b, nil
 }
 
+func optInt(args map[string]any, key string, def int) (int, error) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return def, nil
+	}
+	iv, ok := guard.JSONInt64(v)
+	if !ok {
+		return 0, guard.NewError("Expected integer for argument '" + key + "'.")
+	}
+	return int(iv), nil
+}
+
 func checkAllowedArgs(name string, args map[string]any) error {
 	td := toolIndex[name]
 	props, _ := td.InputSchema["properties"].(map[string]any)
@@ -309,6 +470,11 @@ func checkAllowedArgs(name string, args map[string]any) error {
 
 // ExecuteTool executes one registered MCP tool and returns (payload, isError).
 func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
+	payload, isErr := executeToolRaw(name, args)
+	return applyDeliveryBudget(name, payload, isErr), isErr
+}
+
+func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -368,6 +534,7 @@ func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
 			"automated_gate": rep["automated_gate"],
 			"engine":         rep["engine"],
 			"engine_version": rep["engine_version"],
+			"recon_exposure": rep["recon_exposure"],
 			"findings":       rep["findings"],
 		}, false
 
@@ -505,6 +672,50 @@ func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
 			return errPayload(err), true
 		}
 		return res, false
+
+	case "grg_read_chunk":
+		chunkID, err := reqStr(args, "chunk_id")
+		if err != nil {
+			return errPayload(err), true
+		}
+		offset, err := optInt(args, "offset", 0)
+		if err != nil {
+			return errPayload(err), true
+		}
+		if offset < 0 {
+			return errPayload(guard.NewError("Argument 'offset' must be >= 0.")), true
+		}
+		limit, err := optInt(args, "limit", DefaultChunkLimit)
+		if err != nil {
+			return errPayload(err), true
+		}
+		if limit < 1 {
+			return errPayload(guard.NewError("Argument 'limit' must be >= 1.")), true
+		}
+		if limit > MaxChunkLimit {
+			limit = MaxChunkLimit
+		}
+		entry, ok := sessionChunks.Get(chunkID)
+		if !ok {
+			return errPayload(guard.NewCodedError("CHUNK_NOT_FOUND", "Chunk ID not found or evicted from session cache.")), true
+		}
+		sliceBytes, nextOff := utf8SafeSlice(entry.data, offset, limit)
+		eof := nextOff >= len(entry.data)
+		var nextField any = nextOff
+		if eof {
+			nextField = nil
+		}
+		return map[string]any{
+			"status":         "CHUNK",
+			"chunk_id":       chunkID,
+			"tool":           entry.tool,
+			"offset":         offset,
+			"returned_bytes": len(sliceBytes),
+			"total_bytes":    len(entry.data),
+			"next_offset":    nextField,
+			"eof":            eof,
+			"content":        string(sliceBytes),
+		}, false
 
 	case "grg_backup_verify":
 		bkpPath, err := reqStr(args, "backup")

@@ -12,7 +12,7 @@ Load only for GameMaker projects; core rules and backup discipline come from `SK
 
 ## VM, YYC & Debugging
 
-- VM runs bytecode via the runner; **YYC (YoYo Compiler)** compiles GML through C++ to native code, raising direct analysis cost. **YYC is not encryption** and does not protect strings, assets, endpoints, or client secrets.
+- VM runs bytecode via the runner; **YYC (YoYo Compiler)** compiles GML through C++ to native code, raising direct analysis cost. **Anti-REA boundary**: VM `data.win` (IFF `FORM`) containers carry full `CODE`/`STRG` bytecode and string tables that automated tools readily decompile back to GML; YYC removes the VM `CODE` payload to raise static analysis cost, but **YYC is still not encryption**—strings, assets, `Included Files`, and client secrets remain inspectable, and `.pdb`/`.map`/`.env`/`.git` leaks must still be stripped.
 - Confirm the user's license, target YYC module, and C++ toolchain; if missing, state it plainly without fabricating native outputs.
 - Build with Create Executable in Release/YYC mode and verify build logs + artifacts. `code_is_compiled()` returning `true` alone does not prove YYC (JS targets can also return `true`).
 - `debug_mode` reflects runtime debugger state and does not physically strip dev/cheat code. Never treat Debug Run as YYC validation.

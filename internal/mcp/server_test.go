@@ -118,8 +118,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 			t.Fatalf("ping 601 failed: %#v", byID[601])
 		}
 		tools := byID[602]["result"].(map[string]any)["tools"].([]any)
-		if len(tools) != 12 {
-			t.Fatalf("expected 12 tools, got %d", len(tools))
+		if len(tools) != 13 {
+			t.Fatalf("expected 13 tools, got %d", len(tools))
 		}
 		firstDesc, _ := tools[0].(map[string]any)["description"].(string)
 		if !strings.Contains(firstDesc, " / ") || !strings.Contains(firstDesc, "只读") {
@@ -130,8 +130,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 	// Verify explicit --lang zh and --lang en tool descriptions
 	zhTools := ToolsForLang("zh")
 	enTools := ToolsForLang("en")
-	if len(zhTools) != 12 || len(enTools) != 12 {
-		t.Fatalf("expected 12 tools for zh/en")
+	if len(zhTools) != 13 || len(enTools) != 13 {
+		t.Fatalf("expected 13 tools for zh/en")
 	}
 	if strings.Contains(zhTools[0].Description, " / ") || !strings.Contains(zhTools[0].Description, "只读") {
 		t.Fatalf("expected pure zh description, got %q", zhTools[0].Description)
@@ -285,5 +285,82 @@ func TestMCPAll10ToolsConsentGatesAndAuditLock(t *testing.T) {
 	_ = os.WriteFile(cfgP, []byte(`{"schema":2,"engine_version":"5.6","container_policy":"pak+iostore","pak":{"index":true,"ini":true,"uasset":false,"all_assets":false,"signing":false},"assets":[{"path":"Content/*","grade":"B","loading":"startup"}]}`), 0o644)
 	if p, isErr := ExecuteTool("grg_unreal_plan", map[string]any{"project": ue, "config": cfgP}); isErr || p["container_policy"] != "pak+iostore" {
 		t.Fatalf("grg_unreal_plan failed: %#v", p)
+	}
+}
+
+func TestMCPDeliveryBudget32KiBAndChunkPagination(t *testing.T) {
+	ResetChunkCache()
+	tmp := t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
+
+	// Build a synthetic Unity project whose grg_security_inspect JSON easily exceeds 32 KiB
+	uproj := filepath.Join(tmp, "big_unity")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	var sb strings.Builder
+	for i := 0; i < 120; i++ {
+		fmt.Fprintf(&sb, "void F%d() { coins += %d; }\n", i, i)
+	}
+	_ = os.WriteFile(filepath.Join(uproj, "Assets", "Bulk.cs"), []byte(sb.String()), 0o644)
+
+	// 1) Over 32 KiB response must be wrapped with truncated=true and chunk_id
+	wrapped, isErr := ExecuteTool("grg_security_inspect", map[string]any{"project": uproj})
+	if isErr {
+		t.Fatalf("grg_security_inspect failed: %#v", wrapped)
+	}
+	if wrapped["truncated"] != true {
+		t.Fatalf("expected truncated=true for >32KiB response, got %#v", wrapped["truncated"])
+	}
+	totalBytes := wrapped["total_bytes"].(int)
+	if totalBytes <= InlineBudgetBytes {
+		t.Fatalf("expected total_bytes > %d, got %d", InlineBudgetBytes, totalBytes)
+	}
+	chunkID := wrapped["chunk_id"].(string)
+	wrapperJSON, _ := json.MarshalIndent(wrapped, "", "  ")
+	if len(wrapperJSON) > InlineBudgetBytes {
+		t.Fatalf("truncated wrapper itself exceeded 32 KiB: %d bytes", len(wrapperJSON))
+	}
+
+	// 2) Page through full payload using grg_read_chunk and reassemble exact JSON
+	var assembled strings.Builder
+	offset := 0
+	for {
+		page, pErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID, "offset": offset, "limit": 8192})
+		if pErr {
+			t.Fatalf("grg_read_chunk failed at offset=%d: %#v", offset, page)
+		}
+		assembled.WriteString(page["content"].(string))
+		if page["eof"] == true {
+			break
+		}
+		offset = page["next_offset"].(int)
+	}
+	if assembled.Len() != totalBytes {
+		t.Fatalf("reassembled bytes %d != total_bytes %d", assembled.Len(), totalBytes)
+	}
+	var full map[string]any
+	if err := json.Unmarshal([]byte(assembled.String()), &full); err != nil {
+		t.Fatalf("reassembled chunk payload is not valid JSON: %v", err)
+	}
+	if full["status"] != "INSPECTED" {
+		t.Fatalf("unexpected reassembled status: %#v", full["status"])
+	}
+
+	// 3) LRU eviction at MaxCachedChunks (16): adding 16 more evicts the oldest
+	for i := 0; i < MaxCachedChunks; i++ {
+		sessionChunks.Put("grg_security_inspect", []byte(fmt.Sprintf(`{"n":%d}`, i)))
+	}
+	if miss, mErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID}); !mErr || miss["code"] != "CHUNK_NOT_FOUND" {
+		t.Fatalf("expected evicted chunk to return CHUNK_NOT_FOUND, got err=%v payload=%#v", mErr, miss)
+	}
+
+	// 4) Small response (<= 32 KiB) must remain completely unchanged (no truncated key)
+	small, sErr := ExecuteTool("grg_plan", map[string]any{"project": uproj})
+	if sErr {
+		t.Fatalf("grg_plan failed: %#v", small)
+	}
+	if _, hasTrunc := small["truncated"]; hasTrunc {
+		t.Fatalf("small response must not be wrapped: %#v", small)
 	}
 }

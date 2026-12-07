@@ -14,6 +14,7 @@ Load only for Unreal projects; core rules and backup discipline come from `SKILL
 | Pak Signing | Detects tampering and verifies publisher origin (integrity, not secrecy). Keep signing private keys strictly off clients; verify runtime actually rejects bad signatures. |
 | Crypto Keys / Full Encryption | Never auto-generate, rotate, or expose `DefaultCrypto.ini` or signing keys. `Encrypt All Asset Files` impacts I/O, patch sizes, and upgrades—measure on real builds. |
 | Debug Symbols | Shipping can still emit symbols; disable `IncludeDebugFiles` (exact `UProjectPackagingSettings` property name—do not invent `bIncludeDebugFiles`) in shipping packages while archiving private PDBs externally. |
+| **Anti-REA Exposure (Reflection / Symbols / Pak)** | UHT/UObject reflection names (`UCLASS`/`UFUNCTION`/`UPROPERTY`), Blueprint asset names, leaked `.pdb`/`.dSYM`, and unencrypted Pak indexes are primary entry points for automated reverse engineering. Never inject fake PE sections or break binary signatures; prioritize Shipping symbol stripping, removing unnecessary `Exec`/console reflection hooks, scrubbing high-entropy secrets and verbose client logs, and verifying Pak/IoStore encryption and signing on real builds. |
 
 ## Inspection, Hardening & Local Tools
 

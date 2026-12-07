@@ -568,6 +568,12 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 			"Try test menus, cheat consoles, level skipping and developer shortcuts.", nil)
 
 		inv := map[string]any{}
+		reconExposedScripts := 0
+		reconMetaExposed := false
+		reconMetaDetail := "no_build_supplied"
+		reconSymMapLeaks := 0
+		reconHygieneLeaks := 0
+		reconContainerStatus := "no_build_supplied"
 		if buildDir == "" {
 			add("BUILD_REQUIRED", "review", "artifact", "No packaged build supplied", "Select the exact Steam depot content folder for post-build inspection.", nil)
 		} else {
@@ -598,6 +604,8 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 			}
 			var totalBytes int64
 			var exes, sensitive, symbols, rawAssets, srcFiles, archives, managed, debugBoot, nonShip []string
+			var hygieneItems []map[string]any
+			sourceMapCount := 0
 			hasGameAsm, hasMeta, hasIoStore := false, false, false
 			for _, fp := range files {
 				st, err := os.Stat(fp)
@@ -626,6 +634,16 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 					if sourceExts[ext] {
 						srcFiles = append(srcFiles, rel)
 					}
+				}
+				if hKind := ClassifyBuildHygiene(rel, fp); hKind != "" {
+					if hKind == "sourcemap" || hKind == "inline_sourcemap" {
+						sourceMapCount++
+					}
+					if hKind == "sourcemap" || hKind == "inline_sourcemap" || hKind == "private_key_file" ||
+						(hKind == "dotenv" && base != ".env") || (hKind == "debug_symbol" && !IsPrivateSymbol(rel)) {
+						hygieneItems = append(hygieneItems, map[string]any{"path": rel, "kind": hKind})
+					}
+					reconHygieneLeaks++
 				}
 				if ext == ".pak" || ext == ".utoc" || ext == ".ucas" || ext == ".bundle" || ext == ".assets" {
 					archives = append(archives, rel)
@@ -656,6 +674,34 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 				}
 			}
 			inv = map[string]any{"file_count": len(files), "bytes": totalBytes}
+			reconExposedScripts = len(srcFiles) + len(managed)
+			reconSymMapLeaks = len(symbols) + sourceMapCount
+			if len(hygieneItems) > 0 {
+				add("RELEASE_HYGIENE_LEAK", "fail", "hygiene", "Source maps, inline maps, or sensitive dev artifacts in release build",
+					"Remove leaked .map files, inline sourceMappingURL=data: maps, .env files, private keys, and extra debug artifacts from release output without deleting source backups.", hygieneItems)
+			}
+			if p.Engine == "unity" {
+				switch {
+				case len(managed) > 0:
+					reconMetaExposed = true
+					reconMetaDetail = "managed_dlls"
+					reconContainerStatus = "managed_unencrypted"
+				case hasGameAsm && hasMeta:
+					reconMetaExposed = true
+					reconMetaDetail = "il2cpp_global_metadata"
+					reconContainerStatus = "il2cpp_standard_layout"
+				default:
+					reconMetaDetail = "not_detected"
+					reconContainerStatus = "not_verified_by_audit"
+				}
+			} else {
+				reconMetaDetail = "unreal_packaged_build"
+				if len(archives) > 0 {
+					reconContainerStatus = "archives_present_unverified"
+				} else {
+					reconContainerStatus = "no_archives_detected"
+				}
+			}
 			if len(exes) > 0 {
 				add("BUILD_EXECUTABLE", "pass", "artifact", "Windows executable inventory", "Executable presence is not proof the game starts or uses release flags.", exes)
 			} else {
@@ -731,6 +777,11 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 			"engine_version": p.Version,
 			"project_name":   filepath.Base(p.Root),
 			"inventory":      inv,
+			"recon_exposure": NewReconExposure(
+				reconExposedScripts, reconMetaExposed, reconMetaDetail,
+				reconSymMapLeaks, reconHygieneLeaks, 0, reconContainerStatus,
+				"Read-only static audit exposure counts only; not a composite security score or proof of runtime protection.",
+			),
 			"automated_gate": gate,
 			"release_status": relStatus,
 			"findings":       findings,

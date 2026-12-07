@@ -102,6 +102,16 @@ def new_output(value, *inputs, create=False, bytes_needed=0):
     return folder
 
 
+def subprocess_path(value: str | Path) -> str:
+    """Strip Windows extended-length prefixes right at the external-process argv boundary."""
+    text = str(value)
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    return text
+
+
 def private_run(argv, folder, *, timeout=600, secrets=(), operation=None, cwd=None):
     """No shell. Explicit local executable; bounded/redacted log, hidden Windows window.
 
@@ -121,9 +131,11 @@ def private_run(argv, folder, *, timeout=600, secrets=(), operation=None, cwd=No
     oversized = False
     # File-backed output avoids an unbounded in-memory PIPE or pipe deadlock.
     process = None
+    cmd = [subprocess_path(argv[0]), *map(str, argv[1:])]
+    run_cwd = subprocess_path(cwd) if cwd is not None else None
     try:
         with spool.open("xb") as output:
-            process = subprocess.Popen(list(map(str, argv)), cwd=cwd, stdin=subprocess.DEVNULL,
+            process = subprocess.Popen(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL,
                                        stdout=output, stderr=subprocess.STDOUT, shell=False,
                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             while process.poll() is None:

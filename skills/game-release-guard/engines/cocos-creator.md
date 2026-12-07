@@ -6,7 +6,8 @@
 
 ## 识别与代码检查
 
-- 若本机已有零 Python 原生单文件 `grg` 或 MCP，可先执行只读扫描 `grg cocos scan <project> [--build <dir>]`（或 MCP 工具 `grg_cocos_scan`），自动核对 `package.json#creator.version`、`cc/env` 守卫、热更新 HTTP 风险、以及打包目录中的 `script-backup`/`.map`/`settings.json` `debug=true` 泄露（不改工程，不自动加密）。
+- 若本机已有零 Python 原生单文件 `grg` 或 MCP，可先执行只读扫描 `grg cocos scan <project> [--build <dir>]`（或 MCP 工具 `grg_cocos_scan`，直接支持 Cocos 默认输出目录 `<project>/build/<target>` 或工程外目录），自动核对 `package.json#creator.version`、`cc/env` 守卫、高熵字面量、热更新 HTTP 风险、以及打包目录中的 `script-backup`/`.map`/内联 `sourceMappingURL=data:`/`settings.json` `debug=true`/`.env`/`.pdb`/`.git` 泄露（不改工程，不自动加密）。
+- **Anti-REA 暴露面重点**：对自动化逆向工具而言，发行包里残留的 `.map`（SourceMap）、内联 `sourceMappingURL=data:` 或 `script-backup` 可近乎无损还原完整 TypeScript 源码与目录结构（已在 Cocos Creator `3.8.8` 实测正/反对照：Debug 残留 13 个 `.map` / 26.10 MB / 895 个可还原源码文件 → Release 清零为 0）。清理 SourceMap 与调试语义日志属于零膨胀、零副作用的最高性价比防线。
 - 读 package.json 的 Creator 信息、实际编辑器/构建版本、settings/profiles 和导出配置；包自身 version 不是可靠的 Creator 版本。区分 Native（Windows、Android、iOS 等）、Web 和小游戏，不能只看 TypeScript 判断平台。
 - TypeScript 转 JS、压缩和 MD5 命名不是加密。检查项目/Bundle 脚本、启动引导文件、source maps、日志和原生插件；并非全部 JS 都应该消失。
 - 3.8 的 `cc/env` 提供 `DEBUG` / `DEV` 等构建常量；核对对应版本及真实 debug 构建选项，再隔离测试菜单和刷物品入口。隐藏 UI 或降低日志级别不能移除调用能力。4.x 查当前 API/引擎声明，不照搬旧的 `cc` 全局访问。

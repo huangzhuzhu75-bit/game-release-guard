@@ -41,14 +41,14 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.1")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.2")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertEqual(len(tools), 12)
+        self.assertEqual(len(tools), 13)
         for required in ("grg_plan", "grg_audit", "grg_security_inspect", "grg_unity_inspect",
                          "grg_integrity_verify", "grg_unreal_plan", "grg_godot_scan",
-                         "grg_cocos_scan", "grg_gamemaker_scan",
+                         "grg_cocos_scan", "grg_gamemaker_scan", "grg_read_chunk",
                          "grg_backup", "grg_backup_verify", "grg_stage"):
             self.assertIn(required, names)
         # Bilingual by default, plus --lang zh and --lang en
@@ -83,8 +83,70 @@ class McpServerTests(unittest.TestCase):
             gm_out = resps[1]["result"]["structuredContent"]
             self.assertFalse(resps[0]["result"]["isError"])
             self.assertEqual(c_out["creator_version"], "3.8.5")
+            self.assertIn("recon_exposure", c_out)
             self.assertFalse(resps[1]["result"]["isError"])
             self.assertEqual(gm_out["ide_version"], "2024.11.0")
+            self.assertIn("recon_exposure", gm_out)
+
+            # Official Cocos default <project>/build/<target> is permitted for read-only scan
+            in_proj_build = cproj / "build" / "web-desktop"
+            in_proj_build.mkdir(parents=True)
+            (in_proj_build / "index.html").write_text("<html></html>", encoding="utf-8")
+            (in_proj_build / "settings.json").write_text('{"debug":false}', encoding="utf-8")
+            ok_in_proj, err_in_proj = mcp_server.execute_tool("grg_cocos_scan", {"project": str(cproj), "build": str(in_proj_build)})
+            self.assertFalse(err_in_proj, ok_in_proj)
+            self.assertEqual(ok_in_proj["status"], "SCANNED")
+
+            # Disallowed overlap paths must still fail closed
+            (cproj / "settings").mkdir()
+            (cproj / "build2").mkdir()
+            for bad in (cproj, root, cproj / "assets", cproj / "settings", cproj / "build2"):
+                _, bad_err = mcp_server.execute_tool("grg_cocos_scan", {"project": str(cproj), "build": str(bad)})
+                self.assertTrue(bad_err, f"Expected error for disallowed Cocos build path {bad}")
+
+    def test_mcp_32kib_delivery_budget_chunk_pagination_and_lru(self):
+        mcp_server._reset_chunk_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uproj = root / "big_u6"
+            (uproj / "Assets").mkdir(parents=True)
+            (uproj / "ProjectSettings").mkdir(parents=True)
+            (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            lines = [f"void F{i}() {{ coins += {i}; }}" for i in range(120)]
+            (uproj / "Assets" / "Bulk.cs").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            wrapped, is_err = mcp_server.execute_tool("grg_security_inspect", {"project": str(uproj)})
+            self.assertFalse(is_err, wrapped)
+            self.assertTrue(wrapped.get("truncated"))
+            self.assertGreater(wrapped["total_bytes"], mcp_server.INLINE_BUDGET_BYTES)
+            chunk_id = wrapped["chunk_id"]
+            self.assertLessEqual(len(json.dumps(wrapped, ensure_ascii=False, indent=2).encode("utf-8")), mcp_server.INLINE_BUDGET_BYTES)
+
+            parts = []
+            offset = 0
+            while True:
+                page, p_err = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id, "offset": offset, "limit": 8192})
+                self.assertFalse(p_err, page)
+                parts.append(page["content"])
+                if page["eof"]:
+                    break
+                offset = page["next_offset"]
+            full_text = "".join(parts)
+            self.assertEqual(len(full_text.encode("utf-8")), wrapped["total_bytes"])
+            full_obj = json.loads(full_text)
+            self.assertEqual(full_obj["status"], "INSPECTED")
+
+            # LRU eviction after 16 newer entries
+            for i in range(mcp_server.MAX_CACHED_CHUNKS):
+                mcp_server._SESSION_CHUNKS.put("grg_security_inspect", f'{{"n":{i}}}'.encode("utf-8"))
+            miss, miss_err = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id})
+            self.assertTrue(miss_err)
+            self.assertEqual(miss["code"], "CHUNK_NOT_FOUND")
+
+            # Small response (<= 32 KiB) stays unchanged
+            small, s_err = mcp_server.execute_tool("grg_plan", {"project": str(uproj)})
+            self.assertFalse(s_err)
+            self.assertNotIn("truncated", small)
 
     def test_content_length_framed_transport(self):
         req = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}).encode("utf-8")
