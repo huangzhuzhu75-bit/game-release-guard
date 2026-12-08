@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · Binario único nativo sin Python para los cinco motores (`grg`) + Consola local offline bilingüe + AI Skill bilingüe para cinco motores (17 archivos) + Servidor MCP local bilingüe de 13 herramientas (paginación segura de contexto de 32 KiB, paridad Go y Python).** Descarga un único binario nativo (Windows / macOS Apple Silicon e Intel / Linux, ~7–8 MB, sin Python ni DLL externas) para abrir la interfaz web offline oscura (solo loopback `127.0.0.1`, protección CSRF, cambio instantáneo ZH/EN y 5 espacios de trabajo para los cinco motores), ejecutar flujos CLI completos (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** con soporte para `<project>/build/<target>`, **GameMaker `gamemaker scan`**, auditorías de secretos por entropía de Shannon e higiene de compilación con resúmenes `recon_exposure`, `build-script`, `audit --report-dir` y restauración de copias schema-2) o conectar el servidor MCP local bilingüe de 13 herramientas (`grg mcp [--lang bilingual|zh|en]` y el compatible `python -m steam_release_guard mcp`, ambos con 13 herramientas y `0.8.2`, presupuesto inline de 32 KiB y paginación `grg_read_chunk`); la compilación personalizada de plantillas AES de exportación para Godot sigue disponible mediante el flujo Python heredado compatible. Obtén binarios precompilados en [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), o el código fuente desde [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.8.3 · Binario único nativo sin Python para los cinco motores (`grg`) + Consola local offline bilingüe + AI Skill bilingüe para cinco motores (17 archivos) + Servidor MCP local bilingüe de 13 herramientas (paginación segura de contexto de 32 KiB, paridad Go y Python).** Descarga un único binario nativo (Windows / macOS Apple Silicon e Intel / Linux, ~7–8 MB, sin Python ni DLL externas) para abrir la interfaz web offline oscura (solo loopback `127.0.0.1`, protección CSRF, cambio instantáneo ZH/EN y 5 espacios de trabajo para los cinco motores), ejecutar flujos CLI completos (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** con soporte para `<project>/build/<target>`, **GameMaker `gamemaker scan`**, auditorías de secretos por entropía de Shannon e higiene de compilación con resúmenes `recon_exposure`, `build-script`, `audit --report-dir` y restauración de copias schema-2) o conectar el servidor MCP local bilingüe de 13 herramientas (`grg mcp [--lang bilingual|zh|en]` y el compatible `python -m steam_release_guard mcp`, ambos con 13 herramientas y `0.8.3`, presupuesto inline de 32 KiB y paginación `grg_read_chunk`); la compilación personalizada de plantillas AES de exportación para Godot sigue disponible mediante el flujo Python heredado compatible. Obtén binarios precompilados en [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), o el código fuente desde [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [Arquitectura Anti-RE](#anti-re) · [Inicio rápido](#quick-start) · [Instalar el Skill](#ai-skill) · [Servidor MCP local](#local-mcp) · [Capacidades y estado](#advanced) · [Límites de seguridad](#boundaries) · [Evidencia](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **1. Toolkit de lanzamiento por motor (`grg` sin Python + CLI/GUI Python heredado)** | Copias de seguridad, restauración, adaptación de configuración, separación de símbolos, auditorías y reversión para Unity 6 y Unreal 5; **protección nativa para Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect`: ofuscación de símbolos GDMaim 0.4.0, PCK v3/v4, firma/verificación externa Ed25519 versionada y lanzamiento verificado con bloqueo de manejadores; el flujo Python heredado mantiene la compilación de plantillas 3D AES-256 y el lanzador C de 57 KB). |
 | **2. AI Skill independiente y bilingüe para cinco motores** | Carpeta única [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 archivos, sin Python, `SKILL.md` / `SKILL.en.md` completos + guías bilingües para los 5 motores) para desarrollo seguro multilingüe, revisión de solo lectura y endurecimiento autorizado. |
-| **3. Servidor MCP local bilingüe sin dependencias (13 herramientas)** | `grg mcp [--lang bilingual\|zh\|en]` nativo (sin Python) y `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` compatible, ambos en 13 herramientas y `0.8.2`, con descripciones bilingües EN/ZH por defecto (11 herramientas de solo lectura con presupuesto inline de 32 KiB y paginación LRU de sesión `grg_read_chunk` + 2 herramientas de escritura con doble puerta `dry_run=false` + `confirm=true`). |
+| **3. Servidor MCP local bilingüe sin dependencias (13 herramientas)** | `grg mcp [--lang bilingual\|zh\|en]` nativo (sin Python) y `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` compatible, ambos en 13 herramientas y `0.8.3`, con descripciones bilingües EN/ZH por defecto (11 herramientas de solo lectura con presupuesto inline de 32 KiB y paginación LRU de sesión `grg_read_chunk` + 2 herramientas de escritura con doble puerta `dry_run=false` + `confirm=true`). |
 | **Auditoría nativa de solo lectura + Skill para Cocos Creator y GameMaker** | `grg cocos scan` / `grg gamemaker scan` nativos y MCP `grg_cocos_scan` / `grg_gamemaker_scan` (versión de Creator, `cc/env`, fugas `script-backup`, límite Native JSC/Web, `.yyp`, `Included Files` e inspección IFF VM/YYC de `data.win`) + guía AI Skill; sin cifrador local automatizado. |
 
 **Usa cualquier línea por separado o combinada.** El AI Skill y el binario único `grg` (CLI / Web UI offline / MCP) no requieren Python; el toolkit Python heredado compatible requiere Python 3.10+.
+
+<a id="deployment-profiles"></a>
+## Un Jugador Offline (`--profile offline`, predeterminado) vs Multijugador Con Servidor (`--profile online`)
+
+Game Release Guard distingue de forma nativa entre **juegos locales para un solo jugador** y **juegos multijugador con servidor** en Go CLI, Python CLI, la Web UI offline (`grg ui`) y el MCP local offline por stdio (parámetro `profile`):
+
+| Perfil de despliegue | Opción (alias `--mode`) | Arquitectura del juego | Enfoque de auditoría y guía |
+|---|---|---|---|
+| **Un Jugador / Offline** *(Predeterminado)* | `--profile offline` | Juego local 100% offline (sin servidor requerido) | Endurecimiento local completo: elimina `.pdb`/`.map`/source maps en línea, revisa secretos de alta entropía, mantiene claves de firma fuera del paquete, usa semillas aleatorias por compilación, ofuscación/cifrado selectivo y bloqueos de archivos del SO sin controladores; marca URLs residuales de `localhost`/`127.0.0.1`/staging (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Nunca pide mover lógica a un servidor en juegos de un jugador. |
+| **Multijugador / Con Servidor** | `--profile online` | Juegos en línea, cooperativos o con backend | Ejecuta todas las comprobaciones locales y **además** bloquea endpoints `http://`/`ws://` en texto claro fuera de localhost (`ONLINE_CLEARTEXT_ENDPOINT`) y omisiones de verificación TLS (`ONLINE_INSECURE_TLS`), marca claves de administrador o archivos `.env` en el cliente (`ONLINE_CLIENT_AUTHORITY_RISK`) y emite una **Lista de Límites Cliente vs Servidor**. |
+
+```shell
+# Auditoría offline predeterminada para un jugador (sin servidor):
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# Auditoría explícita para multijugador con servidor (TLS, texto claro y límites cliente-servidor):
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## Cómo defendemos contra la ingeniería inversa (RE)
@@ -151,7 +169,7 @@ El ZIP contiene el Skill central bilingüe (`SKILL.md` / `SKILL.en.md`), guías 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## Servidor MCP local (Biblioteca estándar sin dependencias)
+## MCP local offline por stdio (biblioteca estándar sin dependencias, nunca servidor remoto)
 
 Si deseas que clientes MCP como Claude Desktop, Cursor, Antigravity o Codex **invoquen directamente herramientas locales de inspección y copia de seguridad** sin paquetes de terceros, ejecuta:
 
@@ -227,7 +245,7 @@ Las operaciones avanzadas requieren comandos `advanced` explícitos; la adaptaci
 
 **Configuración ≠ artefactos de compilación ≠ comportamiento en ejecución.** Un código de salida 0, una extensión de archivo, Shipping, IL2CPP, compresión o cifrado de índice no prueban resistencia frente a cracking. `REVIEW` / `NOT_VERIFIED` nunca se convierten en PASS. `RECORDED_PASS` solo asocia una declaración con archivos de evidencia; no es una aceptación independiente en ejecución.
 
-- No es un antitrampas, un empaquetador de cifrado de assets ni una garantía antipiratería. Transacciones, recompensas, permisos y liquidaciones importantes requieren validación en servidor confiable; los secretos del cliente pueden analizarse.
+- **Predeterminado offline para un jugador vs límite multijugador**: `grg` apunta por defecto a **compilaciones 100% offline para un solo jugador (sin servidor de juego requerido)**, centrado en higiene local, claves de firma externas, ofuscación/cifrado selectivo y bloqueos de archivos del SO. Solo al elegir explícitamente `--profile online` se activan las reglas de TLS y límites cliente-servidor (transacciones, recompensas, permisos y liquidaciones críticas pertenecen al servidor). No es un anti-cheat, un cifrador universal de assets ni una garantía antipiratería.
 - Las operaciones locales no suben proyectos. Revisa por separado el tratamiento de datos de la IA en la nube y el comportamiento de motores/plugins de terceros. El Skill no es un aislamiento offline ni un sandbox de permisos.
 - **Steam DRM es una excepción explícita**: `scripts/Invoke-SteamDrm.ps1` sube el EXE a Valve y exige autorización explícita más `-AcknowledgeExecutableUpload`. Conserva el EXE original y no sube depots ni publica el juego. El comportamiento online/offline y una instalación limpia en rama de pruebas siguen requiriendo pruebas.
 - Mantén copias de seguridad, registros, informes, mapeos, símbolos y Crypto.json en privado y fuera del depot. Las copias no se cifran en reposo. Los informes omiten valores de claves, pero las rutas también pueden ser confidenciales.

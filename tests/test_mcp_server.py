@@ -41,7 +41,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.2")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.3")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
@@ -444,6 +444,32 @@ class McpServerTests(unittest.TestCase):
                     os.environ.pop("SRG_LOCK_DIRECTORY", None)
                 else:
                     os.environ["SRG_LOCK_DIRECTORY"] = prev_lock_env
+
+    def test_mcp_profile_parameter_offline_vs_online(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uproj = root / "u6_net"
+            (uproj / "Assets").mkdir(parents=True)
+            (uproj / "ProjectSettings").mkdir(parents=True)
+            (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            (uproj / "Assets" / "Net.cs").write_text('const string U = "http://api.game-demo.test/v1/login";\n', encoding="utf-8")
+
+            off_res, off_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj)})
+            self.assertFalse(off_err, off_res)
+            self.assertEqual(off_res["deployment_profile"], "offline")
+            self.assertNotEqual(off_res["status"], "BLOCKED")
+
+            on_res, on_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj), "profile": "online"})
+            self.assertFalse(on_err, on_res)
+            self.assertEqual(on_res["deployment_profile"], "online")
+            self.assertEqual(on_res["status"], "BLOCKED")
+            ids = {f["id"] for f in on_res["findings"]}
+            self.assertIn("ONLINE_CLEARTEXT_ENDPOINT", ids)
+            self.assertIn("ONLINE_CLIENT_AUTHORITY_RISK", ids)
+
+            bad_res, bad_err = mcp_server.execute_tool("grg_plan", {"project": str(uproj), "profile": "invalid"})
+            self.assertTrue(bad_err)
+            self.assertIn("Invalid deployment profile", bad_res["error"])
 
 
 if __name__ == "__main__":

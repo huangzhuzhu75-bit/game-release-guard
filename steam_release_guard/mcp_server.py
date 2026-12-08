@@ -20,7 +20,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import __version__, core, engines_scan, project_backup, staging
+from . import __version__, core, engines_scan, profile as deployment_profile, project_backup, staging
 from .advanced import binary, integrity, security, unreal
 from .operations import GuardError, Operation
 from .protection._io import Rejected
@@ -133,6 +133,16 @@ def _loc(lang: str, en: str, zh: str) -> str:
 
 
 def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
+    profile_prop = {
+        "type": "string",
+        "enum": ["offline", "online"],
+        "default": "offline",
+        "description": _loc(
+            lang,
+            "Deployment profile: 'offline' (default, pure single-player local build, zero server) or 'online' (multiplayer with server, adds TLS & client-server boundary checks).",
+            "部署模式：'offline'（默认，纯单机本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。",
+        ),
+    }
     return [
         {
             "name": "grg_plan",
@@ -142,6 +152,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
                     "encrypt_pak_index": {"type": "boolean", "default": False, "description": _loc(lang, "UE only: preview Pak-index encryption (requires existing 256-bit key).", "仅 UE：预览 Pak 索引加密（需已有 256 位密钥）。")},
+                    "profile": profile_prop,
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -163,6 +174,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
                     "build": {"type": "string", "description": _loc(lang, "Optional packaged build directory (never the source project root).", "可选打包产物目录（必须与源工程目录互斥）。")},
+                    "profile": profile_prop,
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -233,6 +245,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "type": "object",
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
+                    "profile": profile_prop,
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -247,6 +260,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
                     "build": {"type": "string", "description": _loc(lang, "Optional packaged Cocos build directory (<project>/build/<target> or a separate directory outside the project root).", "可选 Cocos 打包产物目录（支持默认 <project>/build/<target> 或源工程外的独立目录）。")},
+                    "profile": profile_prop,
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -261,6 +275,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to GameMaker project directory or .yyp file.", "GameMaker 工程目录或 .yyp 文件绝对路径。")},
                     "build": {"type": "string", "description": _loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
+                    "profile": profile_prop,
                 },
                 "required": ["project"],
                 "additionalProperties": False,
@@ -395,9 +410,12 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
         if name == "grg_plan":
             proj = core.detect_project(_require_str(args, "project"))
             enc_idx = _optional_bool(args, "encrypt_pak_index", False)
+            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             changes = core.plan(proj, encrypt_index=enc_idx)
             return {
                 "status": "PLANNED",
+                "deployment_profile": dep_prof.value,
+                "profile_guidance": deployment_profile.profile_guidance(dep_prof),
                 "engine": proj.engine,
                 "version": proj.version,
                 "project_root": str(proj.root),
@@ -408,10 +426,13 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
         if name == "grg_audit":
             proj = core.detect_project(_require_str(args, "project"))
             build_arg = _optional_str(args, "build")
-            report = core.audit(proj, build=Path(build_arg) if build_arg else None, operation=op)
+            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            report = core.audit(proj, build=Path(build_arg) if build_arg else None, operation=op, profile=dep_prof)
             return {
                 "status": report.get("release_status", "AUDITED"),
                 "automated_gate": report.get("automated_gate"),
+                "deployment_profile": report.get("deployment_profile"),
+                "profile_guidance": report.get("profile_guidance"),
                 "engine": report.get("engine"),
                 "engine_version": report.get("engine_version"),
                 "recon_exposure": report.get("recon_exposure"),
@@ -458,16 +479,23 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
 
         if name == "grg_godot_scan":
             root = project_backup.safe_path(_require_str(args, "project"))
+            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             descriptor = core.local_path(root, "project.godot")
             if not descriptor.is_file():
                 raise GuardError("Expected a Godot project directory containing project.godot.")
+            skip = {".git", ".godot", ".gdmaim", core.STATE}
             rel_names = sorted(
                 p.relative_to(root).as_posix()
-                for p in core.walk_files(root, {".git", ".godot", ".gdmaim", core.STATE}, op)
+                for p in core.walk_files(root, skip, op)
             )
             scanned = godot_scan.scan_project(root, rel_names, operation=op)
+            prof_findings = deployment_profile.scan_profile_findings(dep_prof, root, [root], None, skip)
+            blocked = any(pf["status"] == "fail" for pf in prof_findings)
             return {
-                "status": "SCANNED",
+                "status": "BLOCKED" if blocked else "SCANNED",
+                "automated_gate": "failed" if blocked else "passed_with_manual_review",
+                "deployment_profile": dep_prof.value,
+                "profile_guidance": deployment_profile.profile_guidance(dep_prof),
                 "project_root": str(root),
                 "script_count": len(scanned.scripts),
                 "scripts": list(scanned.scripts),
@@ -476,14 +504,17 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
                 "whitelist": list(scanned.whitelist),
                 "pending_review": list(scanned.pending_review),
                 "findings": [asdict(f) for f in scanned.findings],
+                "profile_findings": prof_findings,
             }, False
 
         if name == "grg_cocos_scan":
-            res = engines_scan.scan_cocos(_require_str(args, "project"), _optional_str(args, "build"))
+            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            res = engines_scan.scan_cocos(_require_str(args, "project"), _optional_str(args, "build"), profile=dep_prof)
             return res, False
 
         if name == "grg_gamemaker_scan":
-            res = engines_scan.scan_gamemaker(_require_str(args, "project"), _optional_str(args, "build"))
+            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            res = engines_scan.scan_gamemaker(_require_str(args, "project"), _optional_str(args, "build"), profile=dep_prof)
             return res, False
 
         if name == "grg_read_chunk":

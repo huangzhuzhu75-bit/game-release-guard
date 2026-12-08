@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from . import core, hygiene, project_backup
+from . import core, hygiene, profile as deployment_profile, project_backup
 from .operations import GuardError
 
 _COCOS_SKIP = {".git", core.STATE, "node_modules", "temp", "library", "local", "build", "dist", ".creator"}
@@ -86,7 +86,12 @@ def _sort_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(findings, key=lambda f: (rank.get(f["status"], 3), f.get("file", ""), f.get("line", 0), f["id"]))
 
 
-def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]:
+def scan_cocos(
+    raw_project: str,
+    raw_build: str | None = None,
+    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE,
+) -> dict[str, Any]:
+    dep_prof = deployment_profile.parse_deployment_profile(profile)
     root = project_backup.safe_path(raw_project)
     if not root.is_dir():
         raise GuardError("Select an existing Cocos Creator project root directory.")
@@ -198,15 +203,25 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
                                  "detail": "Private-key PEM header found in client script; keep keys out of client repo and builds."})
             elif _RE_SECRET.search(line):
                 secret_hits += 1
+                detail = (
+                    "Potential literal secret or encryption key in client script (value redacted); move server credentials off the client to your backend or private store."
+                    if dep_prof == deployment_profile.DeploymentProfile.ONLINE else
+                    "Potential literal secret or encryption key in client script (value redacted); keep private keys outside the game repository and release build."
+                )
                 findings.append({"id": "HARDCODED_SECRET", "status": "FAIL", "file": rel, "line": idx, "category": "secret",
-                                 "detail": "Potential literal secret or encryption key in client script (value redacted); move secrets to server/private store."})
+                                 "detail": detail})
             else:
                 ent_hit = hygiene.find_high_entropy_literal(line)
                 if ent_hit is not None:
                     lit_len, ent_val = ent_hit
                     secret_hits += 1
+                    detail = (
+                        f"High-entropy string literal candidate (length={lit_len}, entropy={ent_val:.2f} bits/char, value redacted); verify whether this is a secret or token and move server secrets off the client."
+                        if dep_prof == deployment_profile.DeploymentProfile.ONLINE else
+                        f"High-entropy string literal candidate (length={lit_len}, entropy={ent_val:.2f} bits/char, value redacted); verify whether this is a secret or key and keep sensitive keys out of the packaged build."
+                    )
                     findings.append({"id": "HIGH_ENTROPY_LITERAL", "status": "REVIEW", "file": rel, "line": idx, "category": "secret",
-                                     "detail": f"High-entropy string literal candidate (length={lit_len}, entropy={ent_val:.2f} bits/char, value redacted); verify whether this is a secret/token and move secrets off the client."})
+                                     "detail": detail})
             if _RE_CHEAT.search(line):
                 detail = ("Potential debug/cheat entry point found; verify compile-time DEBUG/DEV stripping."
                           if has_dbg else
@@ -301,8 +316,13 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
                 findings.append({"id": "COCOS_NATIVE_JSC_PRESENT", "status": "REVIEW", "category": "native_encrypt_js",
                                  "detail": f"Detected {len(jsc)} .jsc file(s) and {len(js)} .js file(s). Note: .jsc suffix alone does not prove encryption strength."})
         elif platform_kind == "web":
+            web_detail = (
+                "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep server credentials off the Web client and audit source maps and debug flags."
+                if dep_prof == deployment_profile.DeploymentProfile.ONLINE else
+                "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep private keys outside the packaged Web build and audit source maps and debug flags."
+            )
             findings.append({"id": "COCOS_WEB_TARGET_BOUNDARY", "status": "REVIEW", "category": "web_boundary",
-                             "detail": "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web."})
+                             "detail": web_detail})
         build_audit = {
             "build_root": str(broot), "platform_kind": platform_kind, "jsc_count": len(jsc),
             "js_count": len(js), "source_map_count": len(smaps), "inline_source_map_count": len(inline_smaps),
@@ -311,6 +331,17 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
             "settings_files": settings_files, "script_backup_leaks": backups,
             "source_maps": smaps, "inline_source_maps": inline_smaps, "hygiene_leaks": hygiene_leaks,
         }
+
+    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
+    for pf in deployment_profile.scan_profile_findings(dep_prof, root, [assets_dir], broot_for_prof, _COCOS_SKIP):
+        ev = pf.get("evidence") or []
+        first = ev[0] if ev and isinstance(ev[0], dict) else {}
+        entry = {"id": pf["id"], "status": pf["status"].upper(), "category": pf["category"], "detail": pf["detail"]}
+        if first.get("file"):
+            entry["file"] = first["file"]
+        if first.get("line"):
+            entry["line"] = first["line"]
+        findings.append(entry)
 
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
@@ -330,6 +361,8 @@ def scan_cocos(raw_project: str, raw_build: str | None = None) -> dict[str, Any]
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
+        "deployment_profile": dep_prof.value,
+        "profile_guidance": deployment_profile.profile_guidance(dep_prof),
         "engine": "cocos-creator",
         "creator_version": creator_ver,
         "version_line": ver_line,
@@ -397,7 +430,12 @@ def _inspect_data_win(path: Path, rel: str) -> dict[str, Any]:
     return summary
 
 
-def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, Any]:
+def scan_gamemaker(
+    raw_project: str,
+    raw_build: str | None = None,
+    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE,
+) -> dict[str, Any]:
+    dep_prof = deployment_profile.parse_deployment_profile(profile)
     cand = project_backup.safe_path(raw_project)
     if not cand.exists():
         raise GuardError("Select an existing GameMaker project directory or .yyp file.")
@@ -486,8 +524,13 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
                 findings.append({"id": "GM_DEBUG_OR_CHEAT_HOOK", "status": "REVIEW", "file": rel, "line": idx, "category": "debug",
                                  "detail": "Potential debug overlay or cheat hook in GML."})
             if _RE_GM_SAVE_ECON.search(line):
+                detail = (
+                    "Client-side INI/text save write of economy or unlock state; local saves are editable and multiplayer authority must live on a trusted server."
+                    if dep_prof == deployment_profile.DeploymentProfile.ONLINE else
+                    "Local INI/text save write of progression or currency state; validate bounds on load and handle corrupted saves cleanly in single-player builds."
+                )
                 findings.append({"id": "GM_LOCAL_ECONOMY_SAVE", "status": "REVIEW", "file": rel, "line": idx, "category": "authority",
-                                 "detail": "Client-side INI/text save write of economy or unlock state."})
+                                 "detail": detail})
 
     build_audit = None
     if raw_build and raw_build.strip():
@@ -538,12 +581,25 @@ def scan_gamemaker(raw_project: str, raw_build: str | None = None) -> dict[str, 
             "symbols": sorted(symbols), "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
         }
 
+    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
+    for pf in deployment_profile.scan_profile_findings(dep_prof, root, [root], broot_for_prof, _GM_SKIP):
+        ev = pf.get("evidence") or []
+        first = ev[0] if ev and isinstance(ev[0], dict) else {}
+        entry = {"id": pf["id"], "status": pf["status"].upper(), "category": pf["category"], "detail": pf["detail"]}
+        if first.get("file"):
+            entry["file"] = first["file"]
+        if first.get("line"):
+            entry["line"] = first["line"]
+        findings.append(entry)
+
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
     gm_rh = build_audit["runtime_hint"] if build_audit is not None else "no_build_supplied"
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
+        "deployment_profile": dep_prof.value,
+        "profile_guidance": deployment_profile.profile_guidance(dep_prof),
         "engine": "gamemaker",
         "project_name": proj_name,
         "ide_version": ide_ver,

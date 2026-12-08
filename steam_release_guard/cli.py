@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, profile as deployment_profile
 from .core import (STATE, GuardError, apply, audit, atomic_write, build_script, detect_project,
                    plan, rollback, save_report, stage_release, validate_report_directory)
 from .operations import Cancelled, Operation, safe_error, writer
@@ -31,6 +31,9 @@ def parser() -> argparse.ArgumentParser:
     for name in ("audit", "plan", "apply", "rollback", "build-script"):
         command = sub.add_parser(name)
         command.add_argument("project", type=Path, help="Project root or .uproject")
+        if name in {"plan", "audit"}:
+            command.add_argument("--profile", default="", help="Deployment profile: offline (default, pure single-player) or online (multiplayer with server)")
+            command.add_argument("--mode", default="", help="Alias for --profile (offline|online)")
         if name in {"plan", "apply"}:
             command.add_argument("--encrypt-pak-index", action="store_true", help="UE only; requires an existing valid key")
         if name in {"audit", "apply"}:
@@ -70,8 +73,10 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-def plan_result(project, changes):
+def plan_result(project, changes, dep_profile: deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE):
     return {"engine": project.engine, "version": project.version,
+            "deployment_profile": dep_profile.value,
+            "profile_guidance": deployment_profile.profile_guidance(dep_profile),
             "changes": [{"path": c.path, "purpose": c.purpose, "before_sha256": c.before_sha256} for c in changes]}
 
 
@@ -158,7 +163,8 @@ def main(argv=None) -> int:
                 return decision
             return emit("COMPLETE", project_backup.create(project, args.backup_dir, operation=op, expected_preview=preview))
         if command == "plan":
-            return emit("PREVIEW", plan_result(project, plan(project, args.encrypt_pak_index)))
+            dep_prof = deployment_profile.resolve_profile_flag(getattr(args, "profile", ""), getattr(args, "mode", ""))
+            return emit("PREVIEW", plan_result(project, plan(project, args.encrypt_pak_index), dep_prof))
         if command == "rollback":
             preview = rollback_preview(project)
             decision = confirm(args, preview)
@@ -181,10 +187,11 @@ def main(argv=None) -> int:
                 with destination.open("xb") as handle:
                     handle.write(script.encode("utf-8-sig"))
             return emit("COMPLETE", {"saved": str(destination), "executed": False})
+        dep_prof = deployment_profile.resolve_profile_flag(getattr(args, "profile", ""), getattr(args, "mode", ""))
         report_dir = args.report_dir or project.root / STATE / "reports" / "latest"
         validate_report_directory(report_dir)
         if args.build:
-            audit(project, args.build, operation=op)  # Validate before any mutation, including consent prompts.
+            audit(project, args.build, operation=op, profile=dep_prof)  # Validate before any mutation, including consent prompts.
         backup = None
         changes = None
         full_preview = None
@@ -200,7 +207,7 @@ def main(argv=None) -> int:
                 backup = apply(project, args.encrypt_pak_index, operation=op, expected_plan=changes,
                                backup_dir=args.backup_dir, expected_backup_preview=full_preview)
             op.step("auditing configuration and artifact", cancellable=False if backup else True)
-            report = audit(project, args.build, operation=op if command == "audit" else None)
+            report = audit(project, args.build, operation=op if command == "audit" else None, profile=dep_prof)
             op.step("writing local report", cancellable=False)
             path = save_report(report, report_dir)
         blocked = report["automated_gate"] == "failed"

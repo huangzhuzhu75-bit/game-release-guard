@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 13-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 13-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 13 टूल व `0.8.2` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
+**v0.8.3 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 13-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 13-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 13 टूल व `0.8.3` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
 
 [Anti-RE आर्किटेक्चर](#anti-re) · [त्वरित शुरुआत](#quick-start) · [Skill इंस्टॉल करें](#ai-skill) · [लोकल MCP सर्वर](#local-mcp) · [क्षमताएँ और स्थिति](#advanced) · [सुरक्षा सीमाएँ](#boundaries) · [सत्यापन साक्ष्य](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **1. इंजन रिलीज़ टूलकिट (ज़ीरो-Python `grg` + लेगेसी Python CLI/GUI)** | Unity 6 और Unreal 5 बैकअप, रीस्टोर, कॉन्फ़िग अनुकूलन, सिंबल स्टेजिंग, ऑडिट और रोलबैक; **Godot 4.6.3 / 4.7.2 नेटिव सुरक्षा** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 सिंबल ऑब्फ़स्केशन, PCK v3/v4, बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन और हैंडल-लॉक सत्यापन के बाद लॉन्च; लेगेसी Python कस्टम 3D AES-256 टेम्पलेट कंपाइलेशन और 57 KB C लॉन्चर को बनाए रखता है)। |
 | **2. द्विभाषी पाँच-इंजन स्टैंडअलोन AI Skill** | सिंगल-फ़ोल्डर [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 फ़ाइलें, बिना Python, पूर्ण `SKILL.md` / `SKILL.en.md` + सभी 5 इंजनों के द्विभाषी गाइड) जो बहुभाषी सुरक्षित विकास, रीड-ओनली समीक्षा और अधिकृत हार्डनिंग को कवर करता है। |
-| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (13 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 13 टूल व `0.8.2` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
+| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (13 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 13 टूल व `0.8.3` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
 | **Cocos Creator & GameMaker नेटिव रीड-ओनली ऑडिट + Skill** | नेटिव `grg cocos scan` / `grg gamemaker scan` और MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator वर्ज़न, `cc/env`, `script-backup` लीक, Native JSC/Web सीमा, `.yyp`, `Included Files`, और `data.win` IFF VM/YYC जाँच) + AI Skill मार्गदर्शन; कोई लोकल स्वचालित एन्क्रिप्टर शामिल नहीं। |
 
 **किसी भी लाइन को अकेले या एक साथ उपयोग करें।** AI Skill और सिंगल-बाइनरी `grg` (CLI / ऑफ़लाइन Web UI / MCP) के लिए Python की आवश्यकता नहीं है; संगत लेगेसी Python टूलकिट के लिए Python 3.10+ आवश्यक है।
+
+<a id="deployment-profiles"></a>
+## सिंगल-प्लेयर ऑफ़लाइन (`--profile offline`, डिफ़ॉल्ट) बनाम सर्वर-आधारित मल्टीप्लेयर (`--profile online`)
+
+Game Release Guard पूरी Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg ui` मोड स्विचर) और लोकल ऑफ़लाइन stdio MCP (`profile` पैरामीटर) में **शुद्ध सिंगल-प्लेयर लोकल गेम्स** और **सर्वर-आधारित मल्टीप्लेयर गेम्स** को स्पष्ट रूप से अलग करता है:
+
+| डिप्लॉयमेंट प्रोफ़ाइल | फ़्लैग (उपनाम `--mode`) | लक्षित गेम आर्किटेक्चर | जाँच और मार्गदर्शन का फ़ोकस |
+|---|---|---|---|
+| **सिंगल-प्लेयर / ऑफ़लाइन** *(डिफ़ॉल्ट)* | `--profile offline` | 100% लोकल सिंगल-प्लेयर गेम (कोई सर्वर आवश्यक नहीं) | पूर्ण लोकल बिल्ड सुरक्षा: `.pdb`/`.map`/इनलाइन सोर्स मैप हटाना, हाई-एन्ट्रॉपी सीक्रेट स्क्रीनिंग, साइनिंग कुंजियों को पैकेज से बाहर रखना, प्रति-बिल्ड रैंडम सीड, लक्षित ऑब्फ़स्केशन/एन्क्रिप्शन और ड्राइवर-रहित OS फ़ाइल लॉक; बचे हुए `localhost`/`127.0.0.1`/staging URL (`OFFLINE_LEFTOVER_DEV_ENDPOINT`) को चिह्नित करता है और सिंगल-प्लेयर डेवलपर्स को कभी सर्वर बनाने के लिए नहीं कहता। |
+| **मल्टीप्लेयर / सर्वर सहित** | `--profile online` | ऑनलाइन, को-ऑप, लाइव-सर्विस या बैकएंड-कनेक्टेड गेम | सभी लोकल जाँचों के साथ गैर-localhost क्लियरटेक्स्ट `http://`/`ws://` एंडपॉइंट (`ONLINE_CLEARTEXT_ENDPOINT`) और TLS सत्यापन बायपास (`ONLINE_INSECURE_TLS`) को ब्लॉक करता है, क्लाइंट में मौजूद एडमिन/सर्विस कुंजियों या `.env` (`ONLINE_CLIENT_AUTHORITY_RISK`) को चिह्नित करता है, और **क्लाइंट बनाम सर्वर बाउंड्री चेकलिस्ट** देता है। |
+
+```shell
+# डिफ़ॉल्ट शुद्ध सिंगल-प्लेयर ऑफ़लाइन ऑडिट (कोई सर्वर नहीं):
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# स्पष्ट मल्टीप्लेयर / सर्वर ऑडिट (TLS, क्लियरटेक्स्ट और क्लाइंट-सर्वर बाउंड्री जाँच सहित):
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## हम रिवर्स इंजीनियरिंग (RE) से कैसे बचाव करते हैं
@@ -151,7 +169,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## लोकल MCP सर्वर (ज़ीरो-डिपेंडेंसी स्टैंडर्ड लाइब्रेरी)
+## लोकल ऑफ़लाइन stdio MCP (ज़ीरो-डिपेंडेंसी स्टैंडर्ड लाइब्रेरी, कभी रिमोट सर्वर नहीं)
 
 यदि आप चाहते हैं कि Claude Desktop, Cursor, Antigravity या Codex जैसे MCP क्लाइंट बिना किसी थर्ड-पार्टी पैकेज के **लोकल जाँच और बैकअप टूल सीधे कॉल करें**, तो चलाएँ:
 
@@ -227,7 +245,7 @@ MCP क्लाइंट कॉन्फ़िग उदाहरण (अनु
 
 **कॉन्फ़िगरेशन ≠ बिल्ड आर्टिफ़ैक्ट्स ≠ रनटाइम व्यवहार।** एग्ज़िट कोड 0, फ़ाइल एक्सटेंशन, Shipping, IL2CPP, कम्प्रेशन या इंडेक्स एन्क्रिप्शन क्रैकिंग के विरुद्ध प्रमाण नहीं हैं। `REVIEW` / `NOT_VERIFIED` कभी PASS नहीं बनते। `RECORDED_PASS` केवल घोषणा को साक्ष्य फ़ाइलों से जोड़ता है; यह स्वतंत्र रनटाइम स्वीकृति नहीं है।
 
-- यह एंटी-चीट, एसेट एन्क्रिप्शन शेल या पाइरेसी गारंटी नहीं है। महत्वपूर्ण लेनदेन, पुरस्कार, अनुमतियाँ और निपटान विश्वसनीय सर्वर पर सत्यापित होने चाहिए; क्लाइंट सीक्रेट का विश्लेषण किया जा सकता है।
+- **सिंगल-प्लेयर ऑफ़लाइन डिफ़ॉल्ट बनाम मल्टीप्लेयर बाउंड्री**: `grg` डिफ़ॉल्ट रूप से **100% ऑफ़लाइन सिंगल-प्लेयर बिल्ड्स (कोई गेम सर्वर आवश्यक नहीं)** के लिए काम करता है और लोकल बिल्ड हाइजीन, बाहरी साइनिंग कुंजियों, लक्षित ऑब्फ़स्केशन/एन्क्रिप्शन तथा ड्राइवर-रहित OS फ़ाइल लॉक पर केंद्रित रहता है। केवल `--profile online` स्पष्ट रूप से चुनने पर ही क्लाइंट-सर्वर बाउंड्री और TLS जाँच सक्रिय होती हैं (महत्वपूर्ण लेन-देन, पुरस्कार और अनुमतियाँ विश्वसनीय सर्वर पर सत्यापित होनी चाहिए)। यह एंटी-चीट, एसेट एन्क्रिप्शन शेल या पाइरेसी गारंटी नहीं है।
 - लोकल ऑपरेशन प्रोजेक्ट अपलोड नहीं करते। क्लाउड AI के डेटा प्रबंधन और थर्ड-पार्टी इंजन/प्लगइन व्यवहार की अलग से समीक्षा करें। Skill ऑफ़लाइन आइसोलेशन या अनुमति सैंडबॉक्स नहीं है।
 - **Steam DRM एक स्पष्ट अपवाद है**: `scripts/Invoke-SteamDrm.ps1` EXE को Valve को अपलोड करता है और स्पष्ट अनुमति तथा `-AcknowledgeExecutableUpload` माँगता है। यह मूल EXE को सुरक्षित रखता है और न तो depot अपलोड करता है न ही गेम प्रकाशित करता है। ऑनलाइन/ऑफ़लाइन व्यवहार और नई टेस्ट-ब्रांच इंस्टॉलेशन का परीक्षण आवश्यक है।
 - बैकअप, लॉग, रिपोर्ट, मैपिंग, सिंबल और Crypto.json को निजी और depot से बाहर रखें। बैकअप स्टोरेज पर एन्क्रिप्टेड नहीं होते। रिपोर्ट की-वैल्यू नहीं दिखातीं, लेकिन पथ भी गोपनीय हो सकते हैं।

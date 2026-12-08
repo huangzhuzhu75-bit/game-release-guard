@@ -84,13 +84,17 @@ func SaveReport(report map[string]any, directory string) (string, error) {
 		projName := fmt.Sprint(report["project_name"])
 		engine := fmt.Sprint(report["engine"])
 		engVer := fmt.Sprint(report["engine_version"])
+		depProfile := fmt.Sprint(report["deployment_profile"])
+		if depProfile == "" || depProfile == "<nil>" {
+			depProfile = string(ProfileOffline)
+		}
 		relStatus := fmt.Sprint(report["release_status"])
 		created := fmt.Sprint(report["created_utc"])
 
 		var page bytes.Buffer
 		page.WriteString(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`)
 		page.WriteString(`<title>Game Release Guard report</title><style>body{font:16px/1.6 system-ui,sans-serif;background:#0e1420;color:#e7eef8;margin:0 auto;padding:40px 24px;max-width:1080px}h1{font-size:36px;margin-bottom:4px}header p{color:#abc0d6}article{background:#172235;border-left:4px solid #7194b5;border-radius:8px;padding:18px 24px;margin:16px 0}article.fail{border-color:#ff6868}article.warn{border-color:#eec05a}article.pass{border-color:#42cfa4}span{font-size:12px;letter-spacing:2px;color:#9dc6f0}h2{font-size:19px;margin:6px 0}p{margin:6px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}summary{cursor:pointer}footer{color:#abc0d6;margin-top:28px}</style><header><p>LOCAL RELEASE REVIEW / 本地发布检查</p><h1>Game Release Guard</h1>`)
-		fmt.Fprintf(&page, `<p>%s · %s %s</p>`, html.EscapeString(projName), html.EscapeString(engine), html.EscapeString(engVer))
+		fmt.Fprintf(&page, `<p>%s · %s %s · profile: %s</p>`, html.EscapeString(projName), html.EscapeString(engine), html.EscapeString(engVer), html.EscapeString(depProfile))
 		fmt.Fprintf(&page, `<h2>%s</h2><p>Configuration, artifact evidence and manual verification are separate. This is not a piracy-proof certificate.</p></header>`, html.EscapeString(relStatus))
 		page.WriteString(cards.String())
 		fmt.Fprintf(&page, `<footer>v%s · %s · No network requests; no source snippets or key values in this report.</footer></html>`, html.EscapeString(Version), html.EscapeString(created))

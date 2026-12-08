@@ -432,12 +432,24 @@ func Plan(p *Project, encryptIndex bool) ([]Change, error) {
 	return result, nil
 }
 
-// Audit inspects a Unity 6 or UE 5.x project and optional packaged build directory.
+// Audit inspects a Unity 6 or UE 5.x project and optional packaged build directory
+// using the default pure single-player offline deployment profile.
+func Audit(p *Project, buildDir string) (map[string]any, error) {
+	return AuditWithProfile(p, buildDir, ProfileOffline)
+}
+
+// AuditWithProfile inspects a Unity 6 or UE 5.x project and optional packaged build
+// directory under the requested DeploymentProfile (offline default vs online).
 // It never modifies the project/build or writes report files, and acquires the host
 // cooperative writer.lock to prevent reading mid-write state.
-func Audit(p *Project, buildDir string) (map[string]any, error) {
+func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (map[string]any, error) {
+	normProfile, err := ParseDeploymentProfile(string(profile))
+	if err != nil {
+		return nil, err
+	}
+	profile = normProfile
 	var report map[string]any
-	err := WithWriterLock("", func() error {
+	err = WithWriterLock("", func() error {
 		var findings []Finding
 		add := func(id, status, cat, title, detail string, ev any) {
 			if ev == nil {
@@ -754,8 +766,19 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 
 		add("STEAM_DRM", "review", "steam", "Optional Steam DRM wrapper",
 			"Wrapping uploads the executable to Valve; use only with explicit authorization.", nil)
-		add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
-			"Retest plugins, saves, multiplayer, offline startup and loading times using the distributed build.", nil)
+		if profile == ProfileOnline {
+			add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
+				"Retest plugins, saves, multiplayer networking, TLS endpoints, reconnects, and loading times using the distributed build.", nil)
+		} else {
+			add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
+				"Retest plugins, local saves, offline startup, controllers, and loading times using the distributed single-player build.", nil)
+		}
+
+		profFindings, err := ScanProfileFindings(profile, p.Root, scanRoots, buildDir, skipDirs)
+		if err != nil {
+			return err
+		}
+		findings = append(findings, profFindings...)
 
 		failed := 0
 		for _, f := range findings {
@@ -770,13 +793,15 @@ func Audit(p *Project, buildDir string) (map[string]any, error) {
 			relStatus = "BLOCKED"
 		}
 		report = map[string]any{
-			"schema":         1,
-			"tool_version":   Version,
-			"created_utc":    UTCNow(),
-			"engine":         p.Engine,
-			"engine_version": p.Version,
-			"project_name":   filepath.Base(p.Root),
-			"inventory":      inv,
+			"schema":             1,
+			"tool_version":       Version,
+			"created_utc":        UTCNow(),
+			"deployment_profile": string(profile),
+			"profile_guidance":   ProfileGuidance(profile),
+			"engine":             p.Engine,
+			"engine_version":     p.Version,
+			"project_name":       filepath.Base(p.Root),
+			"inventory":          inv,
 			"recon_exposure": NewReconExposure(
 				reconExposedScripts, reconMetaExposed, reconMetaDetail,
 				reconSymMapLeaks, reconHygieneLeaks, 0, reconContainerStatus,

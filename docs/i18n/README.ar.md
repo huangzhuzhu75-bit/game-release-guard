@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · ملف تنفيذي أصيل واحد بلا Python لجميع المحركات الخمسة (`grg`) + لوحة تحكم محلية داكنة بلا إنترنت ثنائية اللغة + AI Skill ثنائي اللغة لخمسة محركات (17 ملفاً) + خادم MCP محلي ثنائي اللغة بـ 13 أداة (تقسيم صفحات آمن للسياق بحد 32 KiB، وتطابق كامل بين Go وPython).** نزّل ملفاً تنفيذياً أصيلاً واحداً (Windows / macOS Apple Silicon وIntel / Linux، بحجم ~7–8 ميغابايت، دون حاجة إلى Python أو مكتبات DLL خارجية) لتشغيل واجهة الويب المحلية بلا إنترنت (`127.0.0.1` فقط، حماية برمز CSRF، تبديل فوري بين ZH/EN، و5 مساحات عمل تغطي المحركات الخمسة)، أو تنفيذ مسارات CLI الكاملة (Unity 6، وUnreal 5، وGodot 4.x عبر `scan/plan/build/verify/launch/pck-inspect`، و**Cocos Creator 3.x/4.x `cocos scan`** مع دعم `<project>/build/<target>`، و**GameMaker `gamemaker scan`**، وفحوص الأسرار بإنتروبيا شانون ونظافة البناء مع ملخصات `recon_exposure`، و`build-script`، و`audit --report-dir`، واستعادة النسخ الاحتياطية بنمط schema-2)، أو ربط خادم MCP المحلي ثنائي اللغة ذي 13 أداة (`grg mcp [--lang bilingual|zh|en]` والنسخة المتوافقة `python -m steam_release_guard mcp`، كلاهما بـ 13 أداة وإصدار `0.8.2` مع ميزانية 32 KiB وتقسيم صفحات `grg_read_chunk`)؛ بينما يبقى بناء قوالب تصدير Godot AES المخصصة من المصدر متوفراً عبر مسار Python المتوافق. احصل على الملفات الجاهزة من [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)، أو الشيفرة المصدرية من [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.8.3 · ملف تنفيذي أصيل واحد بلا Python لجميع المحركات الخمسة (`grg`) + لوحة تحكم محلية داكنة بلا إنترنت ثنائية اللغة + AI Skill ثنائي اللغة لخمسة محركات (17 ملفاً) + خادم MCP محلي ثنائي اللغة بـ 13 أداة (تقسيم صفحات آمن للسياق بحد 32 KiB، وتطابق كامل بين Go وPython).** نزّل ملفاً تنفيذياً أصيلاً واحداً (Windows / macOS Apple Silicon وIntel / Linux، بحجم ~7–8 ميغابايت، دون حاجة إلى Python أو مكتبات DLL خارجية) لتشغيل واجهة الويب المحلية بلا إنترنت (`127.0.0.1` فقط، حماية برمز CSRF، تبديل فوري بين ZH/EN، و5 مساحات عمل تغطي المحركات الخمسة)، أو تنفيذ مسارات CLI الكاملة (Unity 6، وUnreal 5، وGodot 4.x عبر `scan/plan/build/verify/launch/pck-inspect`، و**Cocos Creator 3.x/4.x `cocos scan`** مع دعم `<project>/build/<target>`، و**GameMaker `gamemaker scan`**، وفحوص الأسرار بإنتروبيا شانون ونظافة البناء مع ملخصات `recon_exposure`، و`build-script`، و`audit --report-dir`، واستعادة النسخ الاحتياطية بنمط schema-2)، أو ربط خادم MCP المحلي ثنائي اللغة ذي 13 أداة (`grg mcp [--lang bilingual|zh|en]` والنسخة المتوافقة `python -m steam_release_guard mcp`، كلاهما بـ 13 أداة وإصدار `0.8.3` مع ميزانية 32 KiB وتقسيم صفحات `grg_read_chunk`)؛ بينما يبقى بناء قوالب تصدير Godot AES المخصصة من المصدر متوفراً عبر مسار Python المتوافق. احصل على الملفات الجاهزة من [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)، أو الشيفرة المصدرية من [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [معمارية مقاومة الهندسة العكسية](#anti-re) · [بدء سريع](#quick-start) · [تثبيت الـ Skill](#ai-skill) · [خادم MCP المحلي](#local-mcp) · [القدرات والحالة](#advanced) · [الحدود الأمنية](#boundaries) · [أدلة التحقق](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **1. أدوات إصدار المحركات (`grg` بلا Python + CLI/GUI بلغة Python)** | النسخ الاحتياطي، الاستعادة، تهيئة الإعدادات، فصل الرموز، التدقيق والتراجع لـ Unity 6 وUnreal 5؛ **وحماية أصلية لـ Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect`: تعمية رموز GDMaim 0.4.0، وPCK v3/v4، وتوقيع/تحقق خارجي مقفل الإصدار بـ Ed25519، وتشغيل بعد التحقق مع قفل مقابض الملفات؛ وتحتفظ نسخة Python بتجميع قوالب 3D AES-256 ومُشغّل C بحجم 57 كيلوبايت). |
 | **2. حزمة AI Skill مستقلة ثنائية اللغة لخمسة محركات** | مجلد واحد [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 ملفاً، بلا Python، يشمل `SKILL.md` / `SKILL.en.md` الكاملين + أدلة ثنائية اللغة لجميع المحركات الخمسة) للتطوير الآمن متعدد اللغات والمراجعة للقراءة فقط والتعزيز المصرّح به. |
-| **3. خادم MCP محلي ثنائي اللغة بلا تبعيات (13 أداة)** | الأمر الأصيل `grg mcp [--lang bilingual\|zh\|en]` (بلا Python) والأمر المتوافق `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` كلاهما بـ 13 أداة وإصدار `0.8.2` مع أوصاف ثنائية اللغة EN/ZH افتراضياً (11 أداة قراءة فقط بميزانية 32 KiB وتقسيم صفحات جلسة LRU عبر `grg_read_chunk` + أداتا كتابة ببوابتَي موافقة `dry_run=false` + `confirm=true`). |
+| **3. خادم MCP محلي ثنائي اللغة بلا تبعيات (13 أداة)** | الأمر الأصيل `grg mcp [--lang bilingual\|zh\|en]` (بلا Python) والأمر المتوافق `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` كلاهما بـ 13 أداة وإصدار `0.8.3` مع أوصاف ثنائية اللغة EN/ZH افتراضياً (11 أداة قراءة فقط بميزانية 32 KiB وتقسيم صفحات جلسة LRU عبر `grg_read_chunk` + أداتا كتابة ببوابتَي موافقة `dry_run=false` + `confirm=true`). |
 | **تدقيق أصيل للقراءة فقط + Skill لـ Cocos Creator وGameMaker** | `grg cocos scan` / `grg gamemaker scan` وMCP `grg_cocos_scan` / `grg_gamemaker_scan` (فحص إصدار Creator، و`cc/env`، وتسريبات `script-backup`، وحدود Native JSC/Web، و`.yyp`، و`Included Files`، ومؤشرات IFF VM/YYC في `data.win`) + إرشادات AI Skill؛ دون مشفّر محلي آلي. |
 
 **يمكن استخدام كل مسار بمفرده أو معاً.** لا يحتاج كل من AI Skill والملف الواحد `grg` (CLI / واجهة الويب المحلية / MCP) إلى Python؛ أما أدوات Python المتوافقة فتتطلب Python 3.10+.
+
+<a id="deployment-profiles"></a>
+## اللعب الفردي دون اتصال (`--profile offline`، افتراضي) مقابل اللعب الجماعي مع خادم (`--profile online`)
+
+يفصل Game Release Guard بوضوح بين **ألعاب اللعب الفردي المحلية بالكامل** و**الألعاب الجماعية المرتبطة بخادم** عبر Go CLI وPython CLI وواجهة الويب المحلية (`grg ui`) وMCP المحلي دون اتصال عبر stdio (معامل `profile`):
+
+| ملف النشر | الخيار (البديل `--mode`) | معمارية اللعبة | تركيز الفحص والإرشادات |
+|---|---|---|---|
+| **لعب فردي / دون اتصال** *(افتراضي)* | `--profile offline` | لعبة فردية محلية 100% (لا حاجة لخادم) | تحصين محلي كامل: إزالة `.pdb`/`.map`/خرائط المصدر المضمنة، فحص الأسرار عالية الإنتروبيا، حفظ مفاتيح التوقيع خارج الحزمة، بذور عشوائية لكل بناء، تشويش/تشفير انتقائي وأقفال ملفات نظام التشغيل دون تعريفات؛ ينبّه إلى روابط `localhost`/`127.0.0.1`/staging المتبقية (`OFFLINE_LEFTOVER_DEV_ENDPOINT`) ولا يطلب أبداً نقل المنطق إلى خادم في الألعاب الفردية. |
+| **لعب جماعي / مع خادم** | `--profile online` | ألعاب عبر الإنترنت أو تعاونية أو متصلة بخادم خلفي | يشغّل جميع الفحوص المحلية **بالإضافة إلى** حظر روابط `http://`/`ws://` غير المحلية غير المشفرة (`ONLINE_CLEARTEXT_ENDPOINT`) وتجاوز التحقق من شهادات TLS (`ONLINE_INSECURE_TLS`)، ويكشف مفاتيح الإدارة أو ملفات `.env` داخل العميل (`ONLINE_CLIENT_AUTHORITY_RISK`) ويعرض **قائمة حدود العميل مقابل الخادم**. |
+
+```shell
+# الفحص الافتراضي للعبة فردية محلية (دون الحاجة لخادم):
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# الفحص الصريح للعبة جماعية مع خادم (يضيف فحوص TLS وحدود العميل والخادم):
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## كيف ندافع ضد الهندسة العكسية (RE)
@@ -151,7 +169,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## خادم MCP محلي (مكتبة قياسية بلا تبعيات)
+## بروتوكول MCP محلي دون اتصال عبر stdio (مكتبة قياسية بلا تبعيات، ليس خادماً بعيداً)
 
 إذا أردت لعملاء MCP مثل Claude Desktop أو Cursor أو Antigravity أو Codex **استدعاء أدوات الفحص والنسخ الاحتياطي المحلية مباشرة** دون أي حزم خارجية، شغّل:
 
@@ -227,7 +245,7 @@ python -m steam_release_guard mcp
 
 **الإعدادات ≠ مخرجات البناء ≠ سلوك وقت التشغيل.** رمز الخروج 0، أو امتداد الملف، أو Shipping، أو IL2CPP، أو الضغط، أو تشفير الفهرس ليست دليلاً ضد الكسر. ولا تتحول حالات `REVIEW` / `NOT_VERIFIED` أبداً إلى PASS. كما يربط `RECORDED_PASS` الإقرار بملفات الأدلة فقط وليس قبولاً مستقلاً لوقت التشغيل.
 
-- ليست نظام مكافحة غش، ولا غلاف تشفير للأصول، ولا ضماناً ضد القرصنة. يجب التحقق من المعاملات والمكافآت والصلاحيات والتسويات المهمة على خادم موثوق؛ فأسرار العميل قابلة للتحليل.
+- **الوضع الفردي الافتراضي دون اتصال مقابل حدود اللعب الجماعي**: يستهدف `grg` افتراضياً **بناءات اللعب الفردي المحلية 100% (دون الحاجة إلى خادم لعبة)** مع التركيز على نظافة البناء ومفاتيح التوقيع الخارجية والتشويش/التشفير الانتقائي وأقفال ملفات نظام التشغيل. ولا تُفعَّل فحوص TLS وحدود العميل والخادم إلا عند تحديد `--profile online` صراحةً (حيث يجب التحقق من المعاملات والمكافآت والصلاحيات الحرجة على خادم موثوق). ليست الأداة نظام مكافحة غش أو غلاف تشفير أصول أو ضماناً ضد القرصنة.
 - العمليات المحلية لا ترفع المشاريع. راجع سياسة بيانات الذكاء الاصطناعي السحابي وسلوك المحركات/الإضافات الخارجية بشكل منفصل. الـ Skill ليس عزلاً عن الشبكة ولا صندوق رمل للصلاحيات.
 - **Steam DRM استثناء صريح**: يرفع السكربت `scripts/Invoke-SteamDrm.ps1` الملف التنفيذي EXE إلى Valve ويتطلب تفويضاً صريحاً بالإضافة إلى `-AcknowledgeExecutableUpload`. وهو يحفظ ملف EXE الأصلي ولا يرفع depot ولا ينشر اللعبة، مع بقاء الحاجة لاختبار الوضع المتصل/غير المتصل وتثبيت فرع الاختبار.
 - احتفظ بالنسخ الاحتياطية والسجلات والتقارير والخرائط والرموز وCrypto.json بشكل خاص وخارج depot. النسخ الاحتياطية غير مشفّرة أثناء التخزين. التقارير لا تنسخ قيم المفاتيح، لكن المسارات قد تكون سرية أيضاً.

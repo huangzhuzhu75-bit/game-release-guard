@@ -75,14 +75,19 @@ func itoa(n int) string {
 }
 
 type ScanResult struct {
-	ProjectRoot    string        `json:"project_root"`
-	ScriptCount    int           `json:"script_count"`
-	Scripts        []string      `json:"scripts"`
-	Resources      []string      `json:"resources"`
-	WhitelistCount int           `json:"whitelist_count"`
-	Whitelist      []string      `json:"whitelist"`
-	PendingReview  []string      `json:"pending_review"`
-	Findings       []ScanFinding `json:"findings"`
+	DeploymentProfile string            `json:"deployment_profile"`
+	ProfileGuidance   guard.ProfileSpec `json:"profile_guidance"`
+	Status            string            `json:"status"`
+	AutomatedGate     string            `json:"automated_gate"`
+	ProjectRoot       string            `json:"project_root"`
+	ScriptCount       int               `json:"script_count"`
+	Scripts           []string          `json:"scripts"`
+	Resources         []string          `json:"resources"`
+	WhitelistCount    int               `json:"whitelist_count"`
+	Whitelist         []string          `json:"whitelist"`
+	PendingReview     []string          `json:"pending_review"`
+	Findings          []ScanFinding     `json:"findings"`
+	ProfileFindings   []guard.Finding   `json:"profile_findings"`
 }
 
 type token struct {
@@ -415,9 +420,20 @@ func scanProjectGodot(rel, text string) []ScanFinding {
 	return out
 }
 
-// ScanProject performs read-only Godot 4.6.3 / 4.7.2 project scanning and extracts
-// GDScript dictionary-key and scene/autoload whitelist symbols.
+// ScanProject performs read-only Godot 4.6.3 / 4.7.2 project scanning using the
+// default pure single-player offline deployment profile.
 func ScanProject(projectDir string) (*ScanResult, error) {
+	return ScanProjectWithProfile(projectDir, guard.ProfileOffline)
+}
+
+// ScanProjectWithProfile performs read-only Godot 4.6.3 / 4.7.2 project scanning and extracts
+// GDScript dictionary-key and scene/autoload whitelist symbols plus profile-specific checks.
+func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) (*ScanResult, error) {
+	normProfile, err := guard.ParseDeploymentProfile(string(profile))
+	if err != nil {
+		return nil, err
+	}
+	profile = normProfile
 	root, err := guard.SafePath(projectDir)
 	if err != nil {
 		return nil, err
@@ -548,14 +564,36 @@ func ScanProject(projectDir string) (*ScanResult, error) {
 	}
 	sort.Strings(rev)
 
+	profFindings, err := guard.ScanProfileFindings(profile, root, []string{root}, "", skip)
+	if err != nil {
+		return nil, err
+	}
+	if profFindings == nil {
+		profFindings = []guard.Finding{}
+	}
+	status := "SCANNED"
+	gate := "passed_with_manual_review"
+	for _, pf := range profFindings {
+		if pf.Status == "fail" {
+			status = "BLOCKED"
+			gate = "failed"
+			break
+		}
+	}
+
 	return &ScanResult{
-		ProjectRoot:    root,
-		ScriptCount:    len(scripts),
-		Scripts:        scripts,
-		Resources:      resources,
-		WhitelistCount: len(wl),
-		Whitelist:      wl,
-		PendingReview:  rev,
-		Findings:       findings,
+		DeploymentProfile: string(profile),
+		ProfileGuidance:   guard.ProfileGuidance(profile),
+		Status:            status,
+		AutomatedGate:     gate,
+		ProjectRoot:       root,
+		ScriptCount:       len(scripts),
+		Scripts:           scripts,
+		Resources:         resources,
+		WhitelistCount:    len(wl),
+		Whitelist:         wl,
+		PendingReview:     rev,
+		Findings:          findings,
+		ProfileFindings:   profFindings,
 	}, nil
 }

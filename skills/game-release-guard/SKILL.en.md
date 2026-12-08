@@ -1,6 +1,6 @@
 [简体中文](SKILL.md) | [English](SKILL.en.md)
 
-# Game Release Guard — Multi-Engine AI Skill (v0.8.2)
+# Game Release Guard: Multi-Engine AI Skill (v0.8.3)
 
 Protect your game. From day one.
 
@@ -63,16 +63,19 @@ Start from the user-specified project root to list files and read version eviden
 3. Implement minimal, reversible edits using official mechanisms or approved tools. Keep serialization fields, reflection entries, saves, and update contracts intact.
 4. Verify diffs, syntax, tests, and (when engine/toolchain is available and authorized) build in a fresh output directory and test runtime behavior. When engine build tools are unavailable, complete verified static hardening and clearly mark build/runtime as `NOT_VERIFIED`.
 
-## Optional Local Toolkit & MCP (`v0.8.2`)
+## Optional Local Toolkit & Local Offline stdio MCP (`v0.8.3`)
 
-The full repository provides two local tool paths alongside this standalone Skill:
+The full repository provides two local tool paths alongside this standalone Skill, both supporting first-class **Single-Player Offline (`--profile offline`, default, zero server required)** vs **Multiplayer With Server (`--profile online`, client + server boundary)** modes:
 
-1. **Zero-Python Single Binary (`grg`, `v0.8.2`, Windows / macOS / Linux)**:
+1. **Zero-Python Single Binary (`grg`, `v0.8.3`, Windows / macOS / Linux)**:
    - Covers all **5 engines**: Unity 6 & Unreal 5 (`plan`/`audit`/`apply`/`rollback`/`backup`/`stage`/`build-script`/`advanced`), Godot 4.6.3/4.7.2 (`godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 obfuscation, external versioned Ed25519 signing, and zero-DLL TOCTOU-locked launch), **Cocos Creator 3.x/4.x (`cocos scan`, supporting default `<project>/build/<target>`)**, and **GameMaker (`gamemaker scan`)**, plus Shannon-entropy secret screening, universal release hygiene checks, and `recon_exposure` summaries.
-   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`) and **13-tool bilingual local MCP stdio server** (`grg mcp [--lang bilingual|zh|en]`, with a 32 KiB inline delivery budget and `grg_read_chunk` session pagination).
-2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.2`)**:
-   - Retains Unity/Unreal CLI/GUI, custom Godot 3D AES-256 export-template compilation (`python -m steam_release_guard.protection.godot`), and the matching **13-tool bilingual local MCP server** (`python -m steam_release_guard mcp [--lang bilingual|zh|en]`, 11 read-only tools including `grg_read_chunk` + 2 double-gated `dry_run=false` & `confirm=true` write tools).
+   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`, with Single-Player / Offline vs Multiplayer / With Server switcher) and **13-tool local offline stdio MCP** (`grg mcp [--lang bilingual|zh|en]`, with a 32 KiB inline delivery budget and `grg_read_chunk` session pagination).
+2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.3`)**:
+   - Retains Unity/Unreal CLI/GUI, custom Godot 3D AES-256 export-template compilation (`python -m steam_release_guard.protection.godot`), and the matching **13-tool local offline stdio MCP** (`python -m steam_release_guard mcp [--lang bilingual|zh|en]`, 11 read-only tools including `grg_read_chunk` + 2 double-gated `dry_run=false` & `confirm=true` write tools).
    - `grg_audit` never edits projects or writes report files, but acquires the 0-byte cooperative host lock `writer.lock` under `SRG_LOCK_DIRECTORY` on first use.
+3. **Deployment Profiles (`--profile offline|online`, alias `--mode`, default `offline`)**:
+   - **`offline` (default, pure single-player local build, zero server)**: Runs full local build hardening and leak checks (stripping symbols/source maps, keeping signing keys outside the package, per-build random seeds, targeted obfuscation/encryption, driverless OS file locks) and flags leftover `localhost`/`127.0.0.1`/staging dev URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Never tells single-player developers to move logic to a server.
+   - **`online` (multiplayer / server-backed game)**: Runs all local checks plus blocks non-localhost cleartext `http://`/`ws://` endpoints (`ONLINE_CLEARTEXT_ENDPOINT`) and TLS verification bypasses (`ONLINE_INSECURE_TLS`), flags client-embedded admin/service-role credentials or server `.env` files (`ONLINE_CLIENT_AUTHORITY_RISK`), and outputs a Client vs Server Boundary Checklist. Local offline stdio MCP tools `grg_plan`, `grg_audit`, `grg_godot_scan`, `grg_cocos_scan`, and `grg_gamemaker_scan` accept optional `profile: "offline"|"online"`.
 
 Always check the local `--help` before invoking commands. Never invent flags, never auto-install tools, and never modify the user's global MCP client config.
 

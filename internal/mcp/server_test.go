@@ -364,3 +364,46 @@ func TestMCPDeliveryBudget32KiBAndChunkPagination(t *testing.T) {
 		t.Fatalf("small response must not be wrapped: %#v", small)
 	}
 }
+
+func TestMCPProfileSupportAcrossFiveReadOnlyTools(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
+
+	uproj := filepath.Join(tmp, "u6")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(uproj, "Assets", "Api.cs"), []byte("const string U = \"http://api.game-online.test/v1\";\n"), 0o644)
+
+	// Default offline vs explicit online on grg_audit
+	offAudit, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj})
+	if isErr || offAudit["deployment_profile"] != "offline" || offAudit["status"] == "BLOCKED" {
+		t.Fatalf("expected offline grg_audit non-blocked, got err=%v payload=%#v", isErr, offAudit)
+	}
+	onAudit, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj, "profile": "online"})
+	if isErr || onAudit["deployment_profile"] != "online" || onAudit["status"] != "BLOCKED" {
+		t.Fatalf("expected online grg_audit BLOCKED, got err=%v payload=%#v", isErr, onAudit)
+	}
+
+	// Invalid profile rejected cleanly
+	badRes, badErr := ExecuteTool("grg_plan", map[string]any{"project": uproj, "profile": "unknown_mode"})
+	if !badErr || badRes["code"] != "INVALID_DEPLOYMENT_PROFILE" {
+		t.Fatalf("expected INVALID_DEPLOYMENT_PROFILE error, got err=%v payload=%#v", badErr, badRes)
+	}
+
+	// grg_plan with explicit online
+	onPlan, pErr := ExecuteTool("grg_plan", map[string]any{"project": uproj, "profile": "online"})
+	if pErr || onPlan["deployment_profile"] != "online" {
+		t.Fatalf("expected online grg_plan, got err=%v payload=%#v", pErr, onPlan)
+	}
+
+	// grg_godot_scan with online
+	gdproj := filepath.Join(tmp, "gd")
+	_ = os.MkdirAll(gdproj, 0o755)
+	_ = os.WriteFile(filepath.Join(gdproj, "project.godot"), []byte("config_version=5\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gdproj, "main.gd"), []byte("extends Node\nvar t = TLSOptions.client_unsafe()\n"), 0o644)
+	gdOn, gdErr := ExecuteTool("grg_godot_scan", map[string]any{"project": gdproj, "profile": "online"})
+	if gdErr || gdOn["deployment_profile"] != "online" || gdOn["status"] != "BLOCKED" {
+		t.Fatalf("expected online grg_godot_scan BLOCKED, got err=%v payload=%#v", gdErr, gdOn)
+	}
+}

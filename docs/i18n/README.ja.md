@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 13ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 13ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 13ツール・`0.8.2`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
+**v0.8.3 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 13ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 13ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 13ツール・`0.8.3`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
 
 [対リバースエンジニアリング設計](#anti-re) · [クイックスタート](#quick-start) · [Skill の導入](#ai-skill) · [ローカル MCP サーバー](#local-mcp) · [機能とステータス](#advanced) · [セキュリティ境界](#boundaries) · [検証エビデンス](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **1. エンジンリリース・ツールキット（ゼロ Python `grg` + 互換 Python CLI/GUI）** | Unity 6 & Unreal 5 のバックアップ、復元、設定適用、シンボル分離、監査、ロールバック。**Godot 4.6.3 / 4.7.2 ネイティブ保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 シンボル難読化、PCK v3/v4、外部バージョン固定 Ed25519 署名・検証、ハンドルロック付き検証後起動。レガシー Python ではカスタム 3D AES-256 テンプレートビルドと 57 KB C ランチャーを継続提供）。 |
 | **2. バイリンガル 5エンジン独立 AI Skill** | 単一フォルダの [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 ファイル、Python 不要、`SKILL.md` / `SKILL.en.md` と全 5 エンジンのバイリンガルガイドを収録）。多言語でのセキュア開発、読み取り専用レビュー、承認済みハードニングに対応。 |
-| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（13 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 13 ツール・`0.8.2` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
+| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（13 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 13 ツール・`0.8.3` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
 | **Cocos Creator & GameMaker ネイティブ読み取り専用監査 + Skill** | ネイティブ `grg cocos scan` / `grg gamemaker scan` および MCP `grg_cocos_scan` / `grg_gamemaker_scan`（Creator バージョン、`cc/env`、`script-backup` 漏洩、Native JSC/Web 境界、`.yyp`、`Included Files`、`data.win` IFF VM/YYC 指標を検出）+ AI Skill ガイド。ローカル自動暗号化ツールは提供しません。 |
 
 **各ラインは単体でも組み合わせても利用可能です。** AI Skill と単一バイナリ `grg`（CLI / オフライン Web UI / MCP）は Python 不要、互換レガシー Python ツールキットは Python 3.10+ が必要です。
+
+<a id="deployment-profiles"></a>
+## シングルプレイヤー・オフライン（`--profile offline`・既定） vs マルチプレイヤー・サーバー連携（`--profile online`）
+
+Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui` モード切替）およびローカル・オフライン stdio MCP（`profile` 引数）全体で、**完全ローカル単体ゲーム**と**サーバー連携マルチプレイヤーゲーム**を明確に分離します。
+
+| デプロイプロファイル | フラグ（別名 `--mode`） | 対象ゲーム構成 | 検査とガイダンスの焦点 |
+|---|---|---|---|
+| **シングルプレイヤー / オフライン** *（既定）* | `--profile offline` | 100% ローカル単体ゲーム（サーバー不要） | ローカルビルド保護に特化：`.pdb`/`.map`/インラインソースマップ除去、高エントロピー機密検査、署名鍵のパッケージ外保管、ビルドごとのランダムシード、対象を絞った難読化／暗号化、ドライバー不要の OS ファイルロック。単体ビルドに残存する `localhost`/`127.0.0.1`/staging URL（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）も検出し、単体開発者にサーバー構築を要求しません。 |
+| **マルチプレイヤー / サーバー連携** | `--profile online` | オンライン、協力プレイ、ライブサービス、バックエンド連携ゲーム | 全ローカル検査に加え、非 localhost の平文 `http://`/`ws://` 通信（`ONLINE_CLEARTEXT_ENDPOINT`）と TLS 証明書検証バイパス（`ONLINE_INSECURE_TLS`）をブロックし、クライアント混入の管理鍵や `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`）を検出し、**クライアント vs サーバー権限境界チェックリスト**を出力します。 |
+
+```shell
+# 既定の完全シングルプレイヤー・オフライン監査（サーバー不要）:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# 明示的なマルチプレイヤー／サーバー連携監査（TLS・平文通信・権限境界を追加）:
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## リバースエンジニアリング（RE）への対抗設計
@@ -151,7 +169,7 @@ ZIP にはバイリンガルの中核 Skill（`SKILL.md` / `SKILL.en.md`）、5�
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## ローカル MCP サーバー（標準ライブラリのみ・ゼロ依存）
+## ローカル・オフライン stdio MCP（標準ライブラリのみ・リモートサーバー不使用）
 
 Claude Desktop・Cursor・Antigravity・Codex などの MCP クライアントから、サードパーティパッケージなしで**ローカル検査・バックアップツールを直接呼び出す**には次を実行します。
 
@@ -227,7 +245,7 @@ MCP クライアント設定例（推奨：**ゼロ Python 単一バイナリ `g
 
 **設定 ≠ ビルド成果物 ≠ 実行時挙動。** 終了コード 0、拡張子、Shipping、IL2CPP、圧縮、インデックス暗号化はいずれもクラック耐性の証明ではありません。`REVIEW` / `NOT_VERIFIED` が PASS に昇格することはありません。`RECORDED_PASS` は宣言と証跡ファイルの対応のみを示し、独立した実機受入ではありません。
 
-- アンチチート、アセット暗号化シェル、海賊版防止保証ではありません。重要な取引・報酬・権限・決済は信頼できるサーバー側で検証する必要があり、クライアント側の秘密は解析され得ます。
+- **既定のオフライン単体モードとオンライン境界**：`grg` は既定で **100% オフラインのシングルプレイヤービルド（ゲームサーバー不要）** を対象とし、ローカル成果物衛生、パッケージ外署名鍵、対象限定難読化／暗号化、ドライバー不要の OS ファイルロックに注力します。マルチプレイヤーやサーバー連携ゲームで `--profile online` を明示指定した場合のみ、クライアント・サーバー権限境界と TLS 検査を有効化します（重要な取引・報酬・権限・決済は信頼できるサーバー側で検証してください）。本ツールはアンチチート、アセット暗号化シェル、海賊版防止保証ではありません。
 - ローカル操作はプロジェクトをアップロードしません。クラウド AI のデータ取扱いやサードパーティ製エンジン／プラグインの挙動は別途確認してください。Skill はオフライン隔離や権限サンドボックスではありません。
 - **Steam DRM は明示的例外**：`scripts/Invoke-SteamDrm.ps1` は EXE を Valve へアップロードするため、明示的な承認と `-AcknowledgeExecutableUpload` が必要です。元の EXE を保持し、depot アップロードや公開は行いません。オンライン／オフライン挙動およびテストブランチでの新規インストールは実機テストが必要です。
 - バックアップ、ログ、レポート、マッピング、シンボル、Crypto.json は非公開とし depot 外に保管してください。バックアップは保存時暗号化されません。レポートに鍵値は含めませんが、パス自体も機密になり得ます。

@@ -126,6 +126,92 @@
   .seg button:hover:not([aria-pressed="true"]) {
     color: var(--fg);
   }
+  .profile-seg {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .profile-seg button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 13px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: background-color 160ms var(--ease), color 160ms var(--ease);
+  }
+  .profile-seg button .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .profile-seg button[aria-pressed="true"] {
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--fg);
+  }
+  .profile-seg button[data-profile="offline"][aria-pressed="true"] .dot {
+    background: var(--ok);
+  }
+  .profile-seg button[data-profile="online"][aria-pressed="true"] {
+    background: rgba(245, 158, 11, 0.16);
+  }
+  .profile-seg button[data-profile="online"][aria-pressed="true"] .dot {
+    background: var(--warn);
+  }
+  .profile-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .profile-banner.is-online {
+    background: rgba(245, 158, 11, 0.09);
+    border-color: rgba(245, 158, 11, 0.34);
+  }
+  .profile-banner-title {
+    font-weight: 700;
+    color: var(--fg);
+    margin-bottom: 2px;
+  }
+  .profile-banner-desc {
+    color: var(--muted);
+    margin: 0;
+  }
+  .profile-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    background: var(--ok-bg);
+    color: var(--ok);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .profile-banner.is-online .profile-pill {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
 
   /* Two-column studio workspace */
   .shell {
@@ -137,11 +223,11 @@
   .rail {
     background: var(--rail);
     border-right: 1px solid var(--border);
-    padding: 20px 14px;
+    padding: 16px 14px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 24px;
+    gap: 16px;
   }
   .nav-list {
     display: flex;
@@ -195,21 +281,21 @@
 
   /* Main workbench */
   .main {
-    padding: 22px 30px 32px;
+    padding: 16px 28px 20px;
     max-width: 1080px;
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 13px;
   }
   .panel-head {
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
-    padding-bottom: 12px;
+    padding-bottom: 10px;
   }
   .panel-head h1 {
     margin: 0 0 4px;
@@ -229,7 +315,7 @@
   .form-area {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }
   .grid-2 {
     display: grid;
@@ -255,7 +341,7 @@
   }
   .field input[type="text"] {
     width: 100%;
-    height: 42px;
+    height: 38px;
     padding: 0 12px;
     border-radius: 7px;
     border: 1px solid var(--border);
@@ -300,7 +386,7 @@
     padding-top: 4px;
   }
   .btn-primary {
-    height: 42px;
+    height: 38px;
     padding: 0 20px;
     border: none;
     border-radius: 7px;
@@ -349,10 +435,10 @@
   /* Result inspector */
   .inspector {
     border-top: 1px solid var(--border);
-    padding-top: 20px;
+    padding-top: 14px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }
   .inspector-head {
     display: flex;
@@ -383,10 +469,10 @@
   }
   .metric {
     background: var(--surface);
-    padding: 12px 14px;
+    padding: 9px 14px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
   }
   .metric-k {
     font-size: 13px;
@@ -406,10 +492,10 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 16px 18px;
+    padding: 12px 16px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
   .empty-guide {
     color: var(--muted);
@@ -433,7 +519,7 @@
   }
   .data-table td.mono {
     font-family: var(--font-mono);
-    word-break: break-all;
+    white-space: nowrap;
   }
   .status-cell {
     display: inline-block;
@@ -464,10 +550,10 @@
 
   .history-section {
     border-top: 1px solid var(--border);
-    padding-top: 16px;
+    padding-top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
   .history-list {
     display: flex;
@@ -543,6 +629,14 @@
       <span class="brand-ver">v{{VERSION}}</span>
     </div>
     <div class="top-right">
+      <div class="profile-seg" role="group" aria-label="Deployment profile">
+        <button id="prof-offline" data-profile="offline" type="button" aria-pressed="true" onclick="setProfile('offline')">
+          <span class="dot"></span><span data-i18n="prof_offline_btn">单机纯本地游戏</span>
+        </button>
+        <button id="prof-online" data-profile="online" type="button" aria-pressed="false" onclick="setProfile('online')">
+          <span class="dot"></span><span data-i18n="prof_online_btn">联机 / 含服务端游戏</span>
+        </button>
+      </div>
       <span class="loopback-note" data-i18n="loopback">127.0.0.1 离线运行</span>
       <div class="seg" role="group" aria-label="Language">
         <button id="lang-zh" type="button" aria-pressed="true" onclick="setLang('zh')">中文</button>
@@ -591,6 +685,14 @@
           <p id="ws-sub" class="panel-sub">检查 Unity 6 与 Unreal 5 工程配置、打包产物和源码风险，全程不修改任何文件。</p>
         </div>
         <div id="submode-bar" class="seg" role="group" aria-label="Tool mode"></div>
+      </section>
+
+      <section id="profile-banner" class="profile-banner" aria-live="polite">
+        <div>
+          <div id="profile-banner-title" class="profile-banner-title"></div>
+          <p id="profile-banner-desc" class="profile-banner-desc"></p>
+        </div>
+        <span id="profile-pill" class="profile-pill">--profile offline</span>
       </section>
 
       <section class="form-area">
@@ -653,15 +755,23 @@
 <script>
 const TOKEN = "{{TOKEN}}";
 let lang = "zh";
+let deploymentProfile = "offline";
 let activeTab = "audit";
 let activeTool = "grg_audit";
 let resultView = "summary";
 let lastResult = null;
 const runHistory = [];
+const PROFILE_AWARE_TOOLS = new Set(["grg_audit", "grg_plan", "grg_godot_scan", "grg_cocos_scan", "grg_gamemaker_scan"]);
 
 const I18N = {
   zh: {
     loopback: "127.0.0.1 离线运行",
+    prof_offline_btn: "单机纯本地游戏",
+    prof_online_btn: "联机 / 含服务端游戏",
+    prof_offline_title: "当前模式：单机纯本地游戏（默认，零服务器）",
+    prof_offline_desc: "专注本地成品加固与防泄漏：剥离 .pdb/.map/内联源码映射与高熵密钥，保护签名密钥在包外，拦截遗留 localhost/staging 调试地址，无需搭建游戏服务器。",
+    prof_online_title: "当前模式：联机 / 含服务端游戏（客户端 + 服务端边界）",
+    prof_online_desc: "在全部本地加固检查基础上，额外阻断非本机明文 http:///ws:// 接口与 TLS 证书校验绕过，排查客户端误带管理/服务端密钥及 .env，并输出客户端与服务端权威边界清单。",
     nav_audit: "发布检查",
     nav_audit_d: "适配预览、发布审计、源码扫描",
     nav_godot: "Godot 4.x 扫描",
@@ -686,7 +796,7 @@ const I18N = {
     m_tool: "执行入口",
     m_metric: "关键指标",
     m_elapsed: "耗时",
-    empty_guide: "填写上方目录路径并运行检查。摘要视图会自动整理引擎识别、风险发现、白名单和文件路径，原始 JSON 随时可切换复制。",
+    empty_guide: "填写上方目录路径并运行检查。摘要视图会自动整理引擎识别、部署模式指引、风险发现、白名单和文件路径，原始 JSON 随时可切换复制。",
     history_title: "本次会话记录",
     running: "正在运行...",
     err_missing: "请先填写必填路径后再运行。",
@@ -698,11 +808,19 @@ const I18N = {
     whitelist_hdr: "自动提取的字典键白名单（防混淆误伤）",
     scripts_hdr: "已扫描 GDScript 列表",
     findings_hdr: "风险与待复核发现",
+    profile_findings_hdr: "部署模式专项检查",
+    profile_guidance_hdr: "模式指引",
     changes_hdr: "预计配置变更预览",
     no_findings: "未发现阻断项或待复核风险。"
   },
   en: {
     loopback: "127.0.0.1 offline",
+    prof_offline_btn: "Single-Player / Offline",
+    prof_online_btn: "Multiplayer / With Server",
+    prof_offline_title: "Active Mode: Single-Player / Offline (Default, Zero Server)",
+    prof_offline_desc: "Focused on pure local build hardening: strips .pdb/.map/inline source maps and high-entropy leaks, keeps signing keys outside the package, and flags leftover localhost or staging URLs with zero server required.",
+    prof_online_title: "Active Mode: Multiplayer / With Server (Client + Server Boundary)",
+    prof_online_desc: "Runs all local build checks plus blocks non-localhost cleartext http:///ws:// endpoints and TLS verification bypasses, flags client-embedded admin or service keys and .env files, and outputs a Client vs Server Boundary Checklist.",
     nav_audit: "Release Audit",
     nav_audit_d: "Plan preview, audit, static scan",
     nav_godot: "Godot 4.x Scan",
@@ -727,7 +845,7 @@ const I18N = {
     m_tool: "Tool",
     m_metric: "Key metric",
     m_elapsed: "Elapsed",
-    empty_guide: "Enter the required paths above and run an inspection. Summary view formats engine detection, findings, whitelists, and files directly from the live JSON output.",
+    empty_guide: "Enter the required paths above and run an inspection. Summary view formats engine detection, deployment profile guidance, findings, whitelists, and files directly from the live JSON output.",
     history_title: "Session history",
     running: "Running...",
     err_missing: "Please fill in all required paths before running.",
@@ -739,6 +857,8 @@ const I18N = {
     whitelist_hdr: "Extracted dictionary-key whitelist",
     scripts_hdr: "Scanned GDScript files",
     findings_hdr: "Findings and review items",
+    profile_findings_hdr: "Deployment profile findings",
+    profile_guidance_hdr: "Profile guidance",
     changes_hdr: "Planned configuration changes",
     no_findings: "No blocking findings or pending review items."
   }
@@ -835,9 +955,26 @@ function setLang(next) {
     const k = el.getAttribute("data-i18n");
     if (I18N[lang][k]) el.textContent = I18N[lang][k];
   });
+  renderProfileBanner();
   renderWorkspace();
   if (lastResult) renderResult(lastResult);
   renderHistory();
+}
+
+function setProfile(next) {
+  deploymentProfile = next === "online" ? "online" : "offline";
+  document.getElementById("prof-offline").setAttribute("aria-pressed", String(deploymentProfile === "offline"));
+  document.getElementById("prof-online").setAttribute("aria-pressed", String(deploymentProfile === "online"));
+  renderProfileBanner();
+}
+
+function renderProfileBanner() {
+  const banner = document.getElementById("profile-banner");
+  const isOnline = deploymentProfile === "online";
+  banner.classList.toggle("is-online", isOnline);
+  document.getElementById("profile-banner-title").textContent = t(isOnline ? "prof_online_title" : "prof_offline_title");
+  document.getElementById("profile-banner-desc").textContent = t(isOnline ? "prof_online_desc" : "prof_offline_desc");
+  document.getElementById("profile-pill").textContent = "--profile " + deploymentProfile;
 }
 
 function selectTab(tab) {
@@ -960,8 +1097,24 @@ function renderSummaryHTML(tool, p) {
     return parts.join("");
   }
 
+  if (p.deployment_profile) {
+    const g = p.profile_guidance || {};
+    const label = lang === "zh" ? (g.label_zh || p.deployment_profile) : (g.label_en || p.deployment_profile);
+    const pillCls = p.deployment_profile === "online" ? "warn" : "ok";
+    parts.push(`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">--profile ${escapeHtml(p.deployment_profile)}</span><strong>${escapeHtml(label)}</strong></div>`);
+  }
+
   // Godot scan summary
   if (tool === "grg_godot_scan" && Array.isArray(p.scripts)) {
+    if (Array.isArray(p.profile_findings) && p.profile_findings.length) {
+      parts.push(`<div><strong>${escapeHtml(t("profile_findings_hdr"))} (${p.profile_findings.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_item"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.profile_findings.map(pf => {
+          const st = String(pf.status || "review").toUpperCase();
+          const cls = st === "PASS" ? "ok" : (st === "FAIL" ? "err" : "warn");
+          return `<tr><td class="mono">${escapeHtml(pf.id || "-")}</td><td><span class="status-cell ${cls}">${escapeHtml(st)}</span></td><td>${escapeHtml(pf.detail || "")}</td></tr>`;
+        }).join("") + `</tbody></table>`);
+    }
     parts.push(`<div><strong>${escapeHtml(t("scripts_hdr"))} (${p.script_count})</strong></div>`);
     parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th></tr></thead><tbody>` +
       p.scripts.map(s => `<tr><td class="mono">${escapeHtml(s)}</td></tr>`).join("") + `</tbody></table>`);
@@ -1082,6 +1235,9 @@ async function runActive() {
     args.dry_run = td.dryRun;
     if (!td.dryRun) args.confirm = true;
   }
+  if (PROFILE_AWARE_TOOLS.has(realTool)) {
+    args.profile = deploymentProfile;
+  }
 
   const btn = document.getElementById("run-btn");
   btn.disabled = true;
@@ -1121,7 +1277,17 @@ async function copyJSON() {
   } catch (_) {}
 }
 
-renderWorkspace();
+(function initFromQuery() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const ql = q.get("lang");
+    if (ql === "en" || ql === "zh") lang = ql;
+    const qp = q.get("profile");
+    if (qp === "online" || qp === "offline") deploymentProfile = qp;
+  } catch (_) {}
+  setProfile(deploymentProfile);
+  setLang(lang);
+})();
 </script>
 </body>
 </html>

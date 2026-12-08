@@ -75,9 +75,26 @@ func NewHandler(token string) http.Handler {
 	return mux
 }
 
-// Serve launches the loopback-only local Web UI and optionally opens the browser.
+// Serve launches the loopback-only local Web UI on an ephemeral port and optionally opens the browser.
 func Serve(open bool) error {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	return ServeWithAddr("127.0.0.1:0", open)
+}
+
+// ServeWithAddr launches the loopback-only local Web UI on the requested loopback address.
+func ServeWithAddr(addr string, open bool) error {
+	target := strings.TrimSpace(addr)
+	if target == "" {
+		target = "127.0.0.1:0"
+	}
+	host, _, err := net.SplitHostPort(target)
+	if err != nil {
+		return guard.NewError("Invalid --listen address (expected 127.0.0.1:<port> or [::1]:<port>).")
+	}
+	ip := net.ParseIP(host)
+	if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return guard.NewError("Refusing non-loopback --listen address; local Web UI only binds to 127.0.0.1 / localhost / [::1].")
+	}
+	ln, err := net.Listen("tcp", target)
 	if err != nil {
 		return err
 	}

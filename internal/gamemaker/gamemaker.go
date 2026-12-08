@@ -148,8 +148,20 @@ func DetectProject(raw string) (*ProjectInfo, error) {
 	return info, nil
 }
 
-// Scan performs read-only GameMaker project inspection and optional packaged build audit.
+// Scan performs read-only GameMaker project inspection and optional packaged build audit
+// under the default pure single-player offline deployment profile.
 func Scan(rawProject, rawBuild string) (map[string]any, error) {
+	return ScanWithProfile(rawProject, rawBuild, guard.ProfileOffline)
+}
+
+// ScanWithProfile performs read-only GameMaker project inspection and optional packaged
+// build audit under the requested DeploymentProfile (offline default vs online).
+func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfile) (map[string]any, error) {
+	normProfile, err := guard.ParseDeploymentProfile(string(profile))
+	if err != nil {
+		return nil, err
+	}
+	profile = normProfile
 	info, err := DetectProject(rawProject)
 	if err != nil {
 		return nil, err
@@ -245,13 +257,17 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 				})
 			} else if reSecretLit.MatchString(line) {
 				secretHits++
+				detail := "Potential hardcoded secret in GML script (value redacted); keep private keys and credentials outside the game repository and release build."
+				if profile == guard.ProfileOnline {
+					detail = "Potential hardcoded secret in GML script (value redacted); move server credentials off the client."
+				}
 				findings = append(findings, Finding{
 					ID:       "HARDCODED_SECRET",
 					Status:   "FAIL",
 					File:     relSlash,
 					Line:     ln,
 					Category: "secret",
-					Detail:   "Potential hardcoded secret in GML script (value redacted); move server credentials off the client.",
+					Detail:   detail,
 				})
 			} else if litLen, ent, ok := guard.FindHighEntropyLiteral(line); ok {
 				secretHits++
@@ -295,13 +311,17 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 				})
 			}
 			if reSaveEcon.MatchString(line) {
+				detail := "Local INI/text save write of progression or currency state; validate bounds on load and handle corrupted saves cleanly in single-player builds."
+				if profile == guard.ProfileOnline {
+					detail = "Client-side INI/text save write of economy or unlock state; local saves are editable and multiplayer authority must live on a trusted server."
+				}
 				findings = append(findings, Finding{
 					ID:       "GM_LOCAL_ECONOMY_SAVE",
 					Status:   "REVIEW",
 					File:     relSlash,
 					Line:     ln,
 					Category: "authority",
-					Detail:   "Client-side INI/text save write of economy or unlock state; local saves are editable and multiplayer authority must live on a trusted server.",
+					Detail:   detail,
 				})
 			}
 		}
@@ -320,6 +340,29 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 			return nil, err
 		}
 		buildAudit = ba
+	}
+
+	// Profile-specific checks (offline leftover dev endpoints vs online TLS/cleartext/boundary)
+	profFindings, err := guard.ScanProfileFindings(profile, info.Root, []string{info.Root}, rawBuild, skipDirs)
+	if err != nil {
+		return nil, err
+	}
+	for _, pf := range profFindings {
+		st := strings.ToUpper(pf.Status)
+		firstFile := ""
+		firstLine := 0
+		if items, ok := pf.Evidence.([]map[string]any); ok && len(items) > 0 {
+			firstFile, _ = items[0]["file"].(string)
+			firstLine, _ = items[0]["line"].(int)
+		}
+		findings = append(findings, Finding{
+			ID:       pf.ID,
+			Status:   st,
+			File:     firstFile,
+			Line:     firstLine,
+			Category: pf.Category,
+			Detail:   pf.Detail,
+		})
 	}
 
 	sort.Slice(findings, func(i, j int) bool {
@@ -371,6 +414,8 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	out := map[string]any{
 		"status":              status,
 		"automated_gate":      gate,
+		"deployment_profile":  string(profile),
+		"profile_guidance":    guard.ProfileGuidance(profile),
 		"engine":              "gamemaker",
 		"project_name":        info.ProjectName,
 		"ide_version":         info.IDEVersion,

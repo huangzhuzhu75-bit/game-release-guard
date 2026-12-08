@@ -207,6 +207,12 @@ func Tools() []ToolDef {
 func ToolsForLang(lang string) []ToolDef {
 	ro := map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 	wr := map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+	profileProp := map[string]any{
+		"type":        "string",
+		"enum":        []string{"offline", "online"},
+		"default":     "offline",
+		"description": loc(lang, "Deployment profile: 'offline' (default, pure single-player local build, zero server) or 'online' (multiplayer with server, adds TLS & client-server boundary checks).", "部署模式：'offline'（默认，纯单机本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。"),
+	}
 	return []ToolDef{
 		{
 			Name:        "grg_plan",
@@ -216,6 +222,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"properties": map[string]any{
 					"project":           map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
 					"encrypt_pak_index": map[string]any{"type": "boolean", "default": false, "description": loc(lang, "UE only: preview Pak-index encryption (requires existing 256-bit key).", "仅 UE：预览 Pak 索引加密（需已有 256 位密钥）。")},
+					"profile":           profileProp,
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -232,6 +239,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Unity project root or UE .uproject/root.", "Unity 工程根目录或 UE .uproject / 根目录绝对路径。")},
 					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged build directory (never the source project root).", "可选打包产物目录（必须与源工程目录互斥）。")},
+					"profile": profileProp,
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -302,6 +310,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
+					"profile": profileProp,
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -316,6 +325,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Cocos Creator project root directory.", "Cocos Creator 工程根目录绝对路径。")},
 					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged Cocos build directory (<project>/build/<target> or a separate directory outside the project root).", "可选 Cocos 打包产物目录（支持默认 <project>/build/<target> 或源工程外的独立目录）。")},
+					"profile": profileProp,
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -330,6 +340,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to GameMaker project directory or .yyp file.", "GameMaker 工程目录或 .yyp 文件绝对路径。")},
 					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged GameMaker build directory (must be separate from project root).", "可选 GameMaker 打包产物目录（必须与源工程目录互斥）。")},
+					"profile": profileProp,
 				},
 				"required":             []string{"project"},
 				"additionalProperties": false,
@@ -495,6 +506,14 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
+		profRaw, err := optStr(args, "profile")
+		if err != nil {
+			return errPayload(err), true
+		}
+		prof, err := guard.ParseDeploymentProfile(profRaw)
+		if err != nil {
+			return errPayload(err), true
+		}
 		proj, err := guard.DetectProject(projPath)
 		if err != nil {
 			return errPayload(err), true
@@ -504,12 +523,14 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":       "PLANNED",
-			"engine":       proj.Engine,
-			"version":      proj.Version,
-			"project_root": proj.Root,
-			"change_count": len(changes),
-			"changes":      changes,
+			"status":             "PLANNED",
+			"deployment_profile": string(prof),
+			"profile_guidance":   guard.ProfileGuidance(prof),
+			"engine":             proj.Engine,
+			"version":            proj.Version,
+			"project_root":       proj.Root,
+			"change_count":       len(changes),
+			"changes":            changes,
 		}, false
 
 	case "grg_audit":
@@ -521,21 +542,31 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
+		profRaw, err := optStr(args, "profile")
+		if err != nil {
+			return errPayload(err), true
+		}
+		prof, err := guard.ParseDeploymentProfile(profRaw)
+		if err != nil {
+			return errPayload(err), true
+		}
 		proj, err := guard.DetectProject(projPath)
 		if err != nil {
 			return errPayload(err), true
 		}
-		rep, err := guard.Audit(proj, buildPath)
+		rep, err := guard.AuditWithProfile(proj, buildPath, prof)
 		if err != nil {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":         rep["release_status"],
-			"automated_gate": rep["automated_gate"],
-			"engine":         rep["engine"],
-			"engine_version": rep["engine_version"],
-			"recon_exposure": rep["recon_exposure"],
-			"findings":       rep["findings"],
+			"status":             rep["release_status"],
+			"automated_gate":     rep["automated_gate"],
+			"deployment_profile": rep["deployment_profile"],
+			"profile_guidance":   rep["profile_guidance"],
+			"engine":             rep["engine"],
+			"engine_version":     rep["engine_version"],
+			"recon_exposure":     rep["recon_exposure"],
+			"findings":           rep["findings"],
 		}, false
 
 	case "grg_security_inspect":
@@ -627,20 +658,32 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
-		scanned, err := godot.ScanProject(projPath)
+		profRaw, err := optStr(args, "profile")
+		if err != nil {
+			return errPayload(err), true
+		}
+		prof, err := guard.ParseDeploymentProfile(profRaw)
+		if err != nil {
+			return errPayload(err), true
+		}
+		scanned, err := godot.ScanProjectWithProfile(projPath, prof)
 		if err != nil {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":          "SCANNED",
-			"project_root":    scanned.ProjectRoot,
-			"script_count":    scanned.ScriptCount,
-			"scripts":         scanned.Scripts,
-			"resources":       scanned.Resources,
-			"whitelist_count": scanned.WhitelistCount,
-			"whitelist":       scanned.Whitelist,
-			"pending_review":  scanned.PendingReview,
-			"findings":        scanned.Findings,
+			"status":             scanned.Status,
+			"automated_gate":     scanned.AutomatedGate,
+			"deployment_profile": scanned.DeploymentProfile,
+			"profile_guidance":   scanned.ProfileGuidance,
+			"project_root":       scanned.ProjectRoot,
+			"script_count":       scanned.ScriptCount,
+			"scripts":            scanned.Scripts,
+			"resources":          scanned.Resources,
+			"whitelist_count":    scanned.WhitelistCount,
+			"whitelist":          scanned.Whitelist,
+			"pending_review":     scanned.PendingReview,
+			"findings":           scanned.Findings,
+			"profile_findings":   scanned.ProfileFindings,
 		}, false
 
 	case "grg_cocos_scan":
@@ -652,7 +695,15 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
-		res, err := cocos.Scan(projPath, buildPath)
+		profRaw, err := optStr(args, "profile")
+		if err != nil {
+			return errPayload(err), true
+		}
+		prof, err := guard.ParseDeploymentProfile(profRaw)
+		if err != nil {
+			return errPayload(err), true
+		}
+		res, err := cocos.ScanWithProfile(projPath, buildPath, prof)
 		if err != nil {
 			return errPayload(err), true
 		}
@@ -667,7 +718,15 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
-		res, err := gamemaker.Scan(projPath, buildPath)
+		profRaw, err := optStr(args, "profile")
+		if err != nil {
+			return errPayload(err), true
+		}
+		prof, err := guard.ParseDeploymentProfile(profRaw)
+		if err != nil {
+			return errPayload(err), true
+		}
+		res, err := gamemaker.ScanWithProfile(projPath, buildPath, prof)
 		if err != nil {
 			return errPayload(err), true
 		}

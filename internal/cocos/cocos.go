@@ -168,8 +168,20 @@ func DetectProject(raw string) (*ProjectInfo, error) {
 	return info, nil
 }
 
-// Scan performs read-only Cocos Creator project analysis and optional packaged build audit.
+// Scan performs read-only Cocos Creator project analysis and optional packaged build audit
+// under the default pure single-player offline deployment profile.
 func Scan(rawProject, rawBuild string) (map[string]any, error) {
+	return ScanWithProfile(rawProject, rawBuild, guard.ProfileOffline)
+}
+
+// ScanWithProfile performs read-only Cocos Creator project analysis and optional packaged
+// build audit under the requested DeploymentProfile (offline default vs online).
+func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfile) (map[string]any, error) {
+	normProfile, err := guard.ParseDeploymentProfile(string(profile))
+	if err != nil {
+		return nil, err
+	}
+	profile = normProfile
 	info, err := DetectProject(rawProject)
 	if err != nil {
 		return nil, err
@@ -273,23 +285,31 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 				})
 			} else if reSecretLit.MatchString(line) {
 				secretHits++
+				detail := "Potential literal secret or encryption key in client script (value redacted); keep private keys outside the game repository and release build."
+				if profile == guard.ProfileOnline {
+					detail = "Potential literal secret or encryption key in client script (value redacted); move server credentials off the client to your backend or private store."
+				}
 				findings = append(findings, Finding{
 					ID:       "HARDCODED_SECRET",
 					Status:   "FAIL",
 					File:     relSlash,
 					Line:     ln,
 					Category: "secret",
-					Detail:   "Potential literal secret or encryption key in client script (value redacted); move secrets to server/private store.",
+					Detail:   detail,
 				})
 			} else if litLen, ent, ok := guard.FindHighEntropyLiteral(line); ok {
 				secretHits++
+				detail := fmt.Sprintf("High-entropy string literal candidate (length=%d, entropy=%.2f bits/char, value redacted); verify whether this is a secret or key and keep sensitive keys out of the packaged build.", litLen, ent)
+				if profile == guard.ProfileOnline {
+					detail = fmt.Sprintf("High-entropy string literal candidate (length=%d, entropy=%.2f bits/char, value redacted); verify whether this is a secret or token and move server secrets off the client.", litLen, ent)
+				}
 				findings = append(findings, Finding{
 					ID:       "HIGH_ENTROPY_LITERAL",
 					Status:   "REVIEW",
 					File:     relSlash,
 					Line:     ln,
 					Category: "secret",
-					Detail:   fmt.Sprintf("High-entropy string literal candidate (length=%d, entropy=%.2f bits/char, value redacted); verify whether this is a secret/token and move secrets off the client.", litLen, ent),
+					Detail:   detail,
 				})
 			}
 			if reCheatHook.MatchString(line) {
@@ -330,11 +350,34 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	// Optional packaged build audit
 	var buildAudit map[string]any
 	if strings.TrimSpace(rawBuild) != "" {
-		ba, err := inspectBuild(info.Root, rawBuild, &findings)
+		ba, err := inspectBuild(info.Root, rawBuild, profile, &findings)
 		if err != nil {
 			return nil, err
 		}
 		buildAudit = ba
+	}
+
+	// Profile-specific checks (offline leftover dev endpoints vs online TLS/cleartext/boundary)
+	profFindings, err := guard.ScanProfileFindings(profile, info.Root, []string{assetsRoot}, rawBuild, skipDirs)
+	if err != nil {
+		return nil, err
+	}
+	for _, pf := range profFindings {
+		st := strings.ToUpper(pf.Status)
+		firstFile := ""
+		firstLine := 0
+		if items, ok := pf.Evidence.([]map[string]any); ok && len(items) > 0 {
+			firstFile, _ = items[0]["file"].(string)
+			firstLine, _ = items[0]["line"].(int)
+		}
+		findings = append(findings, Finding{
+			ID:       pf.ID,
+			Status:   st,
+			File:     firstFile,
+			Line:     firstLine,
+			Category: pf.Category,
+			Detail:   pf.Detail,
+		})
 	}
 
 	sort.Slice(findings, func(i, j int) bool {
@@ -406,6 +449,8 @@ func Scan(rawProject, rawBuild string) (map[string]any, error) {
 	out := map[string]any{
 		"status":               status,
 		"automated_gate":       gate,
+		"deployment_profile":   string(profile),
+		"profile_guidance":     guard.ProfileGuidance(profile),
 		"engine":               "cocos-creator",
 		"creator_version":      info.CreatorVersion,
 		"version_line":         info.VersionLine,
@@ -508,7 +553,7 @@ func validateCocosBuildPath(projectRoot, buildRoot string) error {
 	return guard.NewError("Build directory inside a Cocos Creator project must be under <project>/build/; otherwise use a separate directory outside the project root.")
 }
 
-func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string]any, error) {
+func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile, findings *[]Finding) (map[string]any, error) {
 	buildRoot, err := guard.SafePath(rawBuild)
 	if err != nil {
 		return nil, err
@@ -674,11 +719,15 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 			})
 		}
 	} else if platformKind == "web" {
+		webDetail := "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep private keys outside the packaged Web build and audit source maps and debug flags."
+		if profile == guard.ProfileOnline {
+			webDetail = "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep server credentials off the Web client and audit source maps and debug flags."
+		}
 		*findings = append(*findings, Finding{
 			ID:       "COCOS_WEB_TARGET_BOUNDARY",
 			Status:   "REVIEW",
 			Category: "web_boundary",
-			Detail:   "Detected Web build layout (index.html). Do not apply Native Encrypt JS to Web; keep secrets server-side and audit source maps/debug flags.",
+			Detail:   webDetail,
 		})
 	}
 

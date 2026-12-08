@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, hygiene
+from . import __version__, hygiene, profile as deployment_profile
 from .operations import GuardError, Operation, serialized
 
 _WIN_GET_FILE_ATTRIBUTES = None
@@ -381,9 +381,11 @@ def source_candidates(project: Project, operation: Operation | None = None) -> l
 
 
 @serialized
-def audit(project: Project, build: Path | None = None, *, operation: Operation | None = None) -> dict:
+def audit(project: Project, build: Path | None = None, *, operation: Operation | None = None,
+          profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE) -> dict:
     from .transactions import pending
     from .staging import MARKER
+    dep_profile = deployment_profile.parse_deployment_profile(profile)
     findings = []
     op = operation or Operation()
     op.step("checking configuration", 0, 3)
@@ -568,11 +570,21 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
                 "File names and project settings are not proof of the executable's configuration. Retain the UAT log/receipt showing Shipping and test runtime console behavior.")
     add("STEAM_DRM", "review", "steam", "Optional Steam DRM wrapper",
         "Wrapping uploads the executable to Valve. Use the separate opt-in script only with your Steamworks authorization, then reinstall from a test branch. It cannot prevent piracy.")
-    add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
-        "Retest plugins, old/new saves, multiplayer, offline startup, Steam restart behavior, controllers, loading time and patch size using the distributed build.")
+    if dep_profile == deployment_profile.DeploymentProfile.ONLINE:
+        add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
+            "Retest plugins, saves, multiplayer networking, TLS endpoints, reconnects, controllers, loading time and patch size using the distributed build.")
+    else:
+        add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
+            "Retest plugins, old/new local saves, offline startup, Steam restart behavior, controllers, loading time and patch size using the distributed single-player build.")
+    scan_roots = [project.root / "Assets"] if project.engine == "unity" else [project.root / p for p in ("Source", "Plugins", "Config")]
+    skip_dirs = {".git", STATE, "Library", "Intermediate", "Binaries", "Editor", "node_modules"}
+    findings.extend(deployment_profile.scan_profile_findings(dep_profile, project.root, scan_roots, build, skip_dirs))
     failed = sum(f["status"] == "fail" for f in findings)
     op.step("audit completed", 3, 3)
-    return {"schema": 1, "tool_version": __version__, "created_utc": utc_now(), "engine": project.engine,
+    return {"schema": 1, "tool_version": __version__, "created_utc": utc_now(),
+            "deployment_profile": dep_profile.value,
+            "profile_guidance": deployment_profile.profile_guidance(dep_profile),
+            "engine": project.engine,
             "engine_version": project.version, "project_name": project.root.name, "inventory": inventory,
             "recon_exposure": hygiene.make_recon_exposure(
                 exposed_scripts_count=recon_exposed_scripts,
@@ -616,7 +628,8 @@ def save_report(report: dict, directory: Path) -> Path:
                      f'<h2>{html.escape(finding["title"])}</h2><p>{html.escape(finding["detail"])}</p>{evidence}</article>')
     page = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     page += '<title>Steam Release Guard report</title><style>body{font:16px/1.6 system-ui,sans-serif;background:#0e1420;color:#e7eef8;margin:0 auto;padding:40px 24px;max-width:1080px}h1{font-size:36px;margin-bottom:4px}header p{color:#abc0d6}article{background:#172235;border-left:4px solid #7194b5;border-radius:8px;padding:18px 24px;margin:16px 0}article.fail{border-color:#ff6868}article.warn{border-color:#eec05a}article.pass{border-color:#42cfa4}span{font-size:12px;letter-spacing:2px;color:#9dc6f0}h2{font-size:19px;margin:6px 0}p{margin:6px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}summary{cursor:pointer}footer{color:#abc0d6;margin-top:28px}</style><header><p>LOCAL RELEASE REVIEW / 本地发布检查</p><h1>Steam Release Guard</h1>'
-    page += f'<p>{html.escape(report["project_name"])} · {html.escape(report["engine"])} {html.escape(report["engine_version"])}</p>'
+    dep_prof = report.get("deployment_profile", deployment_profile.DeploymentProfile.OFFLINE.value)
+    page += f'<p>{html.escape(report["project_name"])} · {html.escape(report["engine"])} {html.escape(report["engine_version"])} · profile: {html.escape(str(dep_prof))}</p>'
     page += f'<h2>{html.escape(report["release_status"])}</h2><p>Configuration, artifact evidence and manual verification are separate. This is not a piracy-proof certificate.</p></header>'
     page += "".join(cards) + f'<footer>v{__version__} · {html.escape(report["created_utc"])} · No network requests; no source snippets or key values in this report.</footer></html>'
     atomic_write(directory / "report.html", page.encode("utf-8"))

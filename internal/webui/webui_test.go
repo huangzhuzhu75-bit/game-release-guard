@@ -39,6 +39,15 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	if !strings.Contains(html, guard.Version) || !strings.Contains(html, token) {
 		t.Fatalf("rendered HTML missing version or CSRF token")
 	}
+	if !strings.Contains(html, `id="prof-offline"`) || !strings.Contains(html, `id="prof-online"`) ||
+		!strings.Contains(html, "Single-Player / Offline") || !strings.Contains(html, "Multiplayer / With Server") {
+		t.Fatalf("rendered HTML missing deployment profile switcher controls")
+	}
+
+	// Verify loopback-only enforcement on ServeWithAddr
+	if err := ServeWithAddr("0.0.0.0:18080", false); err == nil {
+		t.Fatalf("expected ServeWithAddr to reject non-loopback 0.0.0.0")
+	}
 
 	// 2) Unknown path returns 404
 	r404, err := http.Get(srv.URL + "/does-not-exist")

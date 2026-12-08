@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 13 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 13 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 13 工具與 `0.8.2`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
+**v0.8.3 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 13 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 13 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 13 工具與 `0.8.3`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
 
 [對抗逆向架構](#anti-re) · [快速開始](#quick-start) · [安裝 Skill](#ai-skill) · [本機 MCP 伺服器](#local-mcp) · [能力與狀態](#advanced) · [安全邊界](#boundaries) · [驗證證據](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **① 引擎發布工具鏈（零 Python 單檔 `grg` + 相容 Python CLI/GUI）** | Unity 6 / Unreal 5 備份還原、設定適配、符號分離、發布檢查與回滾；**Godot 4.6.3 / 4.7.2 原生保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符號混淆、PCK v3/v4、外部固定版本號 Ed25519 簽驗與控制代碼鎖定逐次簽驗後啟動；舊版 Python 模組保留自訂 3D AES-256 範本編譯與 57 KB C 啟動器）。 |
 | **② 五引擎中英雙語獨立 AI Skill** | 單一資料夾 [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 檔案，零 Python，含完整 `SKILL.md` / `SKILL.en.md` 與五大引擎中英雙語指南），涵蓋多語系安全開發、唯讀審查與授權加固。 |
-| **③ 零相依雙語本機 MCP 伺服器（13 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 13 工具與 `0.8.2`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
+| **③ 零相依雙語本機 MCP 伺服器（13 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 13 工具與 `0.8.3`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
 | **Cocos Creator & GameMaker 原生唯讀稽核 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 與 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（唯讀識別版本、`cc/env`、`script-backup` 外洩、Native JSC/Web 邊界、`.yyp`、`Included Files` 與 `data.win` IFF VM/YYC 指標）+ AI Skill 指引；不提供本機自動化加密器。 |
 
 **三條線可按需求單獨或組合使用。** AI Skill 與單檔原生版 `grg`（CLI / 離線主控台 / MCP）皆無需 Python；相容 Python 工具鏈則需要既有 Python 3.10+。
+
+<a id="deployment-profiles"></a>
+## 單機純本機模式（`--profile offline`，預設）與連線含伺服端模式（`--profile online`）
+
+Game Release Guard 在 Go 原生 CLI、Python CLI、離線網頁主控台（`grg ui` 頂部模式切換器）與本機離線 stdio MCP（`profile` 參數）全面區分**純單機本機遊戲**與**連線／含伺服端遊戲**：
+
+| 部署模式 | 參數（別名 `--mode`） | 適用遊戲架構 | 檢查與防護重點 |
+|---|---|---|---|
+| **單機純本機遊戲** *（預設）* | `--profile offline` | 100% 純本機單機遊戲（零伺服器需求） | 完整本機建置加固：剝離 `.pdb`/`.map`/內嵌原始碼映射與除錯符號、高熵密鑰排查、簽章金鑰置於包外、每次建置隨機隨機種子、定向混淆／加密與免驅動 OS 檔案句柄鎖，並檢查遺留的 `localhost`/`127.0.0.1`/staging 開發位址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。絕不要求單機開發者把邏輯搬到伺服器。 |
+| **連線／含伺服端遊戲** | `--profile online` | 連線、合作、長線營運或含後端服務之遊戲 | 執行全部本機檢查並**額外**阻斷非本機明文 `http://`/`ws://` 端點（`ONLINE_CLEARTEXT_ENDPOINT`）與 TLS 憑證驗證繞過（`ONLINE_INSECURE_TLS`），排查用戶端夾帶管理／伺服端金鑰或 `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`），並輸出**用戶端與伺服端權威邊界清單**。 |
+
+```shell
+# 預設純單機本機稽核（零伺服器需求）：
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# 明確啟用連線／含伺服端稽核（加入 TLS、明文介面與用戶端-伺服端邊界檢查）：
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## 我們如何對抗逆向工程（RE）
@@ -151,7 +169,7 @@ ZIP 包含中英雙語核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引�
 [中文使用說明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [提示詞範例](../../skills/game-release-guard/EXAMPLES.md)
 
 <a id="local-mcp"></a>
-## 本機 MCP 伺服器（零相依標準函式庫）
+## 本機離線 stdio MCP（零相依標準函式庫，非遠端伺服器）
 
 如果你希望 Claude Desktop、Cursor、Antigravity、Codex 等 MCP 用戶端**直接呼叫本機審查與備份工具**，無需安裝任何第三方套件，直接執行：
 
@@ -227,7 +245,7 @@ MCP 用戶端設定範例（建議直接指向**零 Python 單檔 `grg`**；亦�
 
 **設定 ≠ 建置產物 ≠ 真實執行。** 結束碼 0、副檔名、Shipping、IL2CPP、壓縮或索引加密都不是防破解證明。`REVIEW` / `NOT_VERIFIED` 絕不升級為 PASS；`RECORDED_PASS` 僅表示聲明與證據檔案相符，不是獨立實機驗收。
 
-- 這不是反作弊系統、資源加密殼或防盜版保證。重要交易、獎勵、權限與結算須由可信伺服端驗證；用戶端機密皆可能被分析。
+- **預設純單機離線與連線伺服端邊界**：`grg` 預設面向 **100% 離線單機遊戲建置（無需遊戲伺服器）**，聚焦本機發布衛生、包外獨立簽章金鑰、定向混淆／加密與免驅動 OS 檔案鎖，不會要求單機開發者自建伺服器。僅在為連線或含伺服端遊戲明確指定 `--profile online` 時，才啟用用戶端-伺服端邊界與傳輸 TLS 檢查（連線遊戲的重要交易、獎勵、權限與結算應交由可信伺服端驗證）。本工具不是反作弊系統、資源加密殼或防盜版保證。
 - 本機工具不主動上傳專案；雲端 AI 的資料處理政策與第三方引擎／外掛行為需另行確認。Skill 不是離線隔離或權限沙箱。
 - **Steam DRM 是明確例外**：獨立腳本 `scripts/Invoke-SteamDrm.ps1` 會將 EXE 上傳給 Valve，必須明確授權並傳入 `-AcknowledgeExecutableUpload`。它會保留原 EXE，不傳送 depot、不自動發行；線上／離線行為與測試分支重新安裝仍須實測。
 - 備份、日誌、報告、對照表、符號與 Crypto.json 請保持私有並置於 depot 之外；備份未經靜態加密。報告不複製金鑰值，但檔案路徑本身亦可能涉密。

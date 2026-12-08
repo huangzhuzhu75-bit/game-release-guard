@@ -62,7 +62,10 @@ class MarkdownTests(unittest.TestCase):
             with self.subTest(readme=rel):
                 self.assertTrue(path.is_file(), f"Missing README: {rel}")
                 text = path.read_text(encoding="utf-8")
-                self.assertIn("v0.8.2", text)
+                self.assertIn("v0.8.3", text)
+                self.assertIn("--profile offline", text)
+                self.assertIn("--profile online", text)
+                self.assertIn("https://discord.gg/u9CmGFhzvc", text)
                 self.assertIn(f"**{active_label}**", text)
                 for other_rel, other_label, _ in I18N_READMES:
                     if other_label == active_label:

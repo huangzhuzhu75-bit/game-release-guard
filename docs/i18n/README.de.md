@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.2 · Zero-Python-Einzelbinary für alle fünf Engines (`grg`) + Zweisprachige Offline-Konsole + Zweisprachiger Fünf-Engine-AI-Skill (17 Dateien) + Zweisprachiger lokaler 13-Tool-MCP-Server (kontextsichere 32-KiB-Paginierung, Go- & Python-Parität).** Lade ein einziges natives Binary herunter (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, ohne Python oder externe DLLs), um die dunkle Offline-Web-UI (`127.0.0.1` Loopback-only, CSRF-Token-Schutz, sofortiger ZH/EN-Wechsel, 5 Arbeitsbereiche für alle fünf Engines) zu starten, vollständige CLI-Workflows auszuführen (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** inkl. Standardpfad `<project>/build/<target>`, **GameMaker `gamemaker scan`**, Shannon-Entropie-Secret- & Build-Hygiene-Audits mit `recon_exposure`-Übersicht, `build-script`, `audit --report-dir` sowie Legacy-Schema-2-Backup-Wiederherstellung) oder den zweisprachigen lokalen 13-Tool-MCP-Server anzubinden (`grg mcp [--lang bilingual|zh|en]` und das kompatible `python -m steam_release_guard mcp`, beide auf 13 Tools & `0.8.2` mit 32-KiB-Inline-Budget und `grg_read_chunk`-Paginierung); benutzerdefinierte Godot-AES-Exporttemplate-Quellkompilierung bleibt über die kompatible Legacy-Python-Pipeline verfügbar. Vorkompilierte Binaries findest du unter [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), den Quellcode per [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) oder Git.
+**v0.8.3 · Zero-Python-Einzelbinary für alle fünf Engines (`grg`) + Zweisprachige Offline-Konsole + Zweisprachiger Fünf-Engine-AI-Skill (17 Dateien) + Zweisprachiger lokaler 13-Tool-MCP-Server (kontextsichere 32-KiB-Paginierung, Go- & Python-Parität).** Lade ein einziges natives Binary herunter (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, ohne Python oder externe DLLs), um die dunkle Offline-Web-UI (`127.0.0.1` Loopback-only, CSRF-Token-Schutz, sofortiger ZH/EN-Wechsel, 5 Arbeitsbereiche für alle fünf Engines) zu starten, vollständige CLI-Workflows auszuführen (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** inkl. Standardpfad `<project>/build/<target>`, **GameMaker `gamemaker scan`**, Shannon-Entropie-Secret- & Build-Hygiene-Audits mit `recon_exposure`-Übersicht, `build-script`, `audit --report-dir` sowie Legacy-Schema-2-Backup-Wiederherstellung) oder den zweisprachigen lokalen 13-Tool-MCP-Server anzubinden (`grg mcp [--lang bilingual|zh|en]` und das kompatible `python -m steam_release_guard mcp`, beide auf 13 Tools & `0.8.3` mit 32-KiB-Inline-Budget und `grg_read_chunk`-Paginierung); benutzerdefinierte Godot-AES-Exporttemplate-Quellkompilierung bleibt über die kompatible Legacy-Python-Pipeline verfügbar. Vorkompilierte Binaries findest du unter [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), den Quellcode per [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) oder Git.
 
 [Anti-RE-Architektur](#anti-re) · [Schnellstart](#quick-start) · [Skill installieren](#ai-skill) · [Lokaler MCP-Server](#local-mcp) · [Funktionen & Status](#advanced) · [Sicherheitsgrenzen](#boundaries) · [Nachweise](#validation)
 
@@ -25,10 +25,28 @@
 |---|---|
 | **1. Engine-Release-Toolkit (Zero-Python `grg` + Legacy-Python-CLI/GUI)** | Backups, Wiederherstellung, Konfigurationsanpassung, Symbol-Staging, Audits und Rollback für Unity 6 & Unreal 5; **nativer Schutz für Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim-0.4.0-Symbolobfuskierung, PCK v3/v4, externe versionierte Ed25519-Signatur/Verifizierung und Handle-gesperrter Verify-then-Launch; Legacy-Python behält benutzerdefinierte 3D-AES-256-Template-Kompilierung und den 57-KB-C-Launcher). |
 | **2. Zweisprachiger Standalone-AI-Skill für fünf Engines** | Einordner-[Skill-ZIP](../../downloads/game-release-guard-skill.zip) (17 Dateien, ohne Python, vollständige `SKILL.md` / `SKILL.en.md` + zweisprachige Leitfäden für alle 5 Engines) für mehrsprachige sichere Entwicklung, Nur-Lese-Prüfung und autorisierte Härtung. |
-| **3. Abhängigkeitsfreier zweisprachiger lokaler MCP-Server (13 Tools)** | Natives `grg mcp [--lang bilingual\|zh\|en]` (ohne Python) und kompatibles `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]`, beide auf 13 Tools & `0.8.2`, standardmäßig mit EN/ZH-Beschreibungen (11 Nur-Lese-Tools mit 32-KiB-Inline-Budget und `grg_read_chunk`-LRU-Sitzungspaginierung + 2 doppelt abgesicherte Schreib-Tools `dry_run=false` + `confirm=true`). |
+| **3. Abhängigkeitsfreier zweisprachiger lokaler MCP-Server (13 Tools)** | Natives `grg mcp [--lang bilingual\|zh\|en]` (ohne Python) und kompatibles `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]`, beide auf 13 Tools & `0.8.3`, standardmäßig mit EN/ZH-Beschreibungen (11 Nur-Lese-Tools mit 32-KiB-Inline-Budget und `grg_read_chunk`-LRU-Sitzungspaginierung + 2 doppelt abgesicherte Schreib-Tools `dry_run=false` + `confirm=true`). |
 | **Cocos Creator & GameMaker: Nativer Nur-Lese-Audit + Skill** | Natives `grg cocos scan` / `grg gamemaker scan` und MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator-Version, `cc/env`, `script-backup`-Leaks, Native-JSC/Web-Grenze, `.yyp`, `Included Files` sowie `data.win`-IFF-VM/YYC-Prüfungen) plus AI-Skill-Leitfaden; kein lokaler automatischer Verschlüsseler. |
 
 **Jede Linie lässt sich einzeln oder kombiniert nutzen.** Der AI-Skill und das Einzelbinary `grg` (CLI / Offline-Web-UI / MCP) benötigen kein Python; das kompatible Legacy-Python-Toolkit benötigt Python 3.10+.
+
+<a id="deployment-profiles"></a>
+## Einzelspieler Offline (`--profile offline`, Standard) vs Mehrspieler Mit Server (`--profile online`)
+
+Game Release Guard trennt **reine lokale Einzelspieler-Spiele** und **Mehrspieler-/Server-Spiele** durchgehend in der Go-CLI, Python-CLI, der Offline-Web-UI (`grg ui`) und im lokalen Offline-stdio-MCP (`profile`-Parameter):
+
+| Bereitstellungsprofil | Option (Alias `--mode`) | Zielarchitektur | Prüfungen & Leitlinien |
+|---|---|---|---|
+| **Einzelspieler / Offline** *(Standard)* | `--profile offline` | 100% lokales Einzelspieler-Spiel (kein Server nötig) | Lokale Build-Härtung: entfernt `.pdb`/`.map`/Inline-Source-Maps, prüft High-Entropy-Geheimnisse, hält Signaturschlüssel außerhalb des Pakets, nutzt zufällige Build-Seeds, gezielte Verschleierung/Verschlüsselung und treiberlose OS-Dateisperren; meldet vergessene `localhost`/`127.0.0.1`/Staging-URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Empfiehlt niemals, Einzelspieler-Logik auf einen Server auszulagern. |
+| **Mehrspieler / Mit Server** | `--profile online` | Online-, Koop-, Live-Service- oder Backend-Spiele | Führt alle lokalen Prüfungen aus **plus** blockiert unverschlüsselte Nicht-Localhost-`http://`/`ws://`-Endpunkte (`ONLINE_CLEARTEXT_ENDPOINT`) sowie TLS-Prüfungsumgehungen (`ONLINE_INSECURE_TLS`), meldet Admin-/Service-Schlüssel oder `.env`-Dateien im Client (`ONLINE_CLIENT_AUTHORITY_RISK`) und liefert eine **Client-vs-Server-Grenzcheckliste**. |
+
+```shell
+# Standard-Audit für reine Einzelspieler-Builds (kein Server nötig):
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+
+# Explizites Mehrspieler-/Server-Audit (TLS, Klartext und Client-Server-Grenze):
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+```
 
 <a id="anti-re"></a>
 ## Wie wir gegen Reverse Engineering (RE) verteidigen
@@ -151,7 +169,7 @@ Das ZIP enthält den zweisprachigen Kern-Skill (`SKILL.md` / `SKILL.en.md`), zwe
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## Lokaler MCP-Server (Abhängigkeitsfreie Standardbibliothek)
+## Lokales Offline-stdio-MCP (Abhängigkeitsfreie Standardbibliothek, kein Remote-Server)
 
 Wenn MCP-Clients wie Claude Desktop, Cursor, Antigravity oder Codex **lokale Prüf- und Backup-Tools direkt aufrufen** sollen — ganz ohne Drittanbieterpakete — starte:
 
@@ -227,7 +245,7 @@ Erweiterte Operationen erfordern explizite `advanced`-Befehle; die Basisanpassun
 
 **Konfiguration ≠ Build-Artefakte ≠ Laufzeitverhalten.** Exit-Code 0, Dateierweiterungen, Shipping, IL2CPP, Kompression oder Indexverschlüsselung sind kein Beweis für Unknackbarkeit. `REVIEW` / `NOT_VERIFIED` werden niemals zu PASS. `RECORDED_PASS` verknüpft lediglich eine Deklaration mit Nachweisdateien und ersetzt keine unabhängige Laufzeitabnahme.
 
-- Dies ist kein Anti-Cheat, kein Asset-Verschlüsselungs-Wrapper und keine Anti-Piraterie-Garantie. Wichtige Transaktionen, Belohnungen, Berechtigungen und Abrechnungen müssen serverseitig vertrauenswürdig validiert werden; Client-Geheimnisse lassen sich analysieren.
+- **Einzelspieler-Offline-Standard vs Mehrspieler-Grenze**: `grg` richtet sich standardmäßig an **100% lokale Offline-Einzelspieler-Builds (kein Spieleserver erforderlich)** mit Fokus auf Build-Hygiene, externe Signaturschlüssel, gezielte Verschleierung/Verschlüsselung und treiberlose OS-Dateisperren. Erst bei explizitem `--profile online` werden Client-Server-Grenz- und TLS-Prüfungen aktiviert (wichtige Transaktionen, Belohnungen, Berechtigungen und Abrechnungen gehören auf einen vertrauenswürdigen Server). Dies ist kein Anti-Cheat, kein universeller Asset-Verschlüsseler und keine Anti-Piraterie-Garantie.
 - Lokale Vorgänge laden keine Projekte hoch. Prüfe Datenrichtlinien von Cloud-KIs sowie Drittanbieter-Engines/Plugins gesondert. Der Skill ist weder Offline-Isolation noch Berechtigungs-Sandbox.
 - **Steam DRM ist eine ausdrückliche Ausnahme**: `scripts/Invoke-SteamDrm.ps1` lädt die EXE zu Valve hoch und erfordert explizite Freigabe plus `-AcknowledgeExecutableUpload`. Die Original-EXE bleibt erhalten; es erfolgt kein Depot-Upload und keine Veröffentlichung. Online-/Offline-Verhalten und eine frische Test-Branch-Installation müssen weiterhin getestet werden.
 - Halte Backups, Logs, Berichte, Mappings, Symbole und Crypto.json privat und außerhalb des Depots. Backups sind im Ruhezustand nicht verschlüsselt. Berichte enthalten keine Schlüsselwerte, doch auch Pfade können vertraulich sein.
