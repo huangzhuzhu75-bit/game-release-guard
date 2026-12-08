@@ -2,22 +2,54 @@
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
 
+# Game Release Guard (`grg`)
+
+**Stop 10-second one-click unpacking and reverse engineering before you ship on Steam.**
+
+A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 13-tool local MCP server for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. Zero runtime injection, zero game bloat.
+
+[![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![Binary Size](https://img.shields.io/badge/Size-7--8%20MB%20Offline-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![MCP Server](https://img.shields.io/badge/MCP-13%20Local%20Tools-7c3aed?style=flat-square)](#local-mcp-server)
+[![Release](https://img.shields.io/badge/Version-v0.8.2-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![Engines](https://img.shields.io/badge/Engines-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#why-game-release-guard-in-30-seconds)
+[![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
+[![MIT](https://img.shields.io/badge/license-MIT-71869b?style=flat-square)](LICENSE)
+
+<br />
+
+![Before vs After hardening with Game Release Guard](docs/assets/grg-before-after-split-en.gif)
+
+*Left: default build stripped by one-click unpackers in milliseconds. Right: hardened with `grg` before release.*
+
 </div>
 
-![Game Release Guard — Protect your game. From day one.](docs/assets/hero.svg)
+[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp-server) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
 
-<h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protect your game. From day one.</strong><br/>从开发第一天开始，保护你的游戏。</p>
-<p align="center">Three-part release protection for Unity, Unreal, Godot, Cocos Creator and GameMaker: <strong>Local CLI/GUI Toolkit + Five-Engine AI Skill + Zero-Dependency Local MCP Server</strong>.</p>
+---
 
-[![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
-[![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
+## Why Game Release Guard in 30 Seconds
 
-**v0.8.2 · All Five Engines Zero-Python Single Binary (`grg`) + Bilingual Offline Local Console + Bilingual Five-Engine AI Skill (17 Files) + 13-Tool Bilingual Local MCP (32 KiB Context-Safe Pagination, Go & Python Parity).** Download one native binary (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, no Python or external DLLs needed) to launch the dark offline Web UI (`127.0.0.1` loopback-only, CSRF token protection, instant ZH/EN switch, 5 workspaces covering all five engines), run full CLI workflows (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** supporting default `<project>/build/<target>`, **GameMaker `gamemaker scan`**, Shannon-entropy secret & build-hygiene audits with `recon_exposure` summaries, `build-script`, `audit --report-dir`, and legacy schema-2 backup restore), or connect the 13-tool bilingual local MCP server (`grg mcp [--lang bilingual|zh|en]` and compatible `python -m steam_release_guard mcp` both at 13 tools & `0.8.2` with a 32 KiB inline delivery budget and `grg_read_chunk` pagination); custom Godot AES export-template source compilation remains provided via the compatible legacy Python pipeline. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+Most indie builds ship completely exposed. Anyone with a free unpacker can dump your scripts, source maps, and game assets in seconds.
 
-[Anti-RE Architecture](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local MCP Server](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Evidence](#validation)
+`grg` runs as a final pre-release gate on your local machine or CI pipeline. It audits leaks, strips exposed debug artifacts, and hardens engine packages without touching your gameplay code.
+
+### Measured Results Across Real Builds
+
+| Engine | Unprotected Build (Measured) | After `grg` Hardening (Measured) | Overhead |
+|---|---|---|---|
+| **Unity 6** | Stripped clean in **2.83 ms** | One-click unpackers blocked | **`+15.7 KB (+0.17%)`** on `global-metadata.dat` / **`+65 KB (+0.21%)`** on `GameAssembly.dll` |
+| **Cocos 3.8.8** | **895** source files recovered in **398.67 ms** | `.map` leaks wiped, automated recovery neutralized | **`0%`** (smaller build) |
+| **Godot 4.7.2** | Plain symbols and raw `.pck` archives exposed | **177** symbols renamed, **14** PCK packs encrypted, **23/23** tampered packs blocked | Negligible, zero runtime bloat |
+
+> **Other two engines (Honest Status):** **GameMaker (`2024.14.4.222`)** real `.yyp` project read-only scanning and synthetic `data.win` IFF VM/YYC checks are verified (live IDE `data.win` compilation requires an authenticated GameMaker login; no local automated encryptor). **Unreal Engine 5 (`5.x`)** static Pak/IoStore schema-2 config rules, key preservation, fail-closed checks, and rollback are verified in automated tests (real UE5 engine packaging and encryption remain `NOT_VERIFIED` and open to community verification).
+
+### Built for Real Release Workflows
+
+- **No Python required**: Download a single 7-8 MB native binary (Windows, macOS Apple Silicon & Intel, Linux) and run `grg` immediately from CLI, local Web UI, or MCP.
+- **100% offline by default**: Your game builds, keys, and symbols never leave your machine. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+- **Zero game bloat**: No heavy third-party runtime SDKs bundled into your shipping game.
+- **Honest security boundary**: No client-side tool can guarantee unbreakable protection against a dedicated human reverse engineer. `grg` is designed to eliminate low-effort leaks and break automated 10-second unpacking tools before launch day.
 
 ## Core capabilities (Three Delivery Lines)
 
@@ -31,16 +63,16 @@
 **Use any line standalone or together.** The AI Skill and single-binary `grg` (CLI / offline Web UI / MCP) require zero Python; the compatible legacy Python toolkit requires Python 3.10+.
 
 <a id="anti-re"></a>
-## How We Defend Against Reverse Engineering (RE)
+## How We Defend Against Reverse Engineering
 
-Starting from the four most common reverse-engineering and leak vectors, Game Release Guard applies **four offline defense-in-depth layers** across five game engines to raise decompilation, extraction, symbol/key leak, and tampering costs — while keeping security boundaries transparent:
+Starting from the four most common reverse engineering and leak vectors, Game Release Guard applies **four offline defense-in-depth layers** across five game engines to raise decompilation, extraction, symbol/key leak, and tampering costs while keeping security boundaries transparent:
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
+![Game Release Guard Reverse Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>Detailed 5-Engine Defense &amp; Security Boundary Mindmap (Crisp Vector SVG, click to collapse)</strong></summary>
 
-![Game Release Guard Anti-Reverse-Engineering Defense Map](docs/assets/anti-re-mindmap-en.svg)
+![Game Release Guard Reverse Engineering Defense Map](docs/assets/anti-re-mindmap-en.svg)
 
 </details>
 
@@ -151,31 +183,46 @@ The ZIP contains the bilingual core Skill (`SKILL.md` / `SKILL.en.md`), bilingua
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [Example prompts](skills/game-release-guard/EXAMPLES.en.md)
 
 <a id="local-mcp"></a>
-## Local MCP Server (Zero-Dependency Stdlib)
+## Local MCP Server
 
-If you want MCP clients such as Claude Desktop, Cursor, Antigravity, or Codex to **invoke local inspection and backup tools directly** with zero third-party packages, run:
+`grg` ships with a built-in **13-tool offline MCP server** so your AI coding assistant (Claude Desktop, Cursor, Windsurf, Antigravity, Codex, or any MCP-compatible client) can audit builds, inspect leak reports, and run release checks locally without uploading your game files.
 
-```shell
-python -m steam_release_guard mcp
+### Quick Start (Recommended, Zero-Python)
+
+Start the local MCP server directly from the native binary:
+
+```bash
+grg mcp
 ```
 
-- **Protocol**: Standard JSON-RPC 2.0 over stdio (supports both newline-delimited `jsonl` and `Content-Length` framing, MCP `2024-11-05` & `2025-03-26`, `2025-03-26` JSON-RPC batching, and top-level JSON-RPC protocol error `-32602` for unknown tools).
-- **13 local tools**: 11 read-only tools (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_backup_verify`, `grg_read_chunk`) + 2 consent-gated write tools (`grg_backup`, `grg_stage`, defaulting to `dry_run=true` and requiring both `dry_run=false` and `confirm=true` before writing).
-- **32 KiB inline budget & read-only host lock scope**: None of the 11 read-only tools modify inspected project/build files or create HTML/JSON report files. Read-only responses exceeding 32 KiB (32,768 UTF-8 bytes) are retained in a bounded in-memory session LRU cache (max 16 entries) and return a compact wrapper with `chunk_id` so callers can page through full evidence via `grg_read_chunk` without overflowing context windows (responses ≤ 32 KiB are unchanged). To prevent dirty reads during concurrent writes, `grg_audit` acquires the 0-byte host cooperative lock file `writer.lock` inside `SRG_LOCK_DIRECTORY` (default `<temp>/steam-release-guard-locks`) on first use.
-- **Safety boundary**: Offline only, never triggers engine builds, never prints keys, and never edits global client configs automatically.
-
-Example MCP client config (recommended: point directly to the **zero-Python single binary `grg`**; `python -B -m steam_release_guard mcp` also remains supported):
+Or add `grg` to your MCP client configuration (for example, `claude_desktop_config.json` or `.cursor/mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "game-release-guard": {
-      "command": "D:/path/to/grg-windows-amd64.exe",
+      "command": "grg",
       "args": ["mcp"]
     }
   }
 }
 ```
+
+- **Protocol**: Standard JSON-RPC 2.0 over stdio (supports both newline-delimited `jsonl` and `Content-Length` framing, MCP `2024-11-05` & `2025-03-26`, `2025-03-26` JSON-RPC batching, and top-level JSON-RPC protocol error `-32602` for unknown tools).
+- **13 local tools**: 11 read-only tools (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_backup_verify`, `grg_read_chunk`) + 2 consent-gated write tools (`grg_backup`, `grg_stage`, defaulting to `dry_run=true` and requiring both `dry_run=false` and `confirm=true` before writing).
+- **Context-safe paging & read-only lock scope**: None of the 11 read-only tools modify inspected project/build files or create HTML/JSON report files. Responses larger than 32 KiB automatically page through `grg_read_chunk` so large project scans never overflow client context windows. To prevent dirty reads during concurrent writes, `grg_audit` acquires the 0-byte host cooperative lock file `writer.lock` inside `SRG_LOCK_DIRECTORY` (default `<temp>/steam-release-guard-locks`) on first use.
+- **Safety boundary**: Offline only, never triggers engine builds, never prints keys, and never edits global client configs automatically.
+
+<details>
+<summary>Alternative: Running from a Python source installation</summary>
+
+If you installed the package from Python source for local development instead of using the native binary, you can still start the MCP server with:
+
+```bash
+python -m steam_release_guard mcp
+```
+
+</details>
 
 ## Unity capabilities
 
@@ -272,6 +319,20 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 [MIT](LICENSE), including commercial use. Third-party engines, SDKs and protectors retain their own license terms. This repository does not distribute commercial protectors or engine binaries. [Source records](docs/SOURCES.md)
 
 Unity, Unreal and Steam are trademarks of their respective owners. This project is not affiliated with or endorsed by them.
+
+## Roadmap & Community
+
+`game-release-guard` stays focused on fast, reliable pre-release protection for **Unity 6, Unreal 5, Godot 4, Cocos Creator, and GameMaker** games.
+
+Looking ahead, we are building our next-generation, full-stack open-source protection suite: **ShipArmor (SA)**. It extends the same offline-first, low-overhead philosophy beyond game engines to cover:
+
+- **Web, Electron, and WASM** applications
+- **Native desktop** binaries and **Mobile** builds
+- **AI models** and **MCP** workflows
+
+Want to share your engine setup, request a format, or follow ShipArmor (SA) as it takes shape? Join our open-source developer community:
+
+- **Discord**: [BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 
 ## Contributing and feedback
 

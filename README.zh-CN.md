@@ -2,22 +2,54 @@
 
 [English](README.md) · **简体中文** · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
 
+# Game Release Guard (`grg`)
+
+**在游戏上架前，拦住 10 秒一键解包与自动化反逆向。**
+
+面向 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的 7-8 MB 零 Python 离线 CLI、离线网页控制台、五引擎 AI Skill 及 13 工具本地 MCP 服务器。零运行时注入，零游戏体积膨胀。
+
+[![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![Binary Size](https://img.shields.io/badge/体积-7--8%20MB%20纯离线-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![MCP Server](https://img.shields.io/badge/MCP-13%20个本地工具-7c3aed?style=flat-square)](#本地-mcp-服务器)
+[![Release](https://img.shields.io/badge/版本-v0.8.2-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![Engines](https://img.shields.io/badge/引擎-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#30-秒看懂为什么用它)
+[![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
+[![MIT](https://img.shields.io/badge/license-MIT-71869b?style=flat-square)](LICENSE)
+
+<br />
+
+![使用 Game Release Guard 加固前后的实测对比](docs/assets/grg-before-after-split-en.gif)
+
+*左图：默认打包产物在毫秒级被一键解包器扒光。右图：发布前经 `grg` 加固后的拦截效果。*
+
 </div>
 
-![Game Release Guard — Protect your game. From day one.](docs/assets/hero.svg)
+[30 秒看懂](#30-秒看懂为什么用它) · [对抗逆向防线](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#本地-mcp-服务器) · [能力与状态](#advanced) · [安全边界](#boundaries) · [路线图与社区](#路线图与开源社区)
 
-<h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protect your game. From day one.</strong><br/>从开发第一天开始，保护你的游戏。</p>
-<p align="center">面向 Unity、Unreal、Godot、Cocos Creator 和 GameMaker 的三位一体游戏发布保护：<strong>本地 CLI/GUI 工具链 + 五引擎独立 AI Skill + 零依赖本地 MCP 服务器</strong>。</p>
+---
 
-[![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
-[![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](LICENSE)
+## 30 秒看懂为什么用它
 
-**v0.8.2 · 五引擎全覆盖零 Python 单文件原生版 (`grg`) + 中英双语离线控制台 + 中英双语五引擎 AI Skill（17 文件）+ 13 工具双语本地 MCP（32 KiB 防爆上下文分页，Go / Python 全对齐）。** 下载单个原生可执行文件（Windows / macOS Apple Silicon & Intel / Linux，仅 7–8 MB，无需安装 Python 或任何运行库/DLL）即可双击打开离线深色控制台（`127.0.0.1` 仅本机监听、CSRF 令牌校验、中/英即时切换、5 大工作区覆盖全部五大引擎）、运行全套 CLI（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支持默认 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香农熵密钥/发布卫生审计与 `recon_exposure` 暴露汇总、`build-script`、`audit --report-dir`、兼容旧版 schema 2 备份恢复）或接入 13 工具双语本地 MCP（`grg mcp [--lang bilingual|zh|en]` 与兼容 `python -m steam_release_guard mcp` 同为 13 工具与 `0.8.2`，内置 32 KiB 交付预算与 `grg_read_chunk` 会话分页）；自定义 Godot AES 导出模板源码编译仍通过兼容保留的 Python 流程提供。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
+绝大多数独立游戏在默认打包状态下几乎处于“裸奔”状态。任何人拿一个现成的免费解包工具，几秒内就能扒出你的脚本、源码映射表和核心资源。
 
-[对抗逆向架构](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地 MCP 服务器](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [验证证据](#validation)
+`grg` 充当你本地电脑或 CI 流水线里的最后一道发布闸门：自动排查敏感泄漏、清理暴露的调试映射，并对引擎包体完成加固，全程不侵入你的游戏业务代码。
+
+### 真实构建实测对照
+
+| 游戏引擎 | 未保护包体（实测） | 经 `grg` 加固后（实测） | 体积与性能代价 |
+|---|---|---|---|
+| **Unity 6** | **2.83 ms** 即可被扒光 | 拦住一键解包工具 | `global-metadata.dat` 仅增 **`+15.7 KB (+0.17%)`** / `GameAssembly.dll` 仅增 **`+65 KB (+0.21%)`** |
+| **Cocos 3.8.8** | **398.67 ms** 还原 **895** 份源码 | 清除 `.map` 泄漏，一键还原彻底失效 | **`0%`**（包体更小） |
+| **Godot 4.7.2** | 明文符号与裸露 `.pck` 可直接读取 | **177** 个符号改名 + **14** 个 PCK 加密 + **23/23** 篡改包全拦 | 几乎可忽略，零运行库膨胀 |
+
+> **其余两大引擎诚实状态**：**GameMaker (`2024.14.4.222`)** 已完成真实 `.yyp` 工程只读扫描实测与合成 `data.win` IFF VM/YYC 校验（实机 IDE 编译 `data.win` 需登录官方账号，不提供本地自动加密器）；**Unreal Engine 5 (`5.x`)** 已通过 Pak/IoStore schema 2 静态策略、密钥保留、无引擎 fail-closed 与回滚自动化测试（真实 UE5 引擎打包与加密实机仍标 `NOT_VERIFIED`，欢迎社区 UE 开发者参与复验）。
+
+### 为真实发版流程设计
+
+- **彻底免装 Python**：下载单个 7-8 MB 原生可执行文件（Windows、macOS Apple Silicon 与 Intel、Linux），开箱即跑 CLI、离线网页控制台与 MCP，不污染本机开发环境。
+- **默认纯离线运行**：所有游戏包体、密钥与符号表全程留在本地，不上传任何云端服务器。通过 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 获取预编译单文件，或从 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 获取源码。
+- **零游戏体积膨胀**：不往你的游戏成品里塞入笨重的第三方运行时 SDK。
+- **诚实的安全边界**：没有任何客户端方案能保证绝对防住顶级人工 reverse engineering。`grg` 的核心目标，是在发版前堵死低级源码泄漏，让 10 秒一键解包器和批量自动化工具直接失效。
 
 ## 核心功能（三条交付线）
 
@@ -31,11 +63,11 @@
 **三条线可按需单用或组合。** AI Skill 与单文件原生版 `grg`（CLI / 离线控制台 / MCP）均无需 Python；兼容 Python 工具链需要已有 Python 3.10+。
 
 <a id="anti-re"></a>
-## 我们如何对抗逆向工程（RE）
+## 我们如何对抗逆向工程
 
-从攻击者最常用的四类逆向与泄露手段出发，Game Release Guard 在本地离线通过**四层纵深防线**逐层提高反编译、解包提取、符号/密钥泄露与文件篡改的成本，并明确标出诚实安全边界（不做“不可破解”夸大宣传）：
+从攻击者最常用的四类 reverse engineering 与泄露手段出发，Game Release Guard 在本地离线通过**四层纵深防线**逐层提高反编译、解包提取、符号/密钥泄露与文件篡改的成本，并明确标出诚实安全边界（不做“不可破解”夸大宣传）：
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
+![Game Release Guard Reverse Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>五引擎防线与诚实安全边界详细思维导图（高清矢量 SVG，点击可收起）</strong></summary>
@@ -151,31 +183,46 @@ ZIP 包含中英双语核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引�
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [提示词示例](skills/game-release-guard/EXAMPLES.md)
 
 <a id="local-mcp"></a>
-## 本地 MCP 服务器（零依赖标准库）
+## 本地 MCP 服务器
 
-如果你希望 Claude Desktop、Cursor、Antigravity、Codex 等 MCP 客户端**直接调用本地审查与备份工具**，无需安装任何第三方依赖，直接运行：
+`grg` 内置了 **13 工具离线 MCP 服务器**。你可以直接将其接入 Claude Desktop、Cursor、Windsurf、Antigravity、Codex 或任意支持 MCP 协议的 AI 编程助手，让 AI 在本地完成发版前体检、泄漏审计与加固校验，全程无需上传游戏文件。
 
-```shell
-python -m steam_release_guard mcp
+### 快速启动（推荐，零 Python）
+
+使用原生可执行文件直接启动本地 MCP 服务：
+
+```bash
+grg mcp
 ```
 
-- **传输协议**：标准 JSON-RPC 2.0 stdio（支持换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`、`2025-03-26` JSON-RPC 批量请求与未知工具顶层 JSON-RPC 协议错误 `-32602`）。
-- **13 个本地工具**：11 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_backup_verify`、`grg_read_chunk`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。
-- **32 KiB 交付预算与只读宿主锁边界**：11 个只读工具均不修改受检工程/发布包，也不生成 HTML/JSON 报告文件；单次只读响应超过 32 KiB（32,768 UTF-8 字节）时自动保留在本次会话 LRU 内存缓存（上限 16 条）中并返回精简摘要与 `chunk_id`，调用 `grg_read_chunk` 按字节偏移分页读取完整结果，防止大工程扫描撑爆模型上下文（≤ 32 KiB 响应原样返回）。`grg_audit` 为防止并发写入造成脏读，会在宿主锁目录 `SRG_LOCK_DIRECTORY`（默认 `<temp>/steam-release-guard-locks`）首次调用时创建并持有 0 字节协作锁文件 `writer.lock`。
-- **安全约束**：不联网、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
-
-MCP 客户端配置示例（推荐直接填**零 Python 单文件 `grg`**；也可继续用 Python 版 `python -B -m steam_release_guard mcp`）：
+也可以直接将以下配置写入你的 MCP 客户端配置文件（例如 `claude_desktop_config.json` 或 `.cursor/mcp.json`）：
 
 ```json
 {
   "mcpServers": {
     "game-release-guard": {
-      "command": "D:/path/to/grg-windows-amd64.exe",
+      "command": "grg",
       "args": ["mcp"]
     }
   }
 }
 ```
+
+- **传输协议**：标准 JSON-RPC 2.0 stdio（支持换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`、`2025-03-26` JSON-RPC 批量请求与未知工具顶层 JSON-RPC 协议错误 `-32602`）。
+- **13 个本地工具**：11 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_backup_verify`、`grg_read_chunk`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。
+- **分页防爆上下文与只读宿主锁边界**：11 个只读工具均不修改受检工程/发布包，也不生成 HTML/JSON 报告文件；单次只读响应超过 32 KiB 时自动通过 `grg_read_chunk` 分页读取完整结果，防止大工程扫描撑爆模型上下文。`grg_audit` 为防止并发写入造成脏读，会在宿主锁目录 `SRG_LOCK_DIRECTORY`（默认 `<temp>/steam-release-guard-locks`）首次调用时创建并持有 0 字节协作锁文件 `writer.lock`。
+- **安全约束**：不联网、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
+
+<details>
+<summary>备选方案：从 Python 源码环境启动</summary>
+
+如果你是为了参与源码开发、通过 Python 环境安装的套件（而非下载原生二进制文件），仍可使用旧命令启动 MCP 服务：
+
+```bash
+python -m steam_release_guard mcp
+```
+
+</details>
 
 ## Unity 功能
 
@@ -272,6 +319,20 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 [MIT](LICENSE)，可用于商业项目；第三方引擎、SDK、保护器仍适用各自许可证。本仓库不分发商业保护器或引擎二进制。[来源记录](docs/SOURCES.md)
 
 Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或背书关系。
+
+## 路线图与开源社区
+
+`game-release-guard` 将持续深耕 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的游戏发版前防护，把单引擎实测与零负担体验做到极致。
+
+面向更广泛的交付场景，我们正在推进下一代全软件栈开源护甲：**ShipArmor (SA)**。它会把同样的纯离线、低开销工程理念延伸至游戏之外，逐步覆盖：
+
+- **Web、Electron 与 WASM** 应用
+- **原生桌面端（Native）** 与 **移动端（Mobile）** 构建产物
+- **AI 模型（AI Models）** 与 **MCP** 工具链
+
+欢迎加入我们的开源开发者社区，交流发版防逆向经验、提交引擎适配需求，或第一时间跟进 ShipArmor (SA) 的进展：
+
+- **Discord 社区**：[BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 
 ## 贡献与反馈
 
