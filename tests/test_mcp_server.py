@@ -41,7 +41,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.4")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.5")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}

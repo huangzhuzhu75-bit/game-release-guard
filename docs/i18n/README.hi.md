@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>पहले दिन से ही अपने गेम को सुरक्षित करें।</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 14-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 14-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 14 टूल व `0.8.4` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
+**v0.8.5 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 14-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 14-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 14 टूल व `0.8.5` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
 
 [Anti-RE आर्किटेक्चर](#anti-re) · [त्वरित शुरुआत](#quick-start) · [Skill इंस्टॉल करें](#ai-skill) · [लोकल MCP सर्वर](#local-mcp) · [क्षमताएँ और स्थिति](#advanced) · [सुरक्षा सीमाएँ](#boundaries) · [सत्यापन साक्ष्य](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **1. इंजन रिलीज़ टूलकिट (ज़ीरो-Python `grg` + लेगेसी Python CLI/GUI)** | Unity 6 और Unreal 5 बैकअप, रीस्टोर, कॉन्फ़िग अनुकूलन, सिंबल स्टेजिंग, ऑडिट और रोलबैक; **Godot 4.6.3 / 4.7.2 नेटिव सुरक्षा** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 सिंबल ऑब्फ़स्केशन, PCK v3/v4, बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन और हैंडल-लॉक सत्यापन के बाद लॉन्च; लेगेसी Python कस्टम 3D AES-256 टेम्पलेट कंपाइलेशन और 57 KB C लॉन्चर को बनाए रखता है)। |
 | **2. द्विभाषी पाँच-इंजन स्टैंडअलोन AI Skill** | सिंगल-फ़ोल्डर [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 फ़ाइलें, बिना Python, पूर्ण `SKILL.md` / `SKILL.en.md` + सभी 5 इंजनों के द्विभाषी गाइड) जो बहुभाषी सुरक्षित विकास, रीड-ओनली समीक्षा और अधिकृत हार्डनिंग को कवर करता है। |
-| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (14 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 14 टूल व `0.8.4` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
+| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (14 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 14 टूल व `0.8.5` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
 | **Cocos Creator & GameMaker नेटिव रीड-ओनली ऑडिट + Skill** | नेटिव `grg cocos scan` / `grg gamemaker scan` और MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator वर्ज़न, `cc/env`, `script-backup` लीक, Native JSC/Web सीमा, `.yyp`, `Included Files`, और `data.win` IFF VM/YYC जाँच) + AI Skill मार्गदर्शन; कोई लोकल स्वचालित एन्क्रिप्टर शामिल नहीं। |
 
 **किसी भी लाइन को अकेले या एक साथ उपयोग करें।** AI Skill और सिंगल-बाइनरी `grg` (CLI / ऑफ़लाइन Web UI / MCP) के लिए Python की आवश्यकता नहीं है; संगत लेगेसी Python टूलकिट के लिए Python 3.10+ आवश्यक है।
 
-<a id="deployment-profiles"></a>
-## v0.8.4 में नया: अपडेट और पैच डिटेक्शन + वन-क्लिक ऑटो-डिटेक्ट (`--profile auto`, डिफ़ॉल्ट)
+<a id="setup-ai"></a>
+## v0.8.5 में नया: वन-क्लिक AI असिस्टेंट सेटअप (`grg setup-ai`) + 9-भाषा ऑटो-ट्रिगर Skill
 
-`v0.8.4` 100% डिफ़ॉल्ट ऑफ़लाइन और ज़ीरो-टेलीमेट्री सिद्धांत बनाए रखते हुए अपडेट और पैच डिटेक्शन की 3 परतें जोड़ता है:
+केवल एक `grg` बाइनरी से **Claude Code, Cursor, OpenAI Codex और Antigravity / OpenClaw (`~/.agents`)** को एक कमांड में जोड़ें (सभी 17 Skill फाइलें सीधे बाइनरी में एम्बेडेड हैं, अतिरिक्त ZIP डाउनलोड की जरूरत नहीं):
+- **9 भाषाओं में नेचुरल ऑटो-ट्रिगर (`SKILL.md`)**: Steam या itch लॉन्च से पहले बिल्ड हार्डनिंग, ऑब्फस्केशन या `.pdb`/`.map` हटाने के लिए अंग्रेजी, चीनी, जापानी, कोरियाई, स्पेनिश, फ्रेंच, जर्मन, पुर्तगाली या रूसी में पूछने पर स्वतः सक्रिय होता है।
+- **डिफॉल्ट रूप से 100% रीड-ओनली प्रीव्यू (`--apply` स्पष्ट रूप से)**: `grg setup-ai` डिफॉल्ट रूप से 0 फाइलों को बदलता है; `--apply` चलाने पर टाइमस्टैम्प `.bak` बैकअप बनाकर केवल `"game-release-guard"` लोकल ऑफलाइन stdio MCP एंट्री को सुरक्षित रूप से मर्ज करता है (`grg ui` के **AI Setup** टैब में भी उपलब्ध)।
+
+```shell
+./grg setup-ai          # 100% रीड-ओनली प्रीव्यू (0 फाइलें बदली गईं)
+./grg setup-ai --apply  # एम्बेडेड Skill इंस्टॉल करें और .bak बैकअप के साथ लोकल ऑफलाइन stdio MCP मर्ज करें
+```
+
+<a id="deployment-profiles"></a>
+## v0.8.5 में नया: अपडेट और पैच डिटेक्शन + वन-क्लिक ऑटो-डिटेक्ट (`--profile auto`, डिफ़ॉल्ट)
+
+`v0.8.5` 100% डिफ़ॉल्ट ऑफ़लाइन और ज़ीरो-टेलीमेट्री सिद्धांत बनाए रखते हुए अपडेट और पैच डिटेक्शन की 3 परतें जोड़ता है:
 - **ऑप्ट-इन सेल्फ़-अपडेट जाँच (`grg update-check` + Web UI "Check Updates" बटन)**: स्टार्टअप पर कभी नेटवर्क कॉल नहीं करता। केवल स्पष्ट अनुरोध पर GitHub Releases API (5 सेकंड टाइमआउट, `HTTP_PROXY`/`HTTPS_PROXY` समर्थन) जांचकर `UP_TO_DATE`, `UPDATE_AVAILABLE` या `OFFLINE` लौटाता है।
 - **100% ऑफ़लाइन बिल्ड पैच डिफ़ (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI और लोकल ऑफ़लाइन stdio MCP `grg_patch_check`)**: SHA-256 से नए पैच बिल्ड की तुलना पिछले डायरेक्टरी या मैनिफ़ेस्ट JSON से करता है, जोड़ी/बदली/हटाई गई फ़ाइलें, बाइट अंतर और `re_seal_required` बताता है तथा पैच में आए नए `.pdb`/`.map`/`.env`/प्राइवेट कुंजी/हाई-एंट्रॉपी लीक रोकता है।
 - **गेम पैच / हॉट-अपडेट चैनल पहचान (`--profile auto` के अंदर)**: `project.manifest`, `version.manifest`, `hot-update`, `Addressables` रिमोट कैटलॉग, `AssetBundle` रिमोट URL, `PatchDownloader` और `SteamAutoUpdate` को पहचानकर `update_channel_detected: true` तथा HTTPS + Ed25519 सत्यापन सलाह देता है।
@@ -60,9 +72,9 @@ Game Release Guard अब Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg
 <a id="anti-re"></a>
 ## हम रिवर्स इंजीनियरिंग (RE) से कैसे बचाव करते हैं
 
-सबसे आम चार रिवर्स-इंजीनियरिंग और लीक वेक्टर से शुरू करते हुए, Game Release Guard पाँच गेम इंजनों में लोकल और ऑफ़लाइन **चार स्तरीय डिफ़ेंस-इन-डेप्थ परतें** लागू करता है ताकि डीकंपाइलेशन, एक्सट्रैक्शन, सिंबल/की लीक और छेड़छाड़ की लागत बढ़ाई जा सके — और साथ ही सुरक्षा सीमाएँ पूरी तरह पारदर्शी रहें:
+सबसे आम चार रिवर्स-इंजीनियरिंग और लीक वेक्टर से शुरू करते हुए, Game Release Guard पाँच गेम इंजनों में लोकल और ऑफ़लाइन **चार स्तरीय डिफ़ेंस-इन-डेप्थ परतें** लागू करता है ताकि डीकंपाइलेशन, एक्सट्रैक्शन, सिंबल/की लीक और छेड़छाड़ की लागत बढ़ाई जा सके  -  और साथ ही सुरक्षा सीमाएँ पूरी तरह पारदर्शी रहें:
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>5-इंजन सुरक्षा और ईमानदार सीमाओं का विस्तृत माइंडमैप (स्पष्ट वेक्टर SVG, बंद करने के लिए क्लिक करें)</strong></summary>
@@ -128,7 +140,7 @@ python -m steam_release_guard advanced --help
 
 `BACKUP_ID` को बैकअप द्वारा लौटाए गए वास्तविक फ़ोल्डर नाम से बदलें। रीस्टोर लक्ष्य पहले से मौजूद नहीं होना चाहिए। `stage` की तीनों डायरेक्टरी आपस में ओवरलैप नहीं होनी चाहिए; रिलीज़ व प्राइवेट सिंबल लक्ष्य नए या खाली होने चाहिए। `audit` **`--json` के साथ भी HTML/JSON रिपोर्ट लिखता है**; डिफ़ॉल्ट रीड-ओनली AI समीक्षा को इसे स्वतः नहीं चलाना चाहिए। बिल्ड स्क्रिप्ट केवल जनरेट होती है, निष्पादित नहीं होती। मौजूदा CLI, GUI, रिपोर्ट और रोलबैक प्रवेश बिंदु उपलब्ध रहते हैं।
 
-[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [पैकेज जाँच](../../workflows/security-audit.md) · [रोलबैक और क्लीनअप](../../workflows/rollback.md) — विस्तृत वर्कफ़्लो वर्तमान में चीनी भाषा में हैं।
+[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [पैकेज जाँच](../../workflows/security-audit.md) · [रोलबैक और क्लीनअप](../../workflows/rollback.md)  -  विस्तृत वर्कफ़्लो वर्तमान में चीनी भाषा में हैं।
 </details>
 
 <a id="ai-skill"></a>
@@ -238,7 +250,7 @@ MCP क्लाइंट कॉन्फ़िग उदाहरण (अनु
 |---|---|---|
 | बैकअप, ट्रांज़ैक्शन, रोलबैक, CLI / GUI | **Implemented · Tested**: सिंथेटिक प्रोजेक्ट, विफलता रिकवरी, वास्तविक Tk कॉलबैक; वास्तविक Unity 6 बैकअप/रीस्टोर/रोलबैक सत्यापित | पावर लॉस, बाहरी डिपेंडेंसी या क्रॉस-होस्ट रिकवरी की गारंटी नहीं |
 | लोकल द्विभाषी MCP सर्वर (Go & Python, 14 टूल) | **Implemented · Tested**: JSON-RPC 2.0 `jsonl` और `Content-Length`, सभी 14 टूल (`grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` सहित), 32 KiB इनलाइन बजट + 16-एंट्री LRU सेशन पेजिनेशन, `--lang bilingual/zh/en` विवरण, सहमति-गेट अस्वीकृति व छेड़छाड़ पहचान | कभी ग्लोबल क्लाइंट कॉन्फ़िग नहीं बदलता; कोई स्वचालित इंजन बिल्ड या नेटवर्क अपलोड नहीं |
-| Godot 4.6.3 / 4.7.2 प्रोग्राम-ओनली सुरक्षा (नेटिव `grg` + लेगेसी M1–M3) | **Implemented · Tested**: वास्तविक 3D Godot 4.7.2 गेम पर ज़ीरो-Python `grg` सत्यापित — GDMaim 0.4.0 ऑब्फ़स्केशन (177 सिंबल रीनेम), बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन, और छेड़छाड़ अस्वीकृति के साथ ज़ीरो-DLL हैंडल-लॉक `grg godot launch`; लेगेसी Python M1–M3 5398/5398 नियम, AES-256 3D टेम्पलेट कंपाइलेशन, रॉ आर्ट/`.ctex`/`.import` बहिष्करण और 57 KB C लॉन्चर बनाए रखता है | **Not Verified**: कोल्ड-कैश फ़र्स्ट लॉन्च प्रदर्शन, वास्तविक एन्क्रिप्टेड PCK एक्सपोर्ट (ज़ीरो-Python पथ), गैर-Windows गेम रनटाइम; **अवशिष्ट जोखिम**: हैंडल लॉक हस्ताक्षरित फ़ाइलों को बदलने/हटाने/नाम बदलने से रोकते हैं, पर उपयोगकर्ता-लेखनीय फ़ोल्डर में नई फ़ाइलें बनने से नहीं (प्रोडक्शन को गैर-लेखनीय डायरेक्टरी में इंस्टॉल करें) |
+| Godot 4.6.3 / 4.7.2 प्रोग्राम-ओनली सुरक्षा (नेटिव `grg` + लेगेसी M1–M3) | **Implemented · Tested**: वास्तविक 3D Godot 4.7.2 गेम पर ज़ीरो-Python `grg` सत्यापित  -  GDMaim 0.4.0 ऑब्फ़स्केशन (177 सिंबल रीनेम), बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन, और छेड़छाड़ अस्वीकृति के साथ ज़ीरो-DLL हैंडल-लॉक `grg godot launch`; लेगेसी Python M1–M3 5398/5398 नियम, AES-256 3D टेम्पलेट कंपाइलेशन, रॉ आर्ट/`.ctex`/`.import` बहिष्करण और 57 KB C लॉन्चर बनाए रखता है | **Not Verified**: कोल्ड-कैश फ़र्स्ट लॉन्च प्रदर्शन, वास्तविक एन्क्रिप्टेड PCK एक्सपोर्ट (ज़ीरो-Python पथ), गैर-Windows गेम रनटाइम; **अवशिष्ट जोखिम**: हैंडल लॉक हस्ताक्षरित फ़ाइलों को बदलने/हटाने/नाम बदलने से रोकते हैं, पर उपयोगकर्ता-लेखनीय फ़ोल्डर में नई फ़ाइलें बनने से नहीं (प्रोडक्शन को गैर-लेखनीय डायरेक्टरी में इंस्टॉल करें) |
 | Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` एंड-टू-एंड | **Implemented · Tested**: लाइव Unity 6 (`6000.6.6f1`) **IL2CPP + Obfuz `4.0.0`** बिल्ड ने **`148/148` गेमप्ले स्मोक जाँच (`20,613` फ़्रेम, 18 स्क्रीनशॉट)** पास कीं, `4/4` चयनित बिज़नेस क्लास रीनेम हुए (`+0.17%` metadata / `+0.21%` DLL ओवरहेड), साथ ही `stage` सिंबल पृथक्करण, 3-केस छेड़छाड़ अस्वीकृति (`audit` / `unity-inspect` / `security-inspect` / `integrity`) और `rollback` | **ईमानदार सीमा**: रूढ़िवादी अलाउलिस्ट डिफ़ॉल्ट रूप से `applyToNestedTypes="0"` रखता है, जिससे C# Lambda क्लोज़र नेस्टेड टाइप (`<>c`/`<>c__DisplayClass*`) व उनके मेथड नाम `global-metadata.dat` में रहते हैं; **Not Implemented**: metadata एन्क्रिप्शन, स्ट्रिंग/कंट्रोल-फ़्लो ऑब्फ़स्केशन |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**: स्टैटिक व कॉन्फ़िग नियम सत्यापित (UE 5.6 schema-2 नीति, की संरक्षण, इंजन के बिना fail-closed, रोलबैक, MCP व Skill स्पेसिफ़िकेशन) | **Not Verified**: वास्तविक UE5 इंजन पैकेजिंग, एन्क्रिप्शन/साइनिंग, रिसोर्स लोड, DLC व पैच (समुदाय के UE डेवलपर्स से वास्तविक-इंजन सत्यापन योगदान का स्वागत है) |
 | A/B/C एसेट वर्गीकरण | **Implemented · Tested**: वर्गीकरण और लागत सुझाव | **Not Implemented**: स्वचालित चंकिंग, ग्रेड-वार एन्क्रिप्शन, लोडर रीराइट |

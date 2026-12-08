@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	Version        = "0.8.4"
+	Version        = "0.8.5"
 	StateDir       = ".steam-release-guard"
 	PackagingSec   = "/Script/UnrealEd.ProjectPackagingSettings"
 	CryptoSec      = "/Script/CryptoKeys.CryptoKeysSettings"

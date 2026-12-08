@@ -1,14 +1,20 @@
+---
+name: game-release-guard
+description: Protect, audit, obfuscate, strip .pdb/.map, and seal Unity, Unreal, Godot, Cocos Creator, and GameMaker builds before Steam or itch launch (anti-reverse-engineering, read-only default, always reply in user language). Triggers in 9 languages; (EN) harden/protect/obfuscate/anti-unpack/strip .pdb .map/seal game build; (中文) 游戏发版加固/防反编译/防解包/混淆/清pdb与map/Steam上架前检查; (日本語) ゲーム保護/難読化/逆コンパイル対策/デバッグ除去/Steam公開前チェック; (한국어) 게임 보안 강화/난독화/디컴파일 방지/pdb·map 제거/Steam 출시 전 점검; (ES) proteger/ofuscar/limpiar .pdb .map/sellar build antes de Steam o itch; (FR) protéger/obfusquer/nettoyer .pdb .map/durcir build avant Steam ou itch; (DE) Spiel-Build härten/obfuskieren/.pdb .map entfernen/schützen vor Steam-Release; (PT) proteger/ofuscar/remover .pdb .map/blindar build antes de Steam ou itch; (RU) защита/обфускация/очистка .pdb .map/проверка билда игры перед релизом Steam или itch.
+license: MIT
+---
+
 [简体中文](SKILL.md) | [English](SKILL.en.md)
 
-# Game Release Guard: Multi-Engine AI Skill (v0.8.4)
+# Game Release Guard: Multi-Engine AI Skill (v0.8.5)
 
 Protect your game. From day one.
 
-One core Skill plus five on-demand engine guides (available in both Chinese and English). Download the full `game-release-guard/` folder (including `engines/` and `LICENSE`). No Python or background service is required for the Skill alone. Operate only on projects the user owns or has authorization to work on.
+One core Skill plus five on-demand engine guides (available in both Chinese and English). Download the full `game-release-guard/` folder (including `engines/` and `LICENSE`), or run `grg setup-ai` from the single native binary (read-only preview by default; pass `--apply` to install the embedded Skill and merge local offline stdio MCP with `.bak` backups). No Python or background service is required for the Skill alone. Operate only on projects the user owns or has authorization to work on.
 
 ## Multilingual Response Rule
 
-- **Always respond in the user's language** (English, Chinese, Japanese, Korean, etc.) regardless of which guide file was loaded.
+- **Always respond in the user's language** (English, Chinese, Japanese, Korean, Spanish, French, German, Portuguese, Russian, etc.) regardless of which guide file was loaded.
 - Technical identifiers, file paths, command flags, and engine terms stay exact.
 
 ## Choose the Scenario First
@@ -63,18 +69,21 @@ Start from the user-specified project root to list files and read version eviden
 3. Implement minimal, reversible edits using official mechanisms or approved tools. Keep serialization fields, reflection entries, saves, and update contracts intact.
 4. Verify diffs, syntax, tests, and (when engine/toolchain is available and authorized) build in a fresh output directory and test runtime behavior. When engine build tools are unavailable, complete verified static hardening and clearly mark build/runtime as `NOT_VERIFIED`.
 
-## Optional Local Toolkit & Local Offline stdio MCP (`v0.8.4`)
+## Optional Local Toolkit & Local Offline stdio MCP (`v0.8.5`)
 
 The full repository provides two local tool paths alongside this standalone Skill, both supporting **One-Click Auto-Detect (`--profile auto`, default)** with **Game Patch / Hot-Update Channel Recognition**, manual override between **Single-Player / Offline (`--profile offline`, zero server required)** and **Multiplayer / With Server (`--profile online`, client + server boundary)**, **100% Offline Build Patch Diff (`patch-check`)**, and **Opt-in Self-Update Check (`update-check`)**:
 
-1. **Zero-Python Single Binary (`grg`, `v0.8.4`, Windows / macOS / Linux)**:
+1. **Zero-Python Single Binary (`grg`, `v0.8.5`, Windows / macOS / Linux)**:
    - Covers all **5 engines**: Unity 6 & Unreal 5 (`plan`/`audit`/`apply`/`rollback`/`backup`/`stage`/`build-script`/`advanced`), Godot 4.6.3/4.7.2 (`godot scan/plan/build/verify/launch/pck-inspect` with GDMaim 0.4.0 obfuscation, external versioned Ed25519 signing, and zero-DLL TOCTOU-locked launch), **Cocos Creator 3.x/4.x (`cocos scan`, supporting default `<project>/build/<target>`)**, and **GameMaker (`gamemaker scan`)**, plus Shannon-entropy secret screening, universal release hygiene checks, and `recon_exposure` summaries.
-   - **Update & Patch Detection (`v0.8.4`)**:
+   - **One-Click AI Assistant Setup (`v0.8.5`)**:
+     - `grg setup-ai [--client all|claude|cursor|codex|agents] [--home <dir>] [--json]`: 100% read-only dry-run preview by default (touches 0 files), detecting installed local AI clients (`~/.claude`, `~/.cursor`, `~/.codex`, `~/.agents`).
+     - `grg setup-ai --apply`: Installs the embedded 9-language Skill directly from the standalone `grg` binary (no extra ZIP download required), creates a timestamped `.bak` backup before editing any existing JSON/TOML config, and safely merges only the `"game-release-guard"` local offline stdio MCP entry without touching other user servers.
+   - **Update & Patch Detection**:
      - `grg update-check [--api-url <url>]`: Strictly opt-in tool self-update check (NEVER phones home on startup; checks GitHub Releases API only when explicitly invoked, 5s timeout, respects `HTTP_PROXY`/`HTTPS_PROXY`, returns `UP_TO_DATE` | `UPDATE_AVAILABLE` | `OFFLINE`).
      - `grg patch-check <new-dir> --baseline <prev-dir-or-manifest>`: 100% offline SHA-256 build patch diff against a prior build directory or manifest JSON, reporting added/modified/removed files, byte delta, `patch_detected` / `re_seal_required`, and blocking newly introduced `.pdb`/`.map`/`.env`/private key/high-entropy leaks inside the patch.
      - Hot-update & patch channel sniffing inside `--profile auto` (`project.manifest`, `version.manifest`, `hot-update`, `Addressables` remote catalogs, `AssetBundle` remote URLs, `PatchDownloader`, `SteamAutoUpdate` vs third-party updaters), setting `update_channel_detected: true` and advising HTTPS + Ed25519 patch verification.
-   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`, with 3-way Auto Detect / Single-Player / Multiplayer switcher, opt-in `Check Updates` button, and offline `Patch Diff` panel) and **14-tool local offline stdio MCP** (`grg mcp [--lang bilingual|zh|en]`, with a 32 KiB inline delivery budget and `grg_read_chunk` session pagination).
-2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.4`)**:
+   - Embedded bilingual (`中文` / `EN`) loopback-only Web UI (`grg ui`, with AI Setup panel, 3-way Auto Detect / Single-Player / Multiplayer switcher, opt-in `Check Updates` button, and offline `Patch Diff` panel) and **14-tool local offline stdio MCP** (`grg mcp [--lang bilingual|zh|en]`, with a 32 KiB inline delivery budget and `grg_read_chunk` session pagination).
+2. **Compatible Python Toolkit (`python -m steam_release_guard`, `v0.8.5`)**:
    - Retains Unity/Unreal CLI/GUI, custom Godot 3D AES-256 export-template compilation (`python -m steam_release_guard.protection.godot`), `update-check` / `patch-check` CLI parity, and the matching **14-tool local offline stdio MCP** (`python -m steam_release_guard mcp [--lang bilingual|zh|en]`, 12 air-gapped read-only tools including `grg_patch_check` and `grg_read_chunk` + 2 double-gated `dry_run=false` & `confirm=true` write tools).
    - `grg_audit` never edits projects or writes report files, but acquires the 0-byte cooperative host lock `writer.lock` under `SRG_LOCK_DIRECTORY` on first use.
 3. **Deployment Profiles (`--profile auto|offline|online`, alias `--mode`, default `auto`)**:

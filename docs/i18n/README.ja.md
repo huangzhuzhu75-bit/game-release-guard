@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>開発の初日から、あなたのゲームを守る。</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 14ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 14ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 14ツール・`0.8.4`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
+**v0.8.5 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 14ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 14ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 14ツール・`0.8.5`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
 
 [対リバースエンジニアリング設計](#anti-re) · [クイックスタート](#quick-start) · [Skill の導入](#ai-skill) · [ローカル MCP サーバー](#local-mcp) · [機能とステータス](#advanced) · [セキュリティ境界](#boundaries) · [検証エビデンス](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **1. エンジンリリース・ツールキット（ゼロ Python `grg` + 互換 Python CLI/GUI）** | Unity 6 & Unreal 5 のバックアップ、復元、設定適用、シンボル分離、監査、ロールバック。**Godot 4.6.3 / 4.7.2 ネイティブ保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 シンボル難読化、PCK v3/v4、外部バージョン固定 Ed25519 署名・検証、ハンドルロック付き検証後起動。レガシー Python ではカスタム 3D AES-256 テンプレートビルドと 57 KB C ランチャーを継続提供）。 |
 | **2. バイリンガル 5エンジン独立 AI Skill** | 単一フォルダの [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 ファイル、Python 不要、`SKILL.md` / `SKILL.en.md` と全 5 エンジンのバイリンガルガイドを収録）。多言語でのセキュア開発、読み取り専用レビュー、承認済みハードニングに対応。 |
-| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（14 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 14 ツール・`0.8.4` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
+| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（14 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 14 ツール・`0.8.5` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
 | **Cocos Creator & GameMaker ネイティブ読み取り専用監査 + Skill** | ネイティブ `grg cocos scan` / `grg gamemaker scan` および MCP `grg_cocos_scan` / `grg_gamemaker_scan`（Creator バージョン、`cc/env`、`script-backup` 漏洩、Native JSC/Web 境界、`.yyp`、`Included Files`、`data.win` IFF VM/YYC 指標を検出）+ AI Skill ガイド。ローカル自動暗号化ツールは提供しません。 |
 
 **各ラインは単体でも組み合わせても利用可能です。** AI Skill と単一バイナリ `grg`（CLI / オフライン Web UI / MCP）は Python 不要、互換レガシー Python ツールキットは Python 3.10+ が必要です。
 
-<a id="deployment-profiles"></a>
-## v0.8.4 新機能：アップデート・パッチ検出 + ワンクリック自動判定（`--profile auto`・既定）
+<a id="setup-ai"></a>
+## v0.8.5 新機能：ワンクリック AI アシスタント連携（`grg setup-ai`）+ 9言語自動トリガー Skill
 
-`v0.8.4` ではデフォルト完全オフライン・ゼロテレメトリを維持したまま、3層のアップデート・パッチ検出機能を追加しました。
+単一の `grg` バイナリだけで **Claude Code、Cursor、OpenAI Codex、Antigravity / OpenClaw（`~/.agents`）** にワンクリック導入できます（全17ファイルの Skill をバイナリ内蔵、追加 ZIP 不要）：
+- **9言語の自然な自動トリガー（`SKILL.md`）**：日本語、英語、中国語、韓国語、スペイン語、フランス語、ドイツ語、ポルトガル語、ロシア語でリリース前保護・難読化・`.pdb`/`.map` 除去を依頼すると自動起動します。
+- **既定は 100% 読み取り専用プレビュー、`--apply` で安全適用**：`grg setup-ai` は既定でファイルを一切変更しません。`--apply` 指定時に既存 JSON/TOML のタイムスタンプ付き `.bak` バックアップを作成し、`"game-release-guard"` ローカルオフライン stdio MCP のみを安全にマージします（`grg ui` の **AI Setup** タブにも対応）。
+
+```shell
+./grg setup-ai          # 100% 読み取り専用プレビュー（変更ファイル 0）
+./grg setup-ai --apply  # 内蔵 9言語 Skill を導入し、.bak 付きでローカルオフライン stdio MCP を統合
+```
+
+<a id="deployment-profiles"></a>
+## v0.8.5 新機能：アップデート・パッチ検出 + ワンクリック自動判定（`--profile auto`・既定）
+
+`v0.8.5` ではデフォルト完全オフライン・ゼロテレメトリを維持したまま、3層のアップデート・パッチ検出機能を追加しました。
 - **オプトイン自己アップデート確認（`grg update-check` + Web UI「Check Updates」ボタン）**：起動時に自動通信しません。明示的に実行した場合のみ GitHub Releases API（5秒タイムアウト、`HTTP_PROXY`/`HTTPS_PROXY` 対応）を確認し、`UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` を返します。
 - **100% オフライン・ビルドパッチ差分検査（`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI & ローカルオフライン stdio MCP `grg_patch_check`）**：新ビルドと旧ディレクトリまたはマニフェスト JSON を SHA-256 で比較し、追加/変更/削除ファイル、バイト差分、`re_seal_required` を報告し、新たに混入した `.pdb`/`.map`/`.env`/秘密鍵/高エントロピー漏洩をブロックします。
 - **ゲームパッチ・ホットアップデート経路の自動認識（`--profile auto` 内蔵）**：`project.manifest`、`version.manifest`、`hot-update`、`Addressables` リモートカタログ、`AssetBundle` リモート URL、`PatchDownloader`、`SteamAutoUpdate` を識別し、`update_channel_detected: true` と HTTPS + Ed25519 検証ガイドを出力します。
@@ -62,7 +74,7 @@ Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui`�
 
 攻撃者が多用する4つの逆解析・情報漏洩ベクターに対し、Game Release Guard はローカル・オフライン環境で**4層の多層防御**を5エンジン横断で適用し、逆コンパイル・展開抽出・シンボル/機密漏洩・改ざんのコストを引き上げつつ、セキュリティ境界を誠実に明示します。
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>5エンジン防御レイヤー &amp; セキュリティ境界の詳細マインドマップ（高精細 SVG・クリックで折りたたみ）</strong></summary>

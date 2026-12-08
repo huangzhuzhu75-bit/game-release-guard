@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>Schütze dein Spiel. Vom ersten Tag an.</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · Zero-Python-Einzelbinary für alle fünf Engines (`grg`) + Zweisprachige Offline-Konsole + Zweisprachiger Fünf-Engine-AI-Skill (17 Dateien) + Zweisprachiger lokaler 13-Tool-MCP-Server (kontextsichere 32-KiB-Paginierung, Go- & Python-Parität).** Lade ein einziges natives Binary herunter (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, ohne Python oder externe DLLs), um die dunkle Offline-Web-UI (`127.0.0.1` Loopback-only, CSRF-Token-Schutz, sofortiger ZH/EN-Wechsel, 5 Arbeitsbereiche für alle fünf Engines) zu starten, vollständige CLI-Workflows auszuführen (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** inkl. Standardpfad `<project>/build/<target>`, **GameMaker `gamemaker scan`**, Shannon-Entropie-Secret- & Build-Hygiene-Audits mit `recon_exposure`-Übersicht, `build-script`, `audit --report-dir` sowie Legacy-Schema-2-Backup-Wiederherstellung) oder den zweisprachigen lokalen 13-Tool-MCP-Server anzubinden (`grg mcp [--lang bilingual|zh|en]` und das kompatible `python -m steam_release_guard mcp`, beide auf 14 Tools & `0.8.4` mit 32-KiB-Inline-Budget und `grg_read_chunk`-Paginierung); benutzerdefinierte Godot-AES-Exporttemplate-Quellkompilierung bleibt über die kompatible Legacy-Python-Pipeline verfügbar. Vorkompilierte Binaries findest du unter [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), den Quellcode per [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) oder Git.
+**v0.8.5 · Zero-Python-Einzelbinary für alle fünf Engines (`grg`) + Zweisprachige Offline-Konsole + Zweisprachiger Fünf-Engine-AI-Skill (17 Dateien) + Zweisprachiger lokaler 13-Tool-MCP-Server (kontextsichere 32-KiB-Paginierung, Go- & Python-Parität).** Lade ein einziges natives Binary herunter (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, ohne Python oder externe DLLs), um die dunkle Offline-Web-UI (`127.0.0.1` Loopback-only, CSRF-Token-Schutz, sofortiger ZH/EN-Wechsel, 5 Arbeitsbereiche für alle fünf Engines) zu starten, vollständige CLI-Workflows auszuführen (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** inkl. Standardpfad `<project>/build/<target>`, **GameMaker `gamemaker scan`**, Shannon-Entropie-Secret- & Build-Hygiene-Audits mit `recon_exposure`-Übersicht, `build-script`, `audit --report-dir` sowie Legacy-Schema-2-Backup-Wiederherstellung) oder den zweisprachigen lokalen 13-Tool-MCP-Server anzubinden (`grg mcp [--lang bilingual|zh|en]` und das kompatible `python -m steam_release_guard mcp`, beide auf 14 Tools & `0.8.5` mit 32-KiB-Inline-Budget und `grg_read_chunk`-Paginierung); benutzerdefinierte Godot-AES-Exporttemplate-Quellkompilierung bleibt über die kompatible Legacy-Python-Pipeline verfügbar. Vorkompilierte Binaries findest du unter [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), den Quellcode per [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) oder Git.
 
 [Anti-RE-Architektur](#anti-re) · [Schnellstart](#quick-start) · [Skill installieren](#ai-skill) · [Lokaler MCP-Server](#local-mcp) · [Funktionen & Status](#advanced) · [Sicherheitsgrenzen](#boundaries) · [Nachweise](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **1. Engine-Release-Toolkit (Zero-Python `grg` + Legacy-Python-CLI/GUI)** | Backups, Wiederherstellung, Konfigurationsanpassung, Symbol-Staging, Audits und Rollback für Unity 6 & Unreal 5; **nativer Schutz für Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim-0.4.0-Symbolobfuskierung, PCK v3/v4, externe versionierte Ed25519-Signatur/Verifizierung und Handle-gesperrter Verify-then-Launch; Legacy-Python behält benutzerdefinierte 3D-AES-256-Template-Kompilierung und den 57-KB-C-Launcher). |
 | **2. Zweisprachiger Standalone-AI-Skill für fünf Engines** | Einordner-[Skill-ZIP](../../downloads/game-release-guard-skill.zip) (17 Dateien, ohne Python, vollständige `SKILL.md` / `SKILL.en.md` + zweisprachige Leitfäden für alle 5 Engines) für mehrsprachige sichere Entwicklung, Nur-Lese-Prüfung und autorisierte Härtung. |
-| **3. Abhängigkeitsfreier zweisprachiger lokaler MCP-Server (14 Tools)** | Natives `grg mcp [--lang bilingual\|zh\|en]` (ohne Python) und kompatibles `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]`, beide auf 14 Tools & `0.8.4`, standardmäßig mit EN/ZH-Beschreibungen (11 Nur-Lese-Tools mit 32-KiB-Inline-Budget und `grg_read_chunk`-LRU-Sitzungspaginierung + 2 doppelt abgesicherte Schreib-Tools `dry_run=false` + `confirm=true`). |
+| **3. Abhängigkeitsfreier zweisprachiger lokaler MCP-Server (14 Tools)** | Natives `grg mcp [--lang bilingual\|zh\|en]` (ohne Python) und kompatibles `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]`, beide auf 14 Tools & `0.8.5`, standardmäßig mit EN/ZH-Beschreibungen (11 Nur-Lese-Tools mit 32-KiB-Inline-Budget und `grg_read_chunk`-LRU-Sitzungspaginierung + 2 doppelt abgesicherte Schreib-Tools `dry_run=false` + `confirm=true`). |
 | **Cocos Creator & GameMaker: Nativer Nur-Lese-Audit + Skill** | Natives `grg cocos scan` / `grg gamemaker scan` und MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator-Version, `cc/env`, `script-backup`-Leaks, Native-JSC/Web-Grenze, `.yyp`, `Included Files` sowie `data.win`-IFF-VM/YYC-Prüfungen) plus AI-Skill-Leitfaden; kein lokaler automatischer Verschlüsseler. |
 
 **Jede Linie lässt sich einzeln oder kombiniert nutzen.** Der AI-Skill und das Einzelbinary `grg` (CLI / Offline-Web-UI / MCP) benötigen kein Python; das kompatible Legacy-Python-Toolkit benötigt Python 3.10+.
 
-<a id="deployment-profiles"></a>
-## Neu in v0.8.4: Update- & Patch-Erkennung + Ein-Klick-Auto-Erkennung (`--profile auto`, Standard)
+<a id="setup-ai"></a>
+## Neu in v0.8.5: Ein-Klick-KI-Setup (`grg setup-ai`) + 9-Sprachen-Auto-Trigger-Skill
 
-`v0.8.4` ergänzt 3 Ebenen zur Update- & Patch-Erkennung bei 100 % Offline-Standard ohne Telemetrie:
+Mit einer einzigen `grg`-Datei lassen sich **Claude Code, Cursor, OpenAI Codex und Antigravity / OpenClaw (`~/.agents`)** sofort verbinden (alle 17 Skill-Dateien sind direkt im Binary eingebettet, kein extra ZIP nötig):
+- **Natürlicher Auto-Trigger in 9 Sprachen (`SKILL.md`)**: Reagiert automatisch auf Deutsch, Englisch, Chinesisch, Japanisch, Koreanisch, Spanisch, Französisch, Portugiesisch und Russisch bei Anfragen zu Build-Härtung, Obfuskation oder `.pdb`/`.map`-Bereinigung vor Steam/itch.
+- **Standardmäßig 100 % Nur-Lese-Vorschau (`--apply` explizit)**: `grg setup-ai` ändert standardmäßig 0 Dateien; mit `--apply` wird vor jeder Änderung ein `.bak`-Backup mit Zeitstempel erstellt und nur `"game-release-guard"` im lokalen Offline-stdio-MCP ergänzt (auch im **AI Setup**-Tab von `grg ui`).
+
+```shell
+./grg setup-ai          # 100 % Nur-Lese-Vorschau (0 Dateien geändert)
+./grg setup-ai --apply  # Installiert eingebetteten Skill & ergänzt lokalen Offline-stdio-MCP inkl. .bak
+```
+
+<a id="deployment-profiles"></a>
+## Neu in v0.8.5: Update- & Patch-Erkennung + Ein-Klick-Auto-Erkennung (`--profile auto`, Standard)
+
+`v0.8.5` ergänzt 3 Ebenen zur Update- & Patch-Erkennung bei 100 % Offline-Standard ohne Telemetrie:
 - **Opt-in-Selbstupdate-Prüfung (`grg update-check` + Web-UI-Schaltfläche "Check Updates")**: Keine Netzwerkaufrufe beim Start. Erst nach explizitem Aufruf wird die GitHub Releases API (5s Timeout, unterstützt `HTTP_PROXY`/`HTTPS_PROXY`) geprüft und `UP_TO_DATE`, `UPDATE_AVAILABLE` oder `OFFLINE` gemeldet.
 - **100 % Offline-Build-Patch-Diff (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI & lokaler Offline-stdio-MCP `grg_patch_check`)**: Vergleicht einen gepatchten Build per SHA-256 gegen ein vorheriges Verzeichnis oder Manifest-JSON, meldet hinzugefügte/geänderte/entfernte Dateien, Byte-Delta und `re_seal_required` und blockiert neu eingeschleppte `.pdb`/`.map`/`.env`/Schlüssel/High-Entropy-Leaks.
 - **Hot-Update- & Patch-Kanal-Erkennung (in `--profile auto`)**: Erkennt `project.manifest`, `version.manifest`, `hot-update`, `Addressables`-Remote-Kataloge, `AssetBundle`-Remote-URLs, `PatchDownloader` und `SteamAutoUpdate`, setzt `update_channel_detected: true` und empfiehlt HTTPS + Ed25519-Patch-Prüfung.
@@ -60,9 +72,9 @@ Game Release Guard nutzt standardmäßig **`--profile auto`** in der Go-CLI, Pyt
 <a id="anti-re"></a>
 ## Wie wir gegen Reverse Engineering (RE) verteidigen
 
-Ausgehend von den vier häufigsten Reverse-Engineering- und Leak-Vektoren wendet Game Release Guard lokal und offline **vier gestaffelte Verteidigungsschichten** über fünf Game-Engines an, um die Kosten für Dekompilierung, Extraktion, Symbol-/Schlüssellecks und Manipulation zu erhöhen — bei transparenten Sicherheitsgrenzen:
+Ausgehend von den vier häufigsten Reverse-Engineering- und Leak-Vektoren wendet Game Release Guard lokal und offline **vier gestaffelte Verteidigungsschichten** über fünf Game-Engines an, um die Kosten für Dekompilierung, Extraktion, Symbol-/Schlüssellecks und Manipulation zu erhöhen  -  bei transparenten Sicherheitsgrenzen:
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>Detaillierte 5-Engine-Verteidigungs- &amp; Sicherheitsgrenzen-Mindmap (Vektor-SVG, zum Einklappen klicken)</strong></summary>
@@ -128,7 +140,7 @@ python -m steam_release_guard advanced --help
 
 Ersetze `BACKUP_ID` durch den vom Backup ausgegebenen Verzeichnisnamen. Zielverzeichnisse für Wiederherstellungen dürfen noch nicht existieren. Die drei `stage`-Verzeichnisse dürfen sich nicht überschneiden; Release- und private Symbolziele müssen neu oder leer sein. `audit` **schreibt HTML/JSON-Berichte**, selbst mit `--json`; ein reiner Lese-KI-Review sollte es nicht automatisch aufrufen. Build-Skripte werden nur erzeugt, nicht ausgeführt. Bestehende CLI-, GUI-, Berichts- und Rollback-Einstiege bleiben erhalten.
 
-[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [Paketprüfung](../../workflows/security-audit.md) · [Rollback & Bereinigung](../../workflows/rollback.md) — detaillierte Workflows liegen derzeit auf Chinesisch vor.
+[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [Paketprüfung](../../workflows/security-audit.md) · [Rollback & Bereinigung](../../workflows/rollback.md)  -  detaillierte Workflows liegen derzeit auf Chinesisch vor.
 </details>
 
 <a id="ai-skill"></a>
@@ -180,7 +192,7 @@ Das ZIP enthält den zweisprachigen Kern-Skill (`SKILL.md` / `SKILL.en.md`), zwe
 <a id="local-mcp"></a>
 ## Lokales Offline-stdio-MCP (Abhängigkeitsfreie Standardbibliothek, kein Remote-Server)
 
-Wenn MCP-Clients wie Claude Desktop, Cursor, Antigravity oder Codex **lokale Prüf- und Backup-Tools direkt aufrufen** sollen — ganz ohne Drittanbieterpakete — starte:
+Wenn MCP-Clients wie Claude Desktop, Cursor, Antigravity oder Codex **lokale Prüf- und Backup-Tools direkt aufrufen** sollen  -  ganz ohne Drittanbieterpakete  -  starte:
 
 ```shell
 python -m steam_release_guard mcp

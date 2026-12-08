@@ -413,7 +413,7 @@
     font-size: 13px;
     color: var(--muted);
   }
-  .field input[type="text"] {
+  .field input[type="text"], .field select {
     width: 100%;
     height: 38px;
     padding: 0 12px;
@@ -425,7 +425,7 @@
     font-size: 13px;
     transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
   }
-  .field input[type="text"]:focus {
+  .field input[type="text"]:focus, .field select:focus {
     outline: none;
     border-color: var(--accent);
     background: var(--elevated);
@@ -746,6 +746,10 @@
           <span class="nav-name" data-i18n="nav_backup">备份与暂存</span>
           <span class="nav-desc" data-i18n="nav_backup_d">工程外完整备份与符号分离预览</span>
         </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="setup_ai" aria-selected="false" onclick="selectTab('setup_ai')">
+          <span class="nav-name" data-i18n="nav_setup_ai">一键接入 AI</span>
+          <span class="nav-desc" data-i18n="nav_setup_ai_d">安装内嵌 Skill 与本地离线 MCP</span>
+        </button>
       </nav>
 
       <div class="rail-footer">
@@ -777,7 +781,7 @@
         <div id="fields-grid" class="grid-2"></div>
         <label id="write-confirm-wrap" class="confirm-box hidden">
           <input id="write-confirm" type="checkbox" onchange="updateRunButton()"/>
-          <span data-i18n="backup_confirm">我已确认在工程目录外创建完整校验备份（原工程只读不改写，恢复只建新目录）。</span>
+          <span id="write-confirm-text" data-i18n="backup_confirm">我已确认在工程目录外创建完整校验备份（原工程只读不改写，恢复只建新目录）。</span>
         </label>
         <div class="action-bar">
           <button id="run-btn" class="btn-primary" type="button" onclick="runActive()">开始只读检查</button>
@@ -881,6 +885,15 @@ const I18N = {
     nav_cocos_gm_d: "源码、JSC/泄露与 VM/YYC 审计",
     nav_backup: "备份与暂存",
     nav_backup_d: "工程外完整备份与符号分离预览",
+    nav_setup_ai: "一键接入 AI",
+    nav_setup_ai_d: "安装内嵌 Skill 与本地离线 MCP",
+    setup_ai_confirm: "我已确认将内嵌 9 语言 Skill 写入本地 AI 工具目录，并仅合并 game-release-guard 本地离线 stdio MCP 条目（已有 JSON/TOML 配置修改前会自动生成时间戳 .bak 备份）。",
+    setup_ai_col_client: "AI 工具",
+    setup_ai_col_detected: "检测状态",
+    setup_ai_col_skill: "Skill 安装路径",
+    setup_ai_col_mcp: "MCP 配置与 .bak 备份",
+    setup_ai_detected_yes: "已检测到",
+    setup_ai_detected_no: "未检测到",
     boundary_title: "本地安全边界",
     boundary_1: "仅监听本机 127.0.0.1，不上传任何工程或密钥。",
     boundary_2: "所有写操作默认只读预览，必须勾选显式确认才执行。",
@@ -949,6 +962,15 @@ const I18N = {
     nav_cocos_gm_d: "Source, JSC/leak & VM/YYC audit",
     nav_backup: "Backup & Stage",
     nav_backup_d: "Verified backups and symbol staging preview",
+    nav_setup_ai: "AI Setup",
+    nav_setup_ai_d: "Install embedded Skill & local offline MCP",
+    setup_ai_confirm: "I confirm installing the embedded 9-language Skill and merging only the game-release-guard local offline stdio MCP entry (existing JSON/TOML configs are backed up to a timestamped .bak file first).",
+    setup_ai_col_client: "AI Client",
+    setup_ai_col_detected: "Detected",
+    setup_ai_col_skill: "Skill Path",
+    setup_ai_col_mcp: "MCP Config & .bak Backup",
+    setup_ai_detected_yes: "Detected",
+    setup_ai_detected_no: "Not found",
     boundary_title: "Local trust boundary",
     boundary_1: "Listens on 127.0.0.1 only; never uploads projects or keys.",
     boundary_2: "Write actions default to read-only preview until explicitly confirmed.",
@@ -1026,6 +1048,14 @@ const TABS = {
       { id: "grg_stage_preview", realTool: "grg_stage", dryRun: true, label: { zh: "符号分离预览", en: "Stage preview" }, cta: { zh: "预览符号分离", en: "Preview release staging" }, caption: { zh: "预览哪些文件进入发布目录、哪些 PDB 移入私有符号目录。", en: "Previews shipping files vs private debug symbols without modifying files." } },
       { id: "grg_patch_check_bkp", realTool: "grg_patch_check", endpoint: "/api/patch-check", label: { zh: "补丁变更检查", en: "Patch Diff" }, cta: { zh: "对比补丁差异", en: "Run Patch Diff" }, caption: { zh: "100% 纯离线对比新补丁包与上一版目录或封包/暂存清单 JSON。", en: "100% offline SHA-256 diff comparing a patched build against a prior directory or seal/stage manifest JSON." } }
     ]
+  },
+  setup_ai: {
+    title: { zh: "一键接入本地 AI 助手", en: "One-Click AI Assistant Setup" },
+    sub: { zh: "自动检测本机 Claude Code、Cursor、Codex 与 Antigravity/OpenClaw (~/.agents)。默认 100% 只读预览，确认安装后直接从单文件内嵌写入 9 语言自动触发 Skill，并在创建时间戳 .bak 备份后安全合并本地离线 stdio MCP。", en: "Detects local Claude Code, Cursor, Codex, and Antigravity/OpenClaw (~/.agents). Defaults to 100% read-only preview; explicit install writes the embedded 9-language Skill directly from this binary and safely merges local offline stdio MCP after creating timestamped .bak backups." },
+    tools: [
+      { id: "grg_setup_ai_preview", realTool: "grg_setup_ai", endpoint: "/api/setup-ai", applyMode: false, label: { zh: "预览检测到的 AI 工具", en: "Preview Detected AI Tools" }, cta: { zh: "预览检测到的 AI 工具", en: "Preview Detected AI Tools" }, caption: { zh: "100% 只读预览，接触 0 个文件，列出精确 Skill 目标路径与本地离线 stdio MCP 配置路径。", en: "100% read-only dry-run touching 0 files; shows exact Skill paths and local offline stdio MCP config paths." } },
+      { id: "grg_setup_ai_apply", realTool: "grg_setup_ai", endpoint: "/api/setup-ai", applyMode: true, needsConfirm: true, confirmKey: "setup_ai_confirm", label: { zh: "安装 Skill 与本地 MCP", en: "Install Skill & Local MCP" }, cta: { zh: "安装 Skill 与本地 MCP", en: "Install Skill & Local MCP" }, caption: { zh: "需勾选上方确认：写入内嵌 17 文件 Skill，已有配置自动保存 .bak 备份并完整保留现有 MCP 服务。", en: "Requires explicit confirmation above: installs embedded 17-file Skill, creates .bak backups, and preserves 100% of existing user MCP servers." } }
+    ]
   }
 };
 
@@ -1041,7 +1071,23 @@ const FIELD_DEFS = {
   expected_manifest_sha256: { label: { zh: "外部可信清单 SHA-256（64 位十六进制）", en: "Pinned manifest SHA-256 (64 hex)" }, ph: { zh: "64 位小写 SHA-256", en: "64-character hex SHA-256" }, req: true, full: true },
   backup_dir: { label: { zh: "工程外备份存放目录（可选）", en: "External backup directory (optional)" }, ph: { zh: "留空则使用默认工程外私有目录", en: "Leave blank for default external backup dir" }, req: false },
   release: { label: { zh: "公开释放目标目录（新建或为空）", en: "Release destination (new or empty)" }, ph: { zh: "例如 D:/Release/MyGame-v1", en: "e.g. D:/Release/MyGame-v1" }, req: true },
-  symbols: { label: { zh: "私有符号目标目录（新建或为空）", en: "Private symbols destination (new or empty)" }, ph: { zh: "例如 D:/PrivateSymbols/MyGame-v1", en: "e.g. D:/PrivateSymbols/MyGame-v1" }, req: true }
+  symbols: { label: { zh: "私有符号目标目录（新建或为空）", en: "Private symbols destination (new or empty)" }, ph: { zh: "例如 D:/PrivateSymbols/MyGame-v1", en: "e.g. D:/PrivateSymbols/MyGame-v1" }, req: true },
+  ai_client: {
+    key: "client",
+    kind: "select",
+    defaultVal: "all",
+    options: [
+      { value: "all", zh: "all（自动检测全部已安装 AI 工具）", en: "all (all detected local AI clients)" },
+      { value: "claude", zh: "claude (Claude Code: ~/.claude + ~/.claude.json)", en: "claude (Claude Code: ~/.claude + ~/.claude.json)" },
+      { value: "cursor", zh: "cursor (Cursor: ~/.cursor + ~/.cursor/mcp.json)", en: "cursor (Cursor: ~/.cursor + ~/.cursor/mcp.json)" },
+      { value: "codex", zh: "codex (OpenAI Codex: ~/.codex + config.toml)", en: "codex (OpenAI Codex: ~/.codex + config.toml)" },
+      { value: "agents", zh: "agents (Antigravity / OpenClaw: ~/.agents)", en: "agents (Antigravity / OpenClaw: ~/.agents)" }
+    ],
+    label: { zh: "目标 AI 工具 (--client)", en: "Target AI client (--client)" },
+    ph: { zh: "all", en: "all" },
+    req: false
+  },
+  ai_home: { key: "home", label: { zh: "自定义用户主目录（可选，留空自动使用当前用户）", en: "Override home directory (optional, blank = current user)" }, ph: { zh: "留空自动检测 ~/.claude / ~/.cursor / ~/.codex / ~/.agents", en: "Leave blank to detect ~/.claude / ~/.cursor / ~/.codex / ~/.agents" }, req: false }
 };
 
 const TOOL_FIELDS = {
@@ -1058,7 +1104,9 @@ const TOOL_FIELDS = {
   grg_integrity_verify: ["build_req", "manifest", "build_id", "expected_manifest_sha256"],
   grg_backup_preview: ["project", "backup_dir"],
   grg_backup_exec: ["project", "backup_dir"],
-  grg_stage_preview: ["build_req", "release", "symbols"]
+  grg_stage_preview: ["build_req", "release", "symbols"],
+  grg_setup_ai_preview: ["ai_client", "ai_home"],
+  grg_setup_ai_apply: ["ai_client", "ai_home"]
 };
 
 const savedValues = {};
@@ -1226,12 +1274,26 @@ function renderWorkspace() {
     const lbl = document.createElement("label");
     lbl.htmlFor = "in-" + realKey;
     lbl.textContent = def.label[lang];
-    const inp = document.createElement("input");
-    inp.type = "text";
-    inp.id = "in-" + realKey;
-    inp.placeholder = def.ph[lang];
-    inp.value = savedValues[realKey] || "";
-    inp.oninput = () => { savedValues[realKey] = inp.value; };
+    let inp;
+    if (def.kind === "select") {
+      inp = document.createElement("select");
+      inp.id = "in-" + realKey;
+      (def.options || []).forEach(opt => {
+        const o = document.createElement("option");
+        o.value = opt.value;
+        o.textContent = opt[lang] || opt.value;
+        inp.appendChild(o);
+      });
+      inp.value = savedValues[realKey] || def.defaultVal || "all";
+      inp.onchange = () => { savedValues[realKey] = inp.value; };
+    } else {
+      inp = document.createElement("input");
+      inp.type = "text";
+      inp.id = "in-" + realKey;
+      inp.placeholder = def.ph[lang];
+      inp.value = savedValues[realKey] || "";
+      inp.oninput = () => { savedValues[realKey] = inp.value; };
+    }
     wrap.appendChild(lbl);
     wrap.appendChild(inp);
     grid.appendChild(wrap);
@@ -1240,9 +1302,11 @@ function renderWorkspace() {
   const td = currentToolDef();
   const cWrap = document.getElementById("write-confirm-wrap");
   const cBox = document.getElementById("write-confirm");
+  const cTxt = document.getElementById("write-confirm-text");
   if (td.needsConfirm) {
     cWrap.classList.remove("hidden");
     cBox.checked = false;
+    if (cTxt) cTxt.textContent = t(td.confirmKey || "backup_confirm");
   } else {
     cWrap.classList.add("hidden");
     cBox.checked = false;
@@ -1281,6 +1345,9 @@ function deriveStatus(payload, isHttpErr) {
 
 function deriveKeyMetric(tool, p) {
   if (!p || typeof p !== "object") return "-";
+  if (tool === "grg_setup_ai") {
+    return (p.detected_count || 0) + " detected / " + (p.applied_count || 0) + " applied / " + ((p.backups_created && p.backups_created.length) || 0) + " .bak";
+  }
   if (tool === "grg_patch_check") {
     const d = (p.byte_delta >= 0 ? "+" : "") + (p.byte_delta || 0) + " B";
     return "+" + (p.added_count || 0) + " / ~" + (p.modified_count || 0) + " / -" + (p.removed_count || 0) + " (" + d + ")";
@@ -1332,6 +1399,25 @@ function renderSummaryHTML(tool, p) {
         (p.update_channel_guidance ? `<p style="margin:6px 0 0;color:var(--muted);font-size:13px">${escapeHtml(p.update_channel_guidance)}</p>` : "") + `</div>`;
     }
     parts.push(`<div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">${escapeHtml(pillText)}</span><strong>${escapeHtml(headline)}</strong></div>${sigHtml}${updHtml}</div>`);
+  }
+
+  // AI Setup summary
+  if (tool === "grg_setup_ai" && Array.isArray(p.clients)) {
+    const modeCls = p.mode === "apply" ? "ok" : "warn";
+    parts.push(`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${modeCls}">${escapeHtml(p.mode || "dry-run")}</span><span>${escapeHtml(p.summary || "")}</span></div>`);
+    parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("setup_ai_col_client"))}</th><th>${escapeHtml(t("setup_ai_col_detected"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("setup_ai_col_skill"))}</th><th>${escapeHtml(t("setup_ai_col_mcp"))}</th></tr></thead><tbody>` +
+      p.clients.map(c => {
+        const detCls = c.detected ? "ok" : "warn";
+        const detText = c.detected ? t("setup_ai_detected_yes") : t("setup_ai_detected_no");
+        const stUp = String(c.status || "PREVIEW").toUpperCase();
+        const stCls = (stUp === "INSTALLED" || stUp === "UNCHANGED") ? "ok" : (stUp === "ERROR" ? "err" : "warn");
+        const mcpDetail = escapeHtml(c.mcp_config_path || "-") +
+          (c.config_action ? ` (${escapeHtml(c.config_action)})` : "") +
+          (c.backup_path ? `<div style="margin-top:4px;color:var(--ok)">.bak: ${escapeHtml(c.backup_path)}</div>` : "") +
+          (c.error ? `<div style="margin-top:4px;color:var(--err)">${escapeHtml(c.error)}</div>` : "");
+        return `<tr><td><strong>${escapeHtml(c.display_name || c.client)}</strong></td><td><span class="status-cell ${detCls}">${escapeHtml(detText)}</span></td><td><span class="status-cell ${stCls}">${escapeHtml(stUp)}</span></td><td class="mono" style="white-space:normal;word-break:break-all">${escapeHtml(c.skill_dir || "-")}</td><td class="mono" style="white-space:normal;word-break:break-all">${mcpDetail}</td></tr>`;
+      }).join("") + `</tbody></table>`);
+    return parts.join("");
   }
 
   // Patch Diff summary
@@ -1497,9 +1583,19 @@ async function runActive() {
   const t0 = performance.now();
   try {
     const endpoint = td.endpoint || "/api/tool";
-    const reqBody = endpoint === "/api/patch-check"
-      ? JSON.stringify({ target: args.target, baseline: args.baseline })
-      : JSON.stringify({ name: realTool, arguments: args });
+    let reqBody;
+    if (endpoint === "/api/patch-check") {
+      reqBody = JSON.stringify({ target: args.target, baseline: args.baseline });
+    } else if (endpoint === "/api/setup-ai") {
+      reqBody = JSON.stringify({
+        client: args.client || "all",
+        home: args.home || "",
+        apply: Boolean(td.applyMode),
+        confirm: Boolean(td.applyMode && document.getElementById("write-confirm").checked)
+      });
+    } else {
+      reqBody = JSON.stringify({ name: realTool, arguments: args });
+    }
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-GRG-Token": TOKEN },
@@ -1508,7 +1604,7 @@ async function runActive() {
     const payload = await res.json();
     const entry = {
       tool: realTool,
-      target: args.project || args.build || args.target || "",
+      target: args.project || args.build || args.target || args.client || "",
       elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
       isErr: !res.ok,
       payload

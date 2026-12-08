@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>احمِ لعبتك منذ اليوم الأول.</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · ملف تنفيذي أصيل واحد بلا Python لجميع المحركات الخمسة (`grg`) + لوحة تحكم محلية داكنة بلا إنترنت ثنائية اللغة + AI Skill ثنائي اللغة لخمسة محركات (17 ملفاً) + خادم MCP محلي ثنائي اللغة بـ 14 أداة (تقسيم صفحات آمن للسياق بحد 32 KiB، وتطابق كامل بين Go وPython).** نزّل ملفاً تنفيذياً أصيلاً واحداً (Windows / macOS Apple Silicon وIntel / Linux، بحجم ~7–8 ميغابايت، دون حاجة إلى Python أو مكتبات DLL خارجية) لتشغيل واجهة الويب المحلية بلا إنترنت (`127.0.0.1` فقط، حماية برمز CSRF، تبديل فوري بين ZH/EN، و5 مساحات عمل تغطي المحركات الخمسة)، أو تنفيذ مسارات CLI الكاملة (Unity 6، وUnreal 5، وGodot 4.x عبر `scan/plan/build/verify/launch/pck-inspect`، و**Cocos Creator 3.x/4.x `cocos scan`** مع دعم `<project>/build/<target>`، و**GameMaker `gamemaker scan`**، وفحوص الأسرار بإنتروبيا شانون ونظافة البناء مع ملخصات `recon_exposure`، و`build-script`، و`audit --report-dir`، واستعادة النسخ الاحتياطية بنمط schema-2)، أو ربط خادم MCP المحلي ثنائي اللغة ذي 14 أداة (`grg mcp [--lang bilingual|zh|en]` والنسخة المتوافقة `python -m steam_release_guard mcp`، كلاهما بـ 14 أداة وإصدار `0.8.4` مع ميزانية 32 KiB وتقسيم صفحات `grg_read_chunk`)؛ بينما يبقى بناء قوالب تصدير Godot AES المخصصة من المصدر متوفراً عبر مسار Python المتوافق. احصل على الملفات الجاهزة من [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)، أو الشيفرة المصدرية من [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.8.5 · ملف تنفيذي أصيل واحد بلا Python لجميع المحركات الخمسة (`grg`) + لوحة تحكم محلية داكنة بلا إنترنت ثنائية اللغة + AI Skill ثنائي اللغة لخمسة محركات (17 ملفاً) + خادم MCP محلي ثنائي اللغة بـ 14 أداة (تقسيم صفحات آمن للسياق بحد 32 KiB، وتطابق كامل بين Go وPython).** نزّل ملفاً تنفيذياً أصيلاً واحداً (Windows / macOS Apple Silicon وIntel / Linux، بحجم ~7–8 ميغابايت، دون حاجة إلى Python أو مكتبات DLL خارجية) لتشغيل واجهة الويب المحلية بلا إنترنت (`127.0.0.1` فقط، حماية برمز CSRF، تبديل فوري بين ZH/EN، و5 مساحات عمل تغطي المحركات الخمسة)، أو تنفيذ مسارات CLI الكاملة (Unity 6، وUnreal 5، وGodot 4.x عبر `scan/plan/build/verify/launch/pck-inspect`، و**Cocos Creator 3.x/4.x `cocos scan`** مع دعم `<project>/build/<target>`، و**GameMaker `gamemaker scan`**، وفحوص الأسرار بإنتروبيا شانون ونظافة البناء مع ملخصات `recon_exposure`، و`build-script`، و`audit --report-dir`، واستعادة النسخ الاحتياطية بنمط schema-2)، أو ربط خادم MCP المحلي ثنائي اللغة ذي 14 أداة (`grg mcp [--lang bilingual|zh|en]` والنسخة المتوافقة `python -m steam_release_guard mcp`، كلاهما بـ 14 أداة وإصدار `0.8.5` مع ميزانية 32 KiB وتقسيم صفحات `grg_read_chunk`)؛ بينما يبقى بناء قوالب تصدير Godot AES المخصصة من المصدر متوفراً عبر مسار Python المتوافق. احصل على الملفات الجاهزة من [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)، أو الشيفرة المصدرية من [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
 [معمارية مقاومة الهندسة العكسية](#anti-re) · [بدء سريع](#quick-start) · [تثبيت الـ Skill](#ai-skill) · [خادم MCP المحلي](#local-mcp) · [القدرات والحالة](#advanced) · [الحدود الأمنية](#boundaries) · [أدلة التحقق](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **1. أدوات إصدار المحركات (`grg` بلا Python + CLI/GUI بلغة Python)** | النسخ الاحتياطي، الاستعادة، تهيئة الإعدادات، فصل الرموز، التدقيق والتراجع لـ Unity 6 وUnreal 5؛ **وحماية أصلية لـ Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect`: تعمية رموز GDMaim 0.4.0، وPCK v3/v4، وتوقيع/تحقق خارجي مقفل الإصدار بـ Ed25519، وتشغيل بعد التحقق مع قفل مقابض الملفات؛ وتحتفظ نسخة Python بتجميع قوالب 3D AES-256 ومُشغّل C بحجم 57 كيلوبايت). |
 | **2. حزمة AI Skill مستقلة ثنائية اللغة لخمسة محركات** | مجلد واحد [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 ملفاً، بلا Python، يشمل `SKILL.md` / `SKILL.en.md` الكاملين + أدلة ثنائية اللغة لجميع المحركات الخمسة) للتطوير الآمن متعدد اللغات والمراجعة للقراءة فقط والتعزيز المصرّح به. |
-| **3. خادم MCP محلي ثنائي اللغة بلا تبعيات (14 أداة)** | الأمر الأصيل `grg mcp [--lang bilingual\|zh\|en]` (بلا Python) والأمر المتوافق `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` كلاهما بـ 14 أداة وإصدار `0.8.4` مع أوصاف ثنائية اللغة EN/ZH افتراضياً (11 أداة قراءة فقط بميزانية 32 KiB وتقسيم صفحات جلسة LRU عبر `grg_read_chunk` + أداتا كتابة ببوابتَي موافقة `dry_run=false` + `confirm=true`). |
+| **3. خادم MCP محلي ثنائي اللغة بلا تبعيات (14 أداة)** | الأمر الأصيل `grg mcp [--lang bilingual\|zh\|en]` (بلا Python) والأمر المتوافق `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` كلاهما بـ 14 أداة وإصدار `0.8.5` مع أوصاف ثنائية اللغة EN/ZH افتراضياً (11 أداة قراءة فقط بميزانية 32 KiB وتقسيم صفحات جلسة LRU عبر `grg_read_chunk` + أداتا كتابة ببوابتَي موافقة `dry_run=false` + `confirm=true`). |
 | **تدقيق أصيل للقراءة فقط + Skill لـ Cocos Creator وGameMaker** | `grg cocos scan` / `grg gamemaker scan` وMCP `grg_cocos_scan` / `grg_gamemaker_scan` (فحص إصدار Creator، و`cc/env`، وتسريبات `script-backup`، وحدود Native JSC/Web، و`.yyp`، و`Included Files`، ومؤشرات IFF VM/YYC في `data.win`) + إرشادات AI Skill؛ دون مشفّر محلي آلي. |
 
 **يمكن استخدام كل مسار بمفرده أو معاً.** لا يحتاج كل من AI Skill والملف الواحد `grg` (CLI / واجهة الويب المحلية / MCP) إلى Python؛ أما أدوات Python المتوافقة فتتطلب Python 3.10+.
 
-<a id="deployment-profiles"></a>
-## جديد في v0.8.4: اكتشاف التحديثات والتصحيحات + الكشف التلقائي (`--profile auto` افتراضياً)
+<a id="setup-ai"></a>
+## جديد في v0.8.5: إعداد مساعد الذكاء الاصطناعي بنقرة واحدة (`grg setup-ai`) + تفعيل تلقائي لـ Skill بـ 9 لغات
 
-يضيف الإصدار `v0.8.4` ثلاث طبقات لاكتشاف التحديثات والتصحيحات مع الحفاظ على العمل دون اتصال بنسبة 100% افتراضياً ودون أي تتبع:
+ملف تنفيذي واحد فقط من `grg` يكفي للربط مع **Claude Code و Cursor و OpenAI Codex و Antigravity / OpenClaw (`~/.agents`)** (جميع ملفات Skill الـ 17 مدمجة داخل الملف التنفيذي دون الحاجة لتنزيل ZIP إضافي):
+- **تفعيل طبيعي تلقائي بـ 9 لغات (`SKILL.md`)**: يلتقط تلقائيا طلبات تحصين الألعاب والتعتيم وإزالة `.pdb`/`.map` قبل الإطلاق على Steam أو itch باللغات الإنجليزية والصينية واليابانية والكورية والإسبانية والفرنسية والألمانية والبرتغالية والروسية.
+- **معاينة للقراءة فقط بنسبة 100% افتراضيا (`--apply` بشكل صريح)**: لا يعدل `grg setup-ai` أي ملف افتراضيا؛ وعند تمرير `--apply` ينشئ نسخة احتياطية `.bak` مؤرخة ويدمج إدخال `"game-release-guard"` فقط في خادم stdio MCP المحلي دون اتصال (متاح أيضا في تبويب **AI Setup** داخل `grg ui`).
+
+```shell
+./grg setup-ai          # معاينة للقراءة فقط (0 ملفات معدلة)
+./grg setup-ai --apply  # تثبيت Skill المدمج ودمج stdio MCP المحلي مع نسخة احتياطية .bak
+```
+
+<a id="deployment-profiles"></a>
+## جديد في v0.8.5: اكتشاف التحديثات والتصحيحات + الكشف التلقائي (`--profile auto` افتراضياً)
+
+يضيف الإصدار `v0.8.5` ثلاث طبقات لاكتشاف التحديثات والتصحيحات مع الحفاظ على العمل دون اتصال بنسبة 100% افتراضياً ودون أي تتبع:
 - **فحص تحديثات اختياري (`grg update-check` + زر "Check Updates" في واجهة الويب)**: لا يتصل بالشبكة عند التشغيل أبداً. فقط عند الطلب الصريح يفحص واجهة GitHub Releases API (مهلة 5 ثوانٍ مع دعم `HTTP_PROXY`/`HTTPS_PROXY`) ويعيد `UP_TO_DATE` أو `UPDATE_AVAILABLE` أو `OFFLINE`.
 - **مقارنة تصحيحات البناء دون اتصال 100% (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + واجهة الويب و`grg_patch_check` عبر stdio MCP المحلي غير المتصل)**: يقارن عبر SHA-256 البناء الجديد بمجلد سابق أو ملف بيان JSON، ويعرض الملفات المضافة/المعدلة/المحذوفة وفرق الحجم و`re_seal_required`، ويمنع تسريبات `.pdb`/`.map`/`.env`/المفاتيح الخاصة/السلاسل عالية الإنتروبيا الجديدة.
 - **التعرف على قنوات التحديث الساخن والتصحيحات (داخل `--profile auto`)**: يتعرف على `project.manifest` و`version.manifest` و`hot-update` وفهارس `Addressables` البعيدة وروابط `AssetBundle` و`PatchDownloader` و`SteamAutoUpdate`، ويضع علامة `update_channel_detected: true` مع توصية التحقق عبر HTTPS + Ed25519.
@@ -60,9 +72,9 @@
 <a id="anti-re"></a>
 ## كيف ندافع ضد الهندسة العكسية (RE)
 
-انطلاقاً من أشهر أربعة مسارات للهندسة العكسية وتسريب البيانات، يطبّق Game Release Guard محلياً دون اتصال **أربع طبقات دفاع متعمّق** عبر خمسة محركات ألعاب لرفع كلفة تفكيك الشيفرة والاستخراج وتسريب الرموز/المفاتيح والتلاعب بالملفات — مع إبقاء الحدود الأمنية واضحة وصريحة:
+انطلاقاً من أشهر أربعة مسارات للهندسة العكسية وتسريب البيانات، يطبّق Game Release Guard محلياً دون اتصال **أربع طبقات دفاع متعمّق** عبر خمسة محركات ألعاب لرفع كلفة تفكيك الشيفرة والاستخراج وتسريب الرموز/المفاتيح والتلاعب بالملفات  -  مع إبقاء الحدود الأمنية واضحة وصريحة:
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>خريطة ذهنية تفصيلية لدفاعات المحركات الخمسة وحدود الأمان (SVG متجهي واضح، انقر للطي)</strong></summary>
@@ -128,7 +140,7 @@ python -m steam_release_guard advanced --help
 
 استبدل `BACKUP_ID` باسم المجلد الفعلي الذي أرجعته عملية النسخ الاحتياطي. يجب ألا يكون مجلد الاستعادة موجوداً مسبقاً. لا يجوز تداخل مجلدات `stage` الثلاثة، ويجب أن تكون مجلدات الإصدار والرموز الخاصة جديدة أو فارغة. أمر `audit` **يكتب تقارير HTML/JSON** حتى مع `--json`، لذا لا ينبغي تشغيله تلقائياً أثناء مراجعة AI للقراءة فقط. نصوص البناء تُولّد ولا تُنفّذ. تظل نقاط دخول CLI وGUI والتقارير والتراجع السابقة متاحة.
 
-[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [فحص الحزمة](../../workflows/security-audit.md) · [التراجع والتنظيف](../../workflows/rollback.md) — المسارات التفصيلية متوفرة حالياً بالصينية.
+[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [فحص الحزمة](../../workflows/security-audit.md) · [التراجع والتنظيف](../../workflows/rollback.md)  -  المسارات التفصيلية متوفرة حالياً بالصينية.
 </details>
 
 <a id="ai-skill"></a>

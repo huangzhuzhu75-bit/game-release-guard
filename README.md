@@ -6,12 +6,12 @@
 
 **Stop 10-second one-click unpacking and reverse engineering before you ship on Steam.**
 
-A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 14-tool local offline stdio MCP for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. Features **v0.8.4 Update & Patch Detection** (opt-in `grg update-check`, 100% offline SHA-256 `grg patch-check`, and hot-update channel recognition) plus **One-Click Auto-Detect (`--profile auto`, default)** separating **Single-Player / Offline builds (zero game server required)** from **Multiplayer / With Server builds**, with instant manual override (`--profile offline` / `--profile online`). Zero runtime injection, zero game bloat.
+A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 14-tool local offline stdio MCP for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. Features **v0.8.5 One-Click AI Assistant Setup (`grg setup-ai`)** with 9-language auto-triggering Skill embedded directly inside the binary, **Update & Patch Detection** (opt-in `grg update-check`, 100% offline SHA-256 `grg patch-check`, and hot-update channel recognition), and **One-Click Auto-Detect (`--profile auto`, default)** separating **Single-Player / Offline builds (zero game server required)** from **Multiplayer / With Server builds**, with instant manual override (`--profile offline` / `--profile online`). Zero runtime injection, zero game bloat.
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Binary Size](https://img.shields.io/badge/Size-7--8%20MB%20Offline-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Local Offline stdio MCP](https://img.shields.io/badge/Local%20Offline%20stdio%20MCP-14%20Tools-7c3aed?style=flat-square)](#local-mcp)
-[![Release](https://img.shields.io/badge/Version-v0.8.4-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
+[![Release](https://img.shields.io/badge/Version-v0.8.5-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Engines](https://img.shields.io/badge/Engines-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#why-game-release-guard-in-30-seconds)
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b?style=flat-square)](LICENSE)
@@ -24,7 +24,7 @@ A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 14-t
 
 </div>
 
-[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [Auto-Detect: Offline vs Online](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
+[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [One-Click AI Setup](#setup-ai) · [Auto-Detect: Offline vs Online](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
 
 ---
 
@@ -51,12 +51,33 @@ Most indie builds ship completely exposed. Anyone with a free unpacker can dump 
 - **Zero game bloat**: No heavy third-party runtime SDKs bundled into your shipping game.
 - **Honest security boundary**: No client-side tool can guarantee unbreakable protection against a dedicated human reverse engineer. `grg` is designed to eliminate low-effort leaks and break automated 10-second unpacking tools before launch day.
 
+<a id="setup-ai"></a>
+## New in v0.8.5: One-Click AI Assistant Setup (`grg setup-ai`) + 9-Language Auto-Trigger Skill
+
+Download a single `grg` binary and connect it to **Claude Code, Cursor, OpenAI Codex, and Antigravity / OpenClaw (`~/.agents`)** in one command (no extra Skill ZIP download required; all 17 Skill files are embedded directly inside `grg`):
+
+- **9-Language Natural Auto-Trigger (`SKILL.md`)**: Automatically triggers Game Release Guard whenever a developer asks in **English, Chinese, Japanese, Korean, Spanish, French, German, Portuguese, or Russian** to harden, protect, audit anti-reverse-engineering exposure, obfuscate, strip `.pdb`/`.map`, or seal a game build before Steam or itch launch.
+- **100% Read-Only Dry-Run by Default**: `grg setup-ai` detects installed local AI client directories (`~/.claude`, `~/.cursor`, `~/.codex`, `~/.agents`) and previews exact Skill and local offline stdio MCP config paths while touching **0 files**.
+- **Safe Explicit Apply (`--apply`)**: Creates a timestamped `.bak` backup before editing any existing JSON or TOML config, safely merges only the `"game-release-guard"` local offline stdio MCP entry (preserving 100% of existing user MCP servers and Codex TOML sections), and installs the embedded 17-file Skill cleanly and idempotently. Also available visually inside `grg ui` under the **AI Setup** tab with explicit confirmation gating.
+
+```shell
+# 1. Safe read-only preview (0 files touched; detects installed local AI tools):
+./grg setup-ai
+
+# 2. Explicitly install embedded 9-language Skill + merge local offline stdio MCP (.bak backups created):
+./grg setup-ai --apply
+
+# Target a single AI client or test against an isolated home directory:
+./grg setup-ai --client cursor --apply
+./grg setup-ai --home "D:/tmp/test-home" --json
+```
+
 <a id="deployment-profiles"></a>
-## New in v0.8.4: Update & Patch Detection + One-Click Auto-Detect (`--profile auto`, Default)
+## Update & Patch Detection + One-Click Auto-Detect (`--profile auto`, Default)
 
-`v0.8.4` adds **three clean Update & Patch Detection layers** while keeping 100% offline-by-default, zero-telemetry integrity:
+Game Release Guard pairs **three clean Update & Patch Detection layers** with 100% offline-by-default, zero-telemetry integrity:
 
-1. **Opt-in Tool Self-Update Check (`grg update-check` + Web UI "Check Updates" button)**: Never phones home on startup. Only when explicitly invoked via CLI or the Web UI top bar button (`v0.8.4 · Offline` until clicked), checks GitHub Releases API (5s timeout, respects `HTTP_PROXY`/`HTTPS_PROXY`, `--api-url` override for local testing) and reports `UP_TO_DATE`, `UPDATE_AVAILABLE`, or `OFFLINE` with `sha256sums_url`.
+1. **Opt-in Tool Self-Update Check (`grg update-check` + Web UI "Check Updates" button)**: Never phones home on startup. Only when explicitly invoked via CLI or the Web UI top bar button (`v0.8.5 · Offline` until clicked), checks GitHub Releases API (5s timeout, respects `HTTP_PROXY`/`HTTPS_PROXY`, `--api-url` override for local testing) and reports `UP_TO_DATE`, `UPDATE_AVAILABLE`, or `OFFLINE` with `sha256sums_url`.
 2. **100% Offline Build Patch Diff (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI & MCP `grg_patch_check`)**: Compares a patched game build against a prior build directory or seal/stage/integrity manifest JSON via SHA-256, reporting exact added/modified/removed files, byte delta, `patch_detected` / `re_seal_required`, and blocking newly introduced `.pdb`, `.map`, `.env`, private key, or high-entropy leaks inside the patch.
 3. **Auto-Detect Game Patch / Hot-Update Channel Recognition (inside `--profile auto`)**: Recognizes real game patch and hot-update mechanisms (`project.manifest`, `version.manifest`, `hot-update`, `Addressables` remote catalog URLs, `AssetBundle` remote URLs, `PatchDownloader`, and `SteamAutoUpdate` vs third-party updaters), setting `update_channel_detected: true` with matched signals and advising HTTPS + Ed25519 patch verification so single-player or online games with hot-update/DLC patches cannot be hijacked.
 
@@ -94,7 +115,7 @@ Across the Go CLI, Python CLI, offline Web UI (`grg ui` 3-way top bar), and 14-t
 |---|---|
 | **1. Engine Release Toolkit (Zero-Python `grg` + Legacy Python CLI/GUI)** | Unity 6 & Unreal 5 backups, restore, config adaptation, symbol staging, audits and rollback; **Godot 4.6.3 / 4.7.2 native protection** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 symbol obfuscation, PCK v3/v4, external versioned Ed25519 signing/verification and handle-locked verify-then-launch; legacy Python retains custom 3D AES-256 template compilation and the 57 KB C launcher). |
 | **2. Bilingual Five-Engine Standalone AI Skill** | Single-folder [Skill ZIP](downloads/game-release-guard-skill.zip) (17 files, no Python, full `SKILL.md` / `SKILL.en.md` + bilingual guides for all 5 engines) covering multilingual secure development, read-only review, and authorized hardening. |
-| **3. Zero-Dependency Local Offline stdio MCP (14 Tools)** | Native `grg mcp [--lang bilingual\|zh\|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` both at 14 tools & `0.8.4`, running strictly over local offline stdio (never a remote server, 100% air-gapped offline), defaulting to EN/ZH bilingual tool descriptions (12 read-only tools including `grg_patch_check`, optional `profile: "auto"\|"offline"\|"online"`, default `"auto"`, a 32 KiB inline budget, and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
+| **3. Zero-Dependency Local Offline stdio MCP (14 Tools)** | Native `grg mcp [--lang bilingual\|zh\|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` both at 14 tools & `0.8.5`, running strictly over local offline stdio (never a remote server, 100% air-gapped offline), defaulting to EN/ZH bilingual tool descriptions (12 read-only tools including `grg_patch_check`, optional `profile: "auto"\|"offline"\|"online"`, default `"auto"`, a 32 KiB inline budget, and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
 | **Cocos Creator & GameMaker Native Read-Only Audit + Skills** | Native `grg cocos scan` / `grg gamemaker scan` and MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator version, `cc/env`, `script-backup` leaks, Native JSC/Web boundary, `.yyp`, `Included Files`, and `data.win` IFF VM/YYC checks) plus AI Skill guidance; no local automated encryptor. |
 
 **Use any line standalone or together.** The AI Skill and single-binary `grg` (CLI / offline Web UI / local offline stdio MCP) require zero Python; the compatible legacy Python toolkit requires Python 3.10+.
@@ -295,7 +316,8 @@ Real Cocos Creator `3.8.8` positive/negative IDE builds and real GameMaker `2024
 |---|---|---|
 | Backup, transactions, rollback, CLI / GUI | **Implemented · Tested**: synthetic projects, failure recovery, actual Tk callbacks; real Unity 6 backup/restore/rollback verified | No hardware power-loss, external-dependency or cross-host recovery guarantee |
 | Local Offline stdio MCP (Go & Python 14 tools) | **Implemented · Tested**: JSON-RPC 2.0 `jsonl` & `Content-Length`, all 14 air-gapped offline tools (including `grg_patch_check` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk`), 32 KiB inline delivery budget + 16-entry LRU session pagination, `--lang bilingual/zh/en` descriptions, consent-gate refusal and tamper detection | Never edits global client configs; no automatic engine builds or network uploads |
-| Update & Patch Detection (`v0.8.4`) | **Implemented · Tested**: opt-in `grg update-check` (never runs on startup, 5s timeout, `HTTP_PROXY`/`HTTPS_PROXY`, semver compare), 100% offline SHA-256 `grg patch-check` (dir or manifest baseline, leak regression gate), Web UI Check Updates & Patch Diff, and hot-update channel detection in `--profile auto` | Does not auto-download or auto-replace binaries; verifies patch diffs and leak regressions locally |
+| One-Click AI Assistant Setup (`v0.8.5`) | **Implemented · Tested**: `grg setup-ai` (100% read-only dry-run default, `--apply` installs embedded 17-file 9-language Skill and safely merges `"game-release-guard"` into Claude Code / Cursor / Codex TOML / `~/.agents` JSON with timestamped `.bak` backups and idempotency), plus Web UI AI Setup workspace with explicit confirmation gate | Never modifies configs without explicit `--apply` or Web UI checkbox confirmation; fails closed on malformed JSON |
+| Update & Patch Detection | **Implemented · Tested**: opt-in `grg update-check` (never runs on startup, 5s timeout, `HTTP_PROXY`/`HTTPS_PROXY`, semver compare), 100% offline SHA-256 `grg patch-check` (dir or manifest baseline, leak regression gate), Web UI Check Updates & Patch Diff, and hot-update channel detection in `--profile auto` | Does not auto-download or auto-replace binaries; verifies patch diffs and leak regressions locally |
 | Godot 4.6.3 / 4.7.2 Program-Only Protection (Native `grg` + Legacy M1–M3) | **Implemented · Tested**: zero-Python `grg` verified on a real 3D Godot 4.7.2 game with GDMaim 0.4.0 obfuscation (177 renamed symbols), external versioned Ed25519 signing/verification, and zero-DLL handle-locked `grg godot launch` with tamper refusal; legacy Python M1–M3 retains 5398/5398 rules, AES-256 3D template compilation, raw art/`.ctex`/`.import` exclusion, and the 57 KB C launcher | **Not Verified**: cold-cache first launch performance, real encrypted PCK export (zero-Python path), non-Windows game runtime; **Residual risk**: handle locks stop editing/deleting/renaming signed files but not creating new files in a user-writable directory during runtime (install production releases to a non-user-writable directory) |
 | Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` End-to-End | **Implemented · Tested**: live Unity 6 (`6000.6.6f1`) **IL2CPP + Obfuz `4.0.0`** build passed **`148/148` gameplay smoke checks (`20,613` frames, 18 screenshots)** with `4/4` selected business classes renamed (`+0.17%` metadata / `+0.21%` DLL overhead), plus `stage` symbol separation, `audit` / `unity-inspect` / `security-inspect` / `integrity` 3-case tamper refusal, and `rollback` | **Honest boundary**: conservative allowlist defaults to `applyToNestedTypes="0"`, leaving C# Lambda closure nested types (`<>c`/`<>c__DisplayClass*`) and their method names in `global-metadata.dat`; **Not Implemented**: metadata encryption, string/control-flow obfuscation |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**: static & config rules verified (UE 5.6 schema-2 policy, key preservation, fail-closed without engine, rollback, MCP & Skill spec) | **Not Verified**: real UE5 engine packaging, encryption/signing, resource loads, DLC, and patches (open for community UE developers to contribute real-engine verification) |

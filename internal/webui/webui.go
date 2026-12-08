@@ -15,6 +15,7 @@ import (
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/mcp"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/setupai"
 )
 
 //go:embed index.html
@@ -108,6 +109,46 @@ func NewHandlerWithUpdateURL(token, updateAPIURL string) http.Handler {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": err.Error()})
 			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
+	mux.HandleFunc("/api/setup-ai", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-GRG-Token") != token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var req struct {
+			Client  string `json:"client"`
+			Home    string `json:"home"`
+			Apply   bool   `json:"apply"`
+			Confirm bool   `json:"confirm"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if req.Apply && !req.Confirm {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "CONFIRMATION_REQUIRED",
+				"error":  "Explicit confirmation (confirm: true) is required before installing Skill files or modifying local MCP configs.",
+			})
+			return
+		}
+		res, err := setupai.Run(setupai.Options{
+			Client:  strings.TrimSpace(req.Client),
+			HomeDir: strings.TrimSpace(req.Home),
+			Apply:   req.Apply,
+		})
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": err.Error()})
+			return
+		}
+		if res.Status == "PARTIAL_ERROR" {
+			w.WriteHeader(http.StatusBadRequest)
 		}
 		_ = json.NewEncoder(w).Encode(res)
 	})

@@ -17,6 +17,7 @@ import (
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/godot"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/mcp"
+	"github.com/huangzhuzhu75-bit/game-release-guard/internal/setupai"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/stage"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/webui"
 )
@@ -46,6 +47,8 @@ Usage:
   grg <command> [options]
 
 Core commands:
+  setup-ai [--client all|claude|cursor|codex|agents] [--home <dir>] [--apply] [--json]
+                              One-click local AI assistant setup (dry-run preview by default; --apply installs embedded Skill + local offline stdio MCP with .bak backups)
   mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (14 tools)
   ui [--listen 127.0.0.1:0] [--no-open]
                               Launch the local loopback Web UI in your browser
@@ -128,6 +131,29 @@ func run(args []string) int {
 	case "--version", "version":
 		fmt.Println(guard.Version)
 		return 0
+	case "setup-ai":
+		vals, bools, _ := splitFlagsAndPos(rest, map[string]bool{"client": true, "home": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg setup-ai [--client all|claude|cursor|codex|agents] [--home <override-home-dir>] [--apply] [--json]")
+			return 0
+		}
+		res, err := setupai.Run(setupai.Options{
+			Client:  vals["client"],
+			HomeDir: vals["home"],
+			Apply:   bools["apply"],
+		})
+		if err != nil {
+			return emitErr("setup-ai", err)
+		}
+		code := 0
+		if res.Status == "PARTIAL_ERROR" {
+			code = 1
+		}
+		if bools["json"] {
+			return emitJSON("setup-ai", res.Status, res, nil, code)
+		}
+		fmt.Print(setupai.FormatText(res))
+		return code
 	case "mcp":
 		vals, bools, _ := splitFlagsAndPos(rest, map[string]bool{"lang": true})
 		if bools["help"] {

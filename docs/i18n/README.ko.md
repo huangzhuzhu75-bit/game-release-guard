@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>개발 첫날부터 당신의 게임을 보호하세요.</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · 5대 엔진 전체 지원 제로 Python 단일 바이너리 (`grg`) + 이중 언어 오프라인 로컬 콘솔 + 이중 언어 5대 엔진 AI Skill(17개 파일) + 14개 도구 이중 언어 로컬 MCP(32 KiB 컨텍스트 보호 페이지네이션, Go / Python 완전 일치).** 네이티브 단일 바이너리(Windows / macOS Apple Silicon & Intel / Linux, 약 7–8 MB, Python 및 외부 DLL 불필요) 하나만 다운로드하면 다크 테마 오프라인 Web UI(`127.0.0.1` 루프백 전용, CSRF 토큰 보호, ZH/EN 즉시 전환, 5대 엔진 전체 워크스페이스)를 바로 실행하고, 전체 CLI 워크플로(Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** 기본 `<project>/build/<target>` 지원, **GameMaker `gamemaker scan`**, 섀넌 엔트로피 시크릿·빌드 위생 감사 및 `recon_exposure` 요약, `build-script`, `audit --report-dir`, 레거시 schema-2 백업 복구)를 구동하거나 14개 도구 이중 언어 로컬 MCP 서버(`grg mcp [--lang bilingual|zh|en]` 및 호환 `python -m steam_release_guard mcp` 모두 14개 도구 & `0.8.4`, 32 KiB 인라인 전달 예산 및 `grg_read_chunk` 페이지네이션 내장)에 연결할 수 있습니다. 커스텀 Godot AES 내보내기 템플릿 소스 빌드는 호환 유지된 레거시 Python 파이프라인을 통해 계속 제공됩니다. 사전 빌드 바이너리는 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)에서, 소스는 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 또는 Git으로 받을 수 있습니다.
+**v0.8.5 · 5대 엔진 전체 지원 제로 Python 단일 바이너리 (`grg`) + 이중 언어 오프라인 로컬 콘솔 + 이중 언어 5대 엔진 AI Skill(17개 파일) + 14개 도구 이중 언어 로컬 MCP(32 KiB 컨텍스트 보호 페이지네이션, Go / Python 완전 일치).** 네이티브 단일 바이너리(Windows / macOS Apple Silicon & Intel / Linux, 약 7–8 MB, Python 및 외부 DLL 불필요) 하나만 다운로드하면 다크 테마 오프라인 Web UI(`127.0.0.1` 루프백 전용, CSRF 토큰 보호, ZH/EN 즉시 전환, 5대 엔진 전체 워크스페이스)를 바로 실행하고, 전체 CLI 워크플로(Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** 기본 `<project>/build/<target>` 지원, **GameMaker `gamemaker scan`**, 섀넌 엔트로피 시크릿·빌드 위생 감사 및 `recon_exposure` 요약, `build-script`, `audit --report-dir`, 레거시 schema-2 백업 복구)를 구동하거나 14개 도구 이중 언어 로컬 MCP 서버(`grg mcp [--lang bilingual|zh|en]` 및 호환 `python -m steam_release_guard mcp` 모두 14개 도구 & `0.8.5`, 32 KiB 인라인 전달 예산 및 `grg_read_chunk` 페이지네이션 내장)에 연결할 수 있습니다. 커스텀 Godot AES 내보내기 템플릿 소스 빌드는 호환 유지된 레거시 Python 파이프라인을 통해 계속 제공됩니다. 사전 빌드 바이너리는 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)에서, 소스는 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 또는 Git으로 받을 수 있습니다.
 
 [리버스 엔지니어링 방어 구조](#anti-re) · [빠른 시작](#quick-start) · [Skill 설치](#ai-skill) · [로컬 MCP 서버](#local-mcp) · [기능 및 상태](#advanced) · [보안 경계](#boundaries) · [검증 근거](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **1. 엔진 릴리스 툴킷 (제로 Python `grg` + 호환 Python CLI/GUI)** | Unity 6 및 Unreal 5 백업, 복구, 설정 적용, 심볼 분리, 감사 및 롤백; **Godot 4.6.3 / 4.7.2 네이티브 보호**(`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 심볼 난독화, PCK v3/v4, 외부 버전 고정 Ed25519 서명·검증 및 핸들 잠금 기반 검증 후 실행; 레거시 Python은 커스텀 3D AES-256 템플릿 컴파일과 57 KB C 런처를 유지). |
 | **2. 이중 언어 5대 엔진 독립 AI Skill** | 단일 폴더 [Skill ZIP](../../downloads/game-release-guard-skill.zip)(17개 파일, Python 불필요, 전체 `SKILL.md` / `SKILL.en.md` + 5대 엔진 이중 언어 가이드)로 다국어 시큐어 코딩, 읽기 전용 검토, 승인 기반 하드닝을 지원. |
-| **3. 제로 의존성 이중 언어 로컬 MCP 서버 (14개 도구)** | 네이티브 `grg mcp [--lang bilingual\|zh\|en]`(Python 불필요)와 호환 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 모두 14개 도구 & `0.8.4`로 일치하며, 기본 EN/ZH 이중 언어 도구 설명과 함께 읽기 전용 11개 도구(32 KiB 인라인 예산 및 `grg_read_chunk` LRU 세션 페이지네이션) + 이중 게이트 쓰기 2개 도구(`dry_run=false` + `confirm=true`) 제공. |
+| **3. 제로 의존성 이중 언어 로컬 MCP 서버 (14개 도구)** | 네이티브 `grg mcp [--lang bilingual\|zh\|en]`(Python 불필요)와 호환 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 모두 14개 도구 & `0.8.5`로 일치하며, 기본 EN/ZH 이중 언어 도구 설명과 함께 읽기 전용 11개 도구(32 KiB 인라인 예산 및 `grg_read_chunk` LRU 세션 페이지네이션) + 이중 게이트 쓰기 2개 도구(`dry_run=false` + `confirm=true`) 제공. |
 | **Cocos Creator & GameMaker 네이티브 읽기 전용 감사 + Skill** | 네이티브 `grg cocos scan` / `grg gamemaker scan` 및 MCP `grg_cocos_scan` / `grg_gamemaker_scan`(Creator 버전, `cc/env`, `script-backup` 유출, Native JSC/Web 경계, `.yyp`, `Included Files`, `data.win` IFF VM/YYC 지표 검사) + AI Skill 안내; 로컬 자동 암호화기는 제공하지 않음. |
 
 **각 라인은 단독 또는 조합하여 사용할 수 있습니다.** AI Skill과 단일 바이너리 `grg`(CLI / 오프라인 Web UI / MCP)는 Python이 필요 없으며, 호환 레거시 Python 툴킷은 Python 3.10+가 필요합니다.
 
-<a id="deployment-profiles"></a>
-## v0.8.4 신규 기능: 업데이트 및 패치 감지 + 원클릭 자동 감지(`--profile auto`, 기본값)
+<a id="setup-ai"></a>
+## v0.8.5 신규 기능: 원클릭 AI 어시스턴트 연동(`grg setup-ai`) + 9개 언어 자동 트리거 Skill
 
-`v0.8.4`는 100% 기본 오프라인·무텔레메트리 원칙을 유지하면서 3계층 업데이트 및 패치 감지 기능을 추가했습니다.
+단일 `grg` 바이너리 하나로 **Claude Code, Cursor, OpenAI Codex, Antigravity / OpenClaw(`~/.agents`)**에 바로 연결할 수 있습니다(17개 Skill 파일 바이너리 내장, 별도 ZIP 불필요):
+- **9개 언어 자연어 자동 트리거(`SKILL.md`)**: 한국어, 영어, 중국어, 일본어, 스페인어, 프랑스어, 독일어, 포르투갈어, 러시아어로 Steam/itch 출시 전 보안 강화, 난독화, `.pdb`/`.map` 제거를 요청하면 자동으로 활성화됩니다.
+- **기본 100% 읽기 전용 미리보기, `--apply`로 안전 설치**: `grg setup-ai`는 기본적으로 파일을 0개 수정합니다. `--apply` 실행 시 기존 JSON/TOML의 타임스탬프 `.bak` 백업을 만든 뒤 `"game-release-guard"` 로컬 오프라인 stdio MCP 항목만 안전하게 병합합니다(`grg ui`의 **AI Setup** 탭 지원).
+
+```shell
+./grg setup-ai          # 100% 읽기 전용 미리보기 (수정 파일 0개)
+./grg setup-ai --apply  # 내장 9개 언어 Skill 설치 + .bak 백업 후 로컬 오프라인 stdio MCP 병합
+```
+
+<a id="deployment-profiles"></a>
+## v0.8.5 신규 기능: 업데이트 및 패치 감지 + 원클릭 자동 감지(`--profile auto`, 기본값)
+
+`v0.8.5`는 100% 기본 오프라인·무텔레메트리 원칙을 유지하면서 3계층 업데이트 및 패치 감지 기능을 추가했습니다.
 - **선택적 자체 업데이트 확인(`grg update-check` + Web UI "Check Updates" 버튼)**: 시작 시 절대 자동 통신하지 않습니다. 사용자가 명시적으로 실행할 때만 GitHub Releases API(5초 타임아웃, `HTTP_PROXY`/`HTTPS_PROXY` 지원)를 확인하여 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE`을 반환합니다.
 - **100% 오프라인 빌드 패치 비교(`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI 및 로컬 오프라인 stdio MCP `grg_patch_check`)**: 이전 빌드 디렉터리 또는 매니페스트 JSON과 SHA-256으로 비교해 추가/수정/삭제 파일, 바이트 변화, `re_seal_required`를 보고하고 새로 유입된 `.pdb`/`.map`/`.env`/개인키/고엔트로피 유출을 차단합니다.
 - **핫업데이트 및 패치 채널 자동 인식(`--profile auto` 내장)**: `project.manifest`, `version.manifest`, `hot-update`, `Addressables` 원격 카탈로그, `AssetBundle` 원격 URL, `PatchDownloader`, `SteamAutoUpdate`를 식별해 `update_channel_detected: true`와 HTTPS + Ed25519 서명 검증 가이드를 안내합니다.
@@ -62,7 +74,7 @@ Game Release Guard는 Go CLI, Python CLI, 오프라인 Web UI(`grg ui`) 및 14�
 
 공격자가 가장 흔히 사용하는 4가지 역공학·유출 경로를 출발점으로, Game Release Guard는 5개 게임 엔진 전반에 걸쳐 로컬 오프라인 **4계층 심층 방어**를 적용하여 디컴파일, 언패킹 추출, 심볼/시크릿 유출, 파일 변조 비용을 단계적으로 높이며 보안 경계를 투명하게 공개합니다.
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>5대 엔진 방어선 &amp; 보안 경계 상세 마인드맵 (고해상도 벡터 SVG, 클릭하여 접기)</strong></summary>
@@ -128,7 +140,7 @@ python -m steam_release_guard advanced --help
 
 `BACKUP_ID`는 백업 작업이 반환한 실제 디렉터리 이름으로 바꾸세요. 복구 대상 디렉터리는 존재하지 않아야 합니다. stage의 세 디렉터리는 서로 중첩될 수 없으며, 릴리스/프라이빗 심볼 대상은 새로 만들거나 비어 있어야 합니다. `audit`은 `--json`을 주어도 **HTML/JSON 리포트를 기록**하므로 기본 읽기 전용 AI 리뷰에서 자동 실행하지 마세요. 빌드 스크립트는 생성만 하며 실행하지 않습니다. 기존 CLI, GUI, 리포트, 롤백 진입점은 모두 유지됩니다.
 
-[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [패키지 검사](../../workflows/security-audit.md) · [롤백 및 정리](../../workflows/rollback.md) — 상세 워크플로는 현재 중국어로 제공됩니다.
+[Unity](../../workflows/unity-release.md) · [Unreal](../../workflows/unreal-release.md) · [패키지 검사](../../workflows/security-audit.md) · [롤백 및 정리](../../workflows/rollback.md)  -  상세 워크플로는 현재 중국어로 제공됩니다.
 </details>
 
 <a id="ai-skill"></a>

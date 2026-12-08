@@ -4,7 +4,7 @@
 
 </div>
 
-![Game Release Guard — Protect your game. From day one.](../../docs/assets/hero.svg)
+![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
 
 <h1 align="center">Game Release Guard</h1>
 <p align="center"><strong>Protect your game. From day one.</strong><br/>從開發第一天開始，保護你的遊戲。</p>
@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.4 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 14 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 14 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 14 工具與 `0.8.4`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
+**v0.8.5 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 14 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 14 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 14 工具與 `0.8.5`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
 
 [對抗逆向架構](#anti-re) · [快速開始](#quick-start) · [安裝 Skill](#ai-skill) · [本機 MCP 伺服器](#local-mcp) · [能力與狀態](#advanced) · [安全邊界](#boundaries) · [驗證證據](#validation)
 
@@ -25,15 +25,27 @@
 |---|---|
 | **① 引擎發布工具鏈（零 Python 單檔 `grg` + 相容 Python CLI/GUI）** | Unity 6 / Unreal 5 備份還原、設定適配、符號分離、發布檢查與回滾；**Godot 4.6.3 / 4.7.2 原生保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符號混淆、PCK v3/v4、外部固定版本號 Ed25519 簽驗與控制代碼鎖定逐次簽驗後啟動；舊版 Python 模組保留自訂 3D AES-256 範本編譯與 57 KB C 啟動器）。 |
 | **② 五引擎中英雙語獨立 AI Skill** | 單一資料夾 [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 檔案，零 Python，含完整 `SKILL.md` / `SKILL.en.md` 與五大引擎中英雙語指南），涵蓋多語系安全開發、唯讀審查與授權加固。 |
-| **③ 零相依雙語本機 MCP 伺服器（14 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 14 工具與 `0.8.4`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
+| **③ 零相依雙語本機 MCP 伺服器（14 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 14 工具與 `0.8.5`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
 | **Cocos Creator & GameMaker 原生唯讀稽核 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 與 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（唯讀識別版本、`cc/env`、`script-backup` 外洩、Native JSC/Web 邊界、`.yyp`、`Included Files` 與 `data.win` IFF VM/YYC 指標）+ AI Skill 指引；不提供本機自動化加密器。 |
 
 **三條線可按需求單獨或組合使用。** AI Skill 與單檔原生版 `grg`（CLI / 離線主控台 / MCP）皆無需 Python；相容 Python 工具鏈則需要既有 Python 3.10+。
 
-<a id="deployment-profiles"></a>
-## v0.8.4 新特性：更新與補丁偵測 + 一鍵自動識別（`--profile auto`，預設）
+<a id="setup-ai"></a>
+## v0.8.5 新特性：一鍵接入 AI 助手（`grg setup-ai`）+ 9 語言自動觸發 Skill
 
-`v0.8.4` 在維持 100% 預設純離線與零遙測前提下，新增三層更新與補丁偵測能力：
+只需下載單一 `grg` 原生執行檔，即可一鍵接入本機 **Claude Code、Cursor、OpenAI Codex 與 Antigravity / OpenClaw（`~/.agents`）**（17 個 Skill 檔案已內嵌於單一執行檔中，無需另下 ZIP）：
+- **9 語言自然語意自動觸發（`SKILL.md`）**：使用中文、English、日本語、한국어、Español、Français、Deutsch、Português 或 Русский 要求發版加固、防反編譯、混淆或清理 `.pdb`/`.map` 時自動觸發。
+- **預設 100% 唯讀預覽，顯式 `--apply` 才寫入**：`grg setup-ai` 預設接觸 0 個檔案；加上 `--apply` 先為既有 JSON/TOML 建立時間戳 `.bak` 備份，再僅合併 `"game-release-guard"` 本地離線 stdio MCP 條目（亦整合於 `grg ui` 網頁控制台「AI Setup」面板）。
+
+```shell
+./grg setup-ai          # 100% 唯讀預覽（接觸 0 個檔案）
+./grg setup-ai --apply  # 安裝內嵌 9 語言 Skill 並安全合併本地離線 stdio MCP（附 .bak 備份）
+```
+
+<a id="deployment-profiles"></a>
+## v0.8.5 新特性：更新與補丁偵測 + 一鍵自動識別（`--profile auto`，預設）
+
+`v0.8.5` 在維持 100% 預設純離線與零遙測前提下，新增三層更新與補丁偵測能力：
 - **顯式觸發自檢更新（`grg update-check` + 網頁控制台「檢查更新」按鈕）**：啟動絕不靜默聯網，僅於手動呼叫時查詢 GitHub Releases API（5 秒逾時，支援 `HTTP_PROXY`/`HTTPS_PROXY`），回報 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE`。
 - **100% 離線構建補丁差異檢查（`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI 與本地離線 stdio MCP `grg_patch_check`）**：以 SHA-256 比對新補丁目錄與舊目錄或清單 JSON，回報增刪改檔案、位元組變化與 `re_seal_required`，並阻斷補丁中新混入的 `.pdb`/`.map`/`.env`/私鑰/高熵外洩。
 - **熱更新與補丁通道自動識別（內建於 `--profile auto`）**：辨識 `project.manifest`、`version.manifest`、`hot-update`、`Addressables` 遠端 catalog、`AssetBundle` 遠端網址、`PatchDownloader` 與 `SteamAutoUpdate`，標記 `update_channel_detected: true` 並建議 HTTPS + Ed25519 簽章驗證。
@@ -62,7 +74,7 @@ Game Release Guard 在 Go CLI、Python CLI、離線網頁控制台（`grg ui`）
 
 從攻擊者最常用的四類逆向與外洩手法出發，Game Release Guard 在本機離線透過**四層縱深防線**逐層提高反編譯、解包擷取、符號／金鑰外洩與檔案竄改的成本，並明確標出誠實安全邊界（不做「不可破解」誇大宣傳）：
 
-![Game Release Guard — Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
+![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
 <details open>
 <summary><strong>五引擎防線與誠實安全邊界詳細心智圖（高畫質向量 SVG，點擊可收合）</strong></summary>

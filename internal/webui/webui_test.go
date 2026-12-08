@@ -45,7 +45,10 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	}
 	if !strings.Contains(html, `id="btn-update-check"`) || !strings.Contains(html, `id="update-badge"`) ||
 		!strings.Contains(html, "Check Updates") || !strings.Contains(html, "Patch Diff") {
-		t.Fatalf("rendered HTML missing v0.8.4 opt-in Check Updates button or Patch Diff controls")
+		t.Fatalf("rendered HTML missing opt-in Check Updates button or Patch Diff controls")
+	}
+	if !strings.Contains(html, `data-tab="setup_ai"`) || !strings.Contains(html, "AI Setup") || !strings.Contains(html, "Preview Detected AI Tools") || !strings.Contains(html, "Install Skill & Local MCP") {
+		t.Fatalf("rendered HTML missing v0.8.5 AI Setup workspace controls")
 	}
 
 	// Verify loopback-only enforcement on ServeWithAddr
@@ -139,12 +142,12 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 }
 
 func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
-	const token = "test-csrf-v084-token-abcdef"
+	const token = "test-csrf-v085-token-abcdef"
 	mockAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": "v0.8.5",
-			"html_url": "https://github.com/huangzhuzhu75-bit/game-release-guard/releases/tag/v0.8.5",
+			"tag_name": "v0.8.6",
+			"html_url": "https://github.com/huangzhuzhu75-bit/game-release-guard/releases/tag/v0.8.6",
 			"assets":   []any{},
 		})
 	}))
@@ -153,8 +156,8 @@ func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
 	srv := httptest.NewServer(NewHandlerWithUpdateURL(token, mockAPI.URL))
 	defer srv.Close()
 
-	// CSRF enforced on both /api/update-check and /api/patch-check
-	for _, ep := range []string{"/api/update-check", "/api/patch-check"} {
+	// CSRF enforced on /api/update-check, /api/patch-check, and /api/setup-ai
+	for _, ep := range []string{"/api/update-check", "/api/patch-check", "/api/setup-ai"} {
 		rNoTok, err := http.Post(srv.URL+ep, "application/json", strings.NewReader(`{}`))
 		if err != nil {
 			t.Fatal(err)
@@ -215,5 +218,47 @@ func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
 	_ = pResp2.Body.Close()
 	if pResp2.StatusCode != http.StatusOK || !strings.Contains(string(pBytes2), `"status":"PATCH_DETECTED"`) || !strings.Contains(string(pBytes2), `"blocking":0`) {
 		t.Fatalf("expected clean PATCH_DETECTED from /api/patch-check, got %d: %s", pResp2.StatusCode, string(pBytes2))
+	}
+}
+
+func TestWebUISetupAIEndpointPreviewConfirmAndApply(t *testing.T) {
+	const token = "test-csrf-setupai-token-123456"
+	srv := httptest.NewServer(NewHandler(token))
+	defer srv.Close()
+
+	home := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(home, ".cursor"), 0o755)
+	_ = os.WriteFile(filepath.Join(home, ".cursor", "mcp.json"), []byte(`{"mcpServers":{"existing":{"command":"node","args":["x.js"]}}}`), 0o644)
+
+	postJSON := func(body any) (*http.Response, []byte) {
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/setup-ai", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GRG-Token", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp, out
+	}
+
+	// 1) Read-only preview (apply: false) touches 0 files
+	r1, b1 := postJSON(map[string]any{"client": "all", "home": home, "apply": false})
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(b1), `"status":"PREVIEW"`) || !strings.Contains(string(b1), `"files_touched":0`) {
+		t.Fatalf("expected read-only PREVIEW, got %d: %s", r1.StatusCode, string(b1))
+	}
+
+	// 2) Apply without confirm: true is rejected with 400 CONFIRMATION_REQUIRED
+	r2, b2 := postJSON(map[string]any{"client": "all", "home": home, "apply": true, "confirm": false})
+	if r2.StatusCode != http.StatusBadRequest || !strings.Contains(string(b2), `"CONFIRMATION_REQUIRED"`) {
+		t.Fatalf("expected 400 CONFIRMATION_REQUIRED, got %d: %s", r2.StatusCode, string(b2))
+	}
+
+	// 3) Apply with confirm: true installs Skill + merges MCP + creates .bak backup
+	r3, b3 := postJSON(map[string]any{"client": "all", "home": home, "apply": true, "confirm": true})
+	if r3.StatusCode != http.StatusOK || !strings.Contains(string(b3), `"status":"APPLIED"`) || !strings.Contains(string(b3), `.bak`) {
+		t.Fatalf("expected APPLIED with .bak backup, got %d: %s", r3.StatusCode, string(b3))
 	}
 }
