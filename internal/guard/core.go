@@ -786,6 +786,9 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			return err
 		}
 		findings = append(findings, profFindings...)
+		if uf := UpdateChannelFinding(profRes); uf != nil {
+			findings = append(findings, *uf)
+		}
 
 		failed := 0
 		for _, f := range findings {
@@ -807,6 +810,10 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"deployment_profile":       string(profRes.Active),
 			"profile_source":           profRes.Source,
 			"profile_detected_signals": profRes.DetectedSignals,
+			"update_channel_detected":  profRes.UpdateChannelDetected,
+			"update_channel_kind":      profRes.UpdateChannelKind,
+			"update_channel_signals":   profRes.UpdateChannelSignals,
+			"update_channel_guidance":  profRes.UpdateChannelGuidance,
 			"profile_guidance":         profRes.Guidance,
 			"engine":             p.Engine,
 			"engine_version":     p.Version,

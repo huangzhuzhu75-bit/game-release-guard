@@ -41,15 +41,25 @@ class ProfileResolution:
     source: str
     detected_signals: tuple[str, ...]
     guidance: dict[str, Any]
+    update_channel_detected: bool = False
+    update_channel_kind: str = "none"
+    update_channel_signals: tuple[str, ...] = ()
+    update_channel_guidance: str = ""
 
     def fields(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "requested_profile": self.requested.value,
             "deployment_profile": self.active.value,
             "profile_source": self.source,
             "profile_detected_signals": list(self.detected_signals),
+            "update_channel_detected": self.update_channel_detected,
+            "update_channel_kind": self.update_channel_kind,
+            "update_channel_signals": list(self.update_channel_signals),
             "profile_guidance": self.guidance,
         }
+        if self.update_channel_guidance:
+            out["update_channel_guidance"] = self.update_channel_guidance
+        return out
 
 
 _PROFILE_ALIASES: dict[str, DeploymentProfile] = {
@@ -183,6 +193,24 @@ _MULTIPLAYER_SIGNAL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("WebSocket", re.compile(r"(?i)\b(?:ClientWebSocket|WebSocketSharp|WebSocket)\b")),
 )
 
+_RE_UPDATE_REMOTE_URL = re.compile(r"""(?i)\bhttps?://([a-z0-9.-]+)(?::\d+)?(?:/[^\s"'<>]*)?""")
+_RE_ADDRESSABLES_CATALOG = re.compile(
+    r"(?i)\b(?:Addressables\.(?:CheckForCatalogUpdates|UpdateCatalogs|LoadContentCatalogAsync)|ContentCatalogData|RemoteLoadPath|Addressables)\b"
+)
+_RE_ASSETBUNDLE_REMOTE = re.compile(
+    r"(?i)\b(?:UnityWebRequestAssetBundle|AssetBundle\.LoadFrom|LoadFromCacheOrDownload|AssetBundle)\b"
+)
+_RE_CATALOG_FILENAME = re.compile(r"(?i)^catalog_[a-z0-9._-]+\.(?:json|hash)$")
+_THIRD_PARTY_UPDATER_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("hot-update", re.compile(r"(?i)(?:\bhot[-_]?update\b|\bjsb\.AssetsManager\b|\bAssetsManagerEx\b)")),
+    ("PatchDownloader", re.compile(r"(?i)\b(?:PatchDownloader|PatchManager|UpdateDownloader|DownloadPatch|ApplyPatch|HotfixManager|WinSparkle|Squirrel\.Windows|AutoUpdater)\b")),
+    ("project.manifest", re.compile(r"(?i)\bproject\.manifest\b")),
+    ("version.manifest", re.compile(r"(?i)\bversion\.manifest\b")),
+)
+_PLATFORM_STEAM_UPDATER_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("SteamAutoUpdate", re.compile(r"(?i)\b(?:SteamAutoUpdate|MarkContentCorrupt|BIsDlcInstalled|GetAppBuildId)\b")),
+)
+
 _PROFILE_TEXT_EXTS = {
     ".cs", ".cpp", ".c", ".h", ".hpp", ".py", ".lua", ".ini", ".cfg", ".json",
     ".yaml", ".yml", ".xml", ".txt", ".config", ".ts", ".js", ".mjs", ".cjs",
@@ -301,6 +329,152 @@ def detect_multiplayer_signals(
     return signals[:MAX_DETECTED_SIGNALS]
 
 
+def detect_update_channel_signals(
+    project_root: Path,
+    source_roots: list[Path],
+    build_dir: Path | None = None,
+    skip_dirs: set[str] | None = None,
+) -> tuple[bool, str, list[str], str]:
+    """Read-only fast scan for game patch / hot-update channels and SteamAutoUpdate."""
+    excluded = {d.casefold() for d in (skip_dirs or set())}
+    seen: set[str] = set()
+    signals: list[str] = []
+    has_third_party = False
+    has_steam = False
+
+    def record(rel: str, sig: str, third_party: bool) -> None:
+        nonlocal has_third_party, has_steam
+        entry = f"{rel}: {sig}"
+        if entry not in seen:
+            seen.add(entry)
+            signals.append(entry)
+        if third_party:
+            has_third_party = True
+        else:
+            has_steam = True
+
+    def line_has_remote_url(line: str) -> bool:
+        for m in _RE_UPDATE_REMOTE_URL.finditer(line):
+            if not _is_benign_reference_host(m.group(1)):
+                return True
+        return False
+
+    def scan_file(base_root: Path, fp: Path) -> None:
+        if fp.is_symlink():
+            return
+        try:
+            rel = fp.relative_to(base_root).as_posix()
+        except ValueError:
+            rel = fp.name
+        base_lower = fp.name.lower()
+        if base_lower == "project.manifest":
+            record(rel, "project.manifest (hot-update manifest)", True)
+        elif base_lower == "version.manifest":
+            record(rel, "version.manifest (hot-update version manifest)", True)
+        elif _RE_CATALOG_FILENAME.fullmatch(base_lower):
+            record(rel, "Addressables remote catalog artifact", True)
+        if not _is_profile_scan_file(fp):
+            return
+        try:
+            st = fp.stat()
+            if st.st_size > 2_000_000:
+                return
+            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            return
+        file_has_addr = False
+        file_has_ab = False
+        file_has_remote = False
+        for line in text.splitlines():
+            for label, pattern in _THIRD_PARTY_UPDATER_RULES:
+                if pattern.search(line):
+                    record(rel, f"{label} (third-party updater)", True)
+            for label, pattern in _PLATFORM_STEAM_UPDATER_RULES:
+                if pattern.search(line):
+                    record(rel, f"{label} (platform Steam updater)", False)
+            has_url = line_has_remote_url(line)
+            if has_url:
+                file_has_remote = True
+            if _RE_ADDRESSABLES_CATALOG.search(line):
+                file_has_addr = True
+                low = line.lower()
+                if has_url or any(k in low for k in ("checkforcatalogupdates", "updatecatalogs", "remoteloadpath", "loadcontentcatalogasync")):
+                    record(rel, "Addressables remote catalog", True)
+            if _RE_ASSETBUNDLE_REMOTE.search(line):
+                file_has_ab = True
+                low = line.lower()
+                if has_url or any(k in low for k in ("unitywebrequestassetbundle", "loadfromcacheordownload")):
+                    record(rel, "AssetBundle remote URL", True)
+        if file_has_addr and file_has_remote:
+            record(rel, "Addressables remote catalog", True)
+        if file_has_ab and file_has_remote:
+            record(rel, "AssetBundle remote URL", True)
+
+    def scan_tree(base_root: Path, roots: list[Path], excl: set[str]) -> None:
+        for root in roots:
+            if not root.exists():
+                continue
+            if root.is_file():
+                scan_file(base_root, root)
+                continue
+            if not root.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
+                for fn in sorted(filenames):
+                    scan_file(base_root, Path(dirpath) / fn)
+
+    scan_tree(project_root, source_roots, excluded)
+    if build_dir is not None and build_dir.is_dir():
+        scan_tree(build_dir, [build_dir], set())
+
+    signals.sort()
+    signals = signals[:MAX_DETECTED_SIGNALS]
+    if has_third_party and has_steam:
+        kind = "mixed"
+        guidance = (
+            "Detected both SteamAutoUpdate and third-party game patch / hot-update channel signals. "
+            "Enforce HTTPS transport and verify every downloaded patch manifest and DLC bundle offline with "
+            "an external Ed25519 signature + SHA-256 hash before applying so single-player or online clients cannot be hijacked."
+        )
+    elif has_third_party:
+        kind = "third_party_hot_update"
+        guidance = (
+            "Detected third-party game patch / hot-update channel signals. "
+            "Enforce HTTPS transport and verify every downloaded manifest and patch/DLC payload offline with "
+            "an external Ed25519 public key + SHA-256 hashes before applying so single-player or online clients cannot be hijacked."
+        )
+    elif has_steam:
+        kind = "platform_steam"
+        guidance = (
+            "Detected Steam platform-managed update signal (SteamAutoUpdate). "
+            "No third-party patch downloader was detected; still run grg patch-check and verify build hygiene "
+            "before uploading each depot update to SteamPipe."
+        )
+    else:
+        kind = "none"
+        guidance = ""
+    return bool(signals), kind, signals, guidance
+
+
+def update_channel_finding(res: ProfileResolution) -> dict[str, Any] | None:
+    if not res.update_channel_detected:
+        return None
+    title = (
+        "Platform-managed Steam update channel detected (SteamAutoUpdate)"
+        if res.update_channel_kind == "platform_steam"
+        else "Game patch / hot-update channel detected (HTTPS + Ed25519 verification advised)"
+    )
+    return {
+        "id": "UPDATE_CHANNEL_SECURITY_REVIEW",
+        "status": "review",
+        "category": "update_channel",
+        "title": title,
+        "detail": res.update_channel_guidance,
+        "evidence": list(res.update_channel_signals),
+    }
+
+
 def resolve_effective_profile(
     requested: DeploymentProfile | str | None,
     project_root: Path,
@@ -319,6 +493,7 @@ def resolve_effective_profile(
             guidance=profile_guidance(norm),
         )
     signals = detect_multiplayer_signals(project_root, source_roots, build_dir, skip_dirs)
+    upd_det, upd_kind, upd_sigs, upd_guid = detect_update_channel_signals(project_root, source_roots, build_dir, skip_dirs)
     active = DeploymentProfile.ONLINE if signals else DeploymentProfile.OFFLINE
     return ProfileResolution(
         requested=DeploymentProfile.AUTO,
@@ -326,6 +501,10 @@ def resolve_effective_profile(
         source="auto",
         detected_signals=tuple(signals),
         guidance=profile_guidance(active),
+        update_channel_detected=upd_det,
+        update_channel_kind=upd_kind,
+        update_channel_signals=tuple(upd_sigs),
+        update_channel_guidance=upd_guid,
     )
 
 

@@ -36,6 +36,12 @@ func openBrowser(url string) {
 // NewHandler builds the loopback-only HTTP handler with CSRF token protection
 // and strict offline Content-Security-Policy headers.
 func NewHandler(token string) http.Handler {
+	return NewHandlerWithUpdateURL(token, "")
+}
+
+// NewHandlerWithUpdateURL builds the loopback-only HTTP handler with an optional
+// update API URL override (used for deterministic local testing; empty uses official GitHub Releases API).
+func NewHandlerWithUpdateURL(token, updateAPIURL string) http.Handler {
 	rendered := strings.ReplaceAll(pageHTML, "{{VERSION}}", guard.Version)
 	rendered = strings.ReplaceAll(rendered, "{{TOKEN}}", token)
 
@@ -71,6 +77,39 @@ func NewHandler(token string) http.Handler {
 			w.WriteHeader(http.StatusBadRequest)
 		}
 		_ = json.NewEncoder(w).Encode(payload)
+	})
+	mux.HandleFunc("/api/update-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-GRG-Token") != token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		res := guard.CheckForUpdate(guard.Version, updateAPIURL)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_ = json.NewEncoder(w).Encode(res)
+	})
+	mux.HandleFunc("/api/patch-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-GRG-Token") != token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var req struct {
+			Target   string `json:"target"`
+			Baseline string `json:"baseline"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		res, err := guard.PatchCheck(strings.TrimSpace(req.Target), strings.TrimSpace(req.Baseline))
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
 	})
 	return mux
 }

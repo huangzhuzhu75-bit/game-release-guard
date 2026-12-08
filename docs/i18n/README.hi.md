@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.3 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 13-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 13-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 13 टूल व `0.8.3` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
+**v0.8.4 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 14-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 14-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 14 टूल व `0.8.4` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
 
 [Anti-RE आर्किटेक्चर](#anti-re) · [त्वरित शुरुआत](#quick-start) · [Skill इंस्टॉल करें](#ai-skill) · [लोकल MCP सर्वर](#local-mcp) · [क्षमताएँ और स्थिति](#advanced) · [सुरक्षा सीमाएँ](#boundaries) · [सत्यापन साक्ष्य](#validation)
 
@@ -25,28 +25,34 @@
 |---|---|
 | **1. इंजन रिलीज़ टूलकिट (ज़ीरो-Python `grg` + लेगेसी Python CLI/GUI)** | Unity 6 और Unreal 5 बैकअप, रीस्टोर, कॉन्फ़िग अनुकूलन, सिंबल स्टेजिंग, ऑडिट और रोलबैक; **Godot 4.6.3 / 4.7.2 नेटिव सुरक्षा** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 सिंबल ऑब्फ़स्केशन, PCK v3/v4, बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन और हैंडल-लॉक सत्यापन के बाद लॉन्च; लेगेसी Python कस्टम 3D AES-256 टेम्पलेट कंपाइलेशन और 57 KB C लॉन्चर को बनाए रखता है)। |
 | **2. द्विभाषी पाँच-इंजन स्टैंडअलोन AI Skill** | सिंगल-फ़ोल्डर [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 फ़ाइलें, बिना Python, पूर्ण `SKILL.md` / `SKILL.en.md` + सभी 5 इंजनों के द्विभाषी गाइड) जो बहुभाषी सुरक्षित विकास, रीड-ओनली समीक्षा और अधिकृत हार्डनिंग को कवर करता है। |
-| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (13 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 13 टूल व `0.8.3` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
+| **3. ज़ीरो-डिपेंडेंसी द्विभाषी लोकल MCP सर्वर (14 टूल)** | नेटिव `grg mcp [--lang bilingual\|zh\|en]` (ज़ीरो-Python) और संगत `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` दोनों 14 टूल व `0.8.4` पर संरेखित हैं, डिफ़ॉल्ट EN/ZH द्विभाषी विवरण के साथ (32 KiB इनलाइन बजट व `grg_read_chunk` LRU सेशन पेजिनेशन वाले 11 रीड-ओनली टूल + दोहरे गेट `dry_run=false` + `confirm=true` वाले 2 राइट टूल)। |
 | **Cocos Creator & GameMaker नेटिव रीड-ओनली ऑडिट + Skill** | नेटिव `grg cocos scan` / `grg gamemaker scan` और MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator वर्ज़न, `cc/env`, `script-backup` लीक, Native JSC/Web सीमा, `.yyp`, `Included Files`, और `data.win` IFF VM/YYC जाँच) + AI Skill मार्गदर्शन; कोई लोकल स्वचालित एन्क्रिप्टर शामिल नहीं। |
 
 **किसी भी लाइन को अकेले या एक साथ उपयोग करें।** AI Skill और सिंगल-बाइनरी `grg` (CLI / ऑफ़लाइन Web UI / MCP) के लिए Python की आवश्यकता नहीं है; संगत लेगेसी Python टूलकिट के लिए Python 3.10+ आवश्यक है।
 
 <a id="deployment-profiles"></a>
-## v0.8.3 में नया: वन-क्लिक ऑटो-डिटेक्ट (`--profile auto`, डिफ़ॉल्ट) + ऑफ़लाइन (`--profile offline`) / ऑनलाइन (`--profile online`) मैनुअल ओवरराइड
+## v0.8.4 में नया: अपडेट और पैच डिटेक्शन + वन-क्लिक ऑटो-डिटेक्ट (`--profile auto`, डिफ़ॉल्ट)
 
-Game Release Guard अब Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg ui` 3-वे मोड बार) और 13-टूल लोकल ऑफ़लाइन stdio MCP में डिफ़ॉल्ट रूप से **`--profile auto`** का उपयोग करता है, और किसी भी समय मैनुअल ओवरराइड की सुविधा देता है:
+`v0.8.4` 100% डिफ़ॉल्ट ऑफ़लाइन और ज़ीरो-टेलीमेट्री सिद्धांत बनाए रखते हुए अपडेट और पैच डिटेक्शन की 3 परतें जोड़ता है:
+- **ऑप्ट-इन सेल्फ़-अपडेट जाँच (`grg update-check` + Web UI "Check Updates" बटन)**: स्टार्टअप पर कभी नेटवर्क कॉल नहीं करता। केवल स्पष्ट अनुरोध पर GitHub Releases API (5 सेकंड टाइमआउट, `HTTP_PROXY`/`HTTPS_PROXY` समर्थन) जांचकर `UP_TO_DATE`, `UPDATE_AVAILABLE` या `OFFLINE` लौटाता है।
+- **100% ऑफ़लाइन बिल्ड पैच डिफ़ (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI और लोकल ऑफ़लाइन stdio MCP `grg_patch_check`)**: SHA-256 से नए पैच बिल्ड की तुलना पिछले डायरेक्टरी या मैनिफ़ेस्ट JSON से करता है, जोड़ी/बदली/हटाई गई फ़ाइलें, बाइट अंतर और `re_seal_required` बताता है तथा पैच में आए नए `.pdb`/`.map`/`.env`/प्राइवेट कुंजी/हाई-एंट्रॉपी लीक रोकता है।
+- **गेम पैच / हॉट-अपडेट चैनल पहचान (`--profile auto` के अंदर)**: `project.manifest`, `version.manifest`, `hot-update`, `Addressables` रिमोट कैटलॉग, `AssetBundle` रिमोट URL, `PatchDownloader` और `SteamAutoUpdate` को पहचानकर `update_channel_detected: true` तथा HTTPS + Ed25519 सत्यापन सलाह देता है।
+
+Game Release Guard अब Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg ui`) और 14-टूल लोकल ऑफ़लाइन stdio MCP में डिफ़ॉल्ट रूप से **`--profile auto`** का उपयोग करता है, और किसी भी समय मैनुअल ओवरराइड की सुविधा देता है:
 
 | डिप्लॉयमेंट प्रोफ़ाइल | फ़्लैग (उपनाम `--mode`) | पहचान और लक्ष्य आर्किटेक्चर | जाँच और मार्गदर्शन फ़ोकस |
 |---|---|---|---|
-| **ऑटो डिटेक्ट** *(डिफ़ॉल्ट)* | `--profile auto` | नेटवर्किंग SDK (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) और नॉन-localhost API/लॉगिन/मैचमेकिंग एंडपॉइंट्स का तेज़ रीड-ओनली स्कैन (`w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org` जैसे डॉक URL को छोड़कर)। | **0 सिग्नल -> `offline`** (ज़ीरो सर्वर सिंगल-प्लेयर); **>= 1 सिग्नल -> `online`** (मल्टीप्लेयर + सर्वर) और सटीक `profile_detected_signals` दिखाता है। |
+| **ऑटो डिटेक्ट** *(डिफ़ॉल्ट)* | `--profile auto` | नेटवर्किंग SDK, नॉन-localhost एंडपॉइंट और पैच/हॉट-अपडेट चैनल का तेज़ रीड-ओनली स्कैन (डॉक URL को छोड़कर)। | **0 सिग्नल -> `offline`** (ज़ीरो सर्वर सिंगल-प्लेयर); **>= 1 सिग्नल -> `online`** (मल्टीप्लेयर + सर्वर) और `profile_detected_signals` व `update_channel_detected` दिखाता है। |
 | **सिंगल-प्लेयर / ऑफ़लाइन** *(मैनुअल)* | `--profile offline` | 100% लोकल सिंगल-प्लेयर गेम (कोई सर्वर आवश्यक नहीं) | पूर्ण लोकल बिल्ड सुरक्षा: `.pdb`/`.map`/इनलाइन सोर्स मैप हटाना, पैकेज के बाहर साइनिंग कुंजी रखना, ड्राइवर-रहित OS फ़ाइल लॉक, और बचे हुए `localhost`/staging URL की जाँच (`OFFLINE_LEFTOVER_DEV_ENDPOINT`)। सिंगल-प्लेयर डेवलपर्स से सर्वर बनाने को कभी नहीं कहता। |
 | **मल्टीप्लेयर / सर्वर सहित** *(मैनुअल)* | `--profile online` | ऑनलाइन, को-ऑप या बैकएंड से जुड़ा गेम | सभी लोकल जाँचों के साथ नॉन-localhost `http://`/`ws://` एंडपॉइंट (`ONLINE_CLEARTEXT_ENDPOINT`) और TLS बायपास (`ONLINE_INSECURE_TLS`) को ब्लॉक करता है, क्लाइंट में एडमिन कुंजी/`.env` (`ONLINE_CLIENT_AUTHORITY_RISK`) पकड़ता है और **क्लाइंट बनाम सर्वर सीमा चेकलिस्ट** देता है। |
 
 ```shell
-# वन-क्लिक ऑटो-डिटेक्ट (डिफ़ॉल्ट --profile auto):
-./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
-./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
+# 100% ऑफ़लाइन पैच डिफ़ और ऑप्ट-इन अपडेट जाँच:
+./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Builds/MyGame-v1.0"
+./grg update-check
 
-# किसी भी समय मैनुअल ओवरराइड:
+# वन-क्लिक ऑटो-डिटेक्ट (--profile auto) और मैनुअल ओवरराइड:
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 ./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
@@ -231,7 +237,7 @@ MCP क्लाइंट कॉन्फ़िग उदाहरण (अनु
 | क्षमता | कार्यान्वित / परीक्षित | असत्यापित / अनुपलब्ध |
 |---|---|---|
 | बैकअप, ट्रांज़ैक्शन, रोलबैक, CLI / GUI | **Implemented · Tested**: सिंथेटिक प्रोजेक्ट, विफलता रिकवरी, वास्तविक Tk कॉलबैक; वास्तविक Unity 6 बैकअप/रीस्टोर/रोलबैक सत्यापित | पावर लॉस, बाहरी डिपेंडेंसी या क्रॉस-होस्ट रिकवरी की गारंटी नहीं |
-| लोकल द्विभाषी MCP सर्वर (Go & Python, 13 टूल) | **Implemented · Tested**: JSON-RPC 2.0 `jsonl` और `Content-Length`, सभी 13 टूल (`grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` सहित), 32 KiB इनलाइन बजट + 16-एंट्री LRU सेशन पेजिनेशन, `--lang bilingual/zh/en` विवरण, सहमति-गेट अस्वीकृति व छेड़छाड़ पहचान | कभी ग्लोबल क्लाइंट कॉन्फ़िग नहीं बदलता; कोई स्वचालित इंजन बिल्ड या नेटवर्क अपलोड नहीं |
+| लोकल द्विभाषी MCP सर्वर (Go & Python, 14 टूल) | **Implemented · Tested**: JSON-RPC 2.0 `jsonl` और `Content-Length`, सभी 14 टूल (`grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` सहित), 32 KiB इनलाइन बजट + 16-एंट्री LRU सेशन पेजिनेशन, `--lang bilingual/zh/en` विवरण, सहमति-गेट अस्वीकृति व छेड़छाड़ पहचान | कभी ग्लोबल क्लाइंट कॉन्फ़िग नहीं बदलता; कोई स्वचालित इंजन बिल्ड या नेटवर्क अपलोड नहीं |
 | Godot 4.6.3 / 4.7.2 प्रोग्राम-ओनली सुरक्षा (नेटिव `grg` + लेगेसी M1–M3) | **Implemented · Tested**: वास्तविक 3D Godot 4.7.2 गेम पर ज़ीरो-Python `grg` सत्यापित — GDMaim 0.4.0 ऑब्फ़स्केशन (177 सिंबल रीनेम), बाहरी वर्ज़न-पिन Ed25519 साइनिंग/वेरिफ़िकेशन, और छेड़छाड़ अस्वीकृति के साथ ज़ीरो-DLL हैंडल-लॉक `grg godot launch`; लेगेसी Python M1–M3 5398/5398 नियम, AES-256 3D टेम्पलेट कंपाइलेशन, रॉ आर्ट/`.ctex`/`.import` बहिष्करण और 57 KB C लॉन्चर बनाए रखता है | **Not Verified**: कोल्ड-कैश फ़र्स्ट लॉन्च प्रदर्शन, वास्तविक एन्क्रिप्टेड PCK एक्सपोर्ट (ज़ीरो-Python पथ), गैर-Windows गेम रनटाइम; **अवशिष्ट जोखिम**: हैंडल लॉक हस्ताक्षरित फ़ाइलों को बदलने/हटाने/नाम बदलने से रोकते हैं, पर उपयोगकर्ता-लेखनीय फ़ोल्डर में नई फ़ाइलें बनने से नहीं (प्रोडक्शन को गैर-लेखनीय डायरेक्टरी में इंस्टॉल करें) |
 | Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` एंड-टू-एंड | **Implemented · Tested**: लाइव Unity 6 (`6000.6.6f1`) **IL2CPP + Obfuz `4.0.0`** बिल्ड ने **`148/148` गेमप्ले स्मोक जाँच (`20,613` फ़्रेम, 18 स्क्रीनशॉट)** पास कीं, `4/4` चयनित बिज़नेस क्लास रीनेम हुए (`+0.17%` metadata / `+0.21%` DLL ओवरहेड), साथ ही `stage` सिंबल पृथक्करण, 3-केस छेड़छाड़ अस्वीकृति (`audit` / `unity-inspect` / `security-inspect` / `integrity`) और `rollback` | **ईमानदार सीमा**: रूढ़िवादी अलाउलिस्ट डिफ़ॉल्ट रूप से `applyToNestedTypes="0"` रखता है, जिससे C# Lambda क्लोज़र नेस्टेड टाइप (`<>c`/`<>c__DisplayClass*`) व उनके मेथड नाम `global-metadata.dat` में रहते हैं; **Not Implemented**: metadata एन्क्रिप्शन, स्ट्रिंग/कंट्रोल-फ़्लो ऑब्फ़स्केशन |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**: स्टैटिक व कॉन्फ़िग नियम सत्यापित (UE 5.6 schema-2 नीति, की संरक्षण, इंजन के बिना fail-closed, रोलबैक, MCP व Skill स्पेसिफ़िकेशन) | **Not Verified**: वास्तविक UE5 इंजन पैकेजिंग, एन्क्रिप्शन/साइनिंग, रिसोर्स लोड, DLC व पैच (समुदाय के UE डेवलपर्स से वास्तविक-इंजन सत्यापन योगदान का स्वागत है) |
@@ -276,7 +282,7 @@ PR #2 और अपडेटेड PR #1 ने अपनी मैट्रि�
 
 ```text
 steam_release_guard/        CLI, GUI, MCP server, backup, transactions
-  mcp_server.py             Zero-dependency local MCP stdio server (13 tools, 32 KiB pagination)
+  mcp_server.py             Zero-dependency local MCP stdio server (14 tools, 32 KiB pagination)
   advanced/                 Opt-in adapters and evidence checks
   protection/godot/         Godot 4.6.3 / 4.7.2 M1-M3 pipeline & native Win64 launcher
 adapters/                   Unity / Obfuz Editor bridges

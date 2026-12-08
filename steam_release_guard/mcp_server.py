@@ -20,7 +20,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import __version__, core, engines_scan, profile as deployment_profile, project_backup, staging
+from . import __version__, core, engines_scan, patch_check as build_patch_check, profile as deployment_profile, project_backup, staging
 from .advanced import binary, integrity, security, unreal
 from .operations import GuardError, Operation
 from .protection._io import Rejected
@@ -283,6 +283,24 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         },
         {
+            "name": "grg_patch_check",
+            "description": _loc(
+                lang,
+                "100% offline read-only SHA-256 build patch diff comparing a new build directory against a previous build directory or manifest JSON, reporting added/modified/removed files, byte delta, re-seal requirement, and newly introduced leak regressions (.pdb/.map/.env/private keys/high-entropy literals).",
+                "100% 纯离线只读构建补丁差异与泄露回归检查：按 SHA-256 对比新构建目录与上一版构建目录或清单 JSON，输出新增/修改/删除文件、字节增量、是否需要重新封包审计，并拦截补丁中新混入的 .pdb/.map/.env/私钥/高熵泄露。",
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": _loc(lang, "Absolute path to the new/patched build directory.", "新构建或已打补丁的发布目录绝对路径。")},
+                    "baseline": {"type": "string", "description": _loc(lang, "Absolute path to the previous build directory OR a previous manifest JSON file.", "上一版构建目录或上一版封包/暂存/完整性清单 JSON 文件绝对路径。")},
+                },
+                "required": ["target", "baseline"],
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
             "name": "grg_read_chunk",
             "description": _loc(lang, "Read-only paginated retrieval of a cached MCP tool response that exceeded the 32 KiB inline delivery budget.", "只读分页读取超出 32 KiB 内联交付预算并保留在本次 MCP 会话内存缓存中的完整结果切片。"),
             "inputSchema": {
@@ -436,6 +454,10 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
                 "deployment_profile": report.get("deployment_profile"),
                 "profile_source": report.get("profile_source"),
                 "profile_detected_signals": report.get("profile_detected_signals", []),
+                "update_channel_detected": report.get("update_channel_detected", False),
+                "update_channel_kind": report.get("update_channel_kind", "none"),
+                "update_channel_signals": report.get("update_channel_signals", []),
+                "update_channel_guidance": report.get("update_channel_guidance", ""),
                 "profile_guidance": report.get("profile_guidance"),
                 "engine": report.get("engine"),
                 "engine_version": report.get("engine_version"),
@@ -495,6 +517,9 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
             scanned = godot_scan.scan_project(root, rel_names, operation=op)
             prof_res = deployment_profile.resolve_effective_profile(req_prof, root, [root], None, skip)
             prof_findings = deployment_profile.scan_profile_findings(prof_res.active, root, [root], None, skip)
+            upd_f = deployment_profile.update_channel_finding(prof_res)
+            if upd_f is not None:
+                prof_findings.append(upd_f)
             blocked = any(pf["status"] == "fail" for pf in prof_findings)
             return {
                 "status": "BLOCKED" if blocked else "SCANNED",
@@ -519,6 +544,10 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
         if name == "grg_gamemaker_scan":
             dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             res = engines_scan.scan_gamemaker(_require_str(args, "project"), _optional_str(args, "build"), profile=dep_prof)
+            return res, False
+
+        if name == "grg_patch_check":
+            res = build_patch_check.patch_check(_require_str(args, "target"), _require_str(args, "baseline"))
             return res, False
 
         if name == "grg_read_chunk":

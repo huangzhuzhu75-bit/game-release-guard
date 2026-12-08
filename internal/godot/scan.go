@@ -79,6 +79,10 @@ type ScanResult struct {
 	DeploymentProfile      string            `json:"deployment_profile"`
 	ProfileSource          string            `json:"profile_source"`
 	ProfileDetectedSignals []string          `json:"profile_detected_signals"`
+	UpdateChannelDetected  bool              `json:"update_channel_detected"`
+	UpdateChannelKind      string            `json:"update_channel_kind"`
+	UpdateChannelSignals   []string          `json:"update_channel_signals"`
+	UpdateChannelGuidance  string            `json:"update_channel_guidance,omitempty"`
 	ProfileGuidance        guard.ProfileSpec `json:"profile_guidance"`
 	Status                 string            `json:"status"`
 	AutomatedGate          string            `json:"automated_gate"`
@@ -577,6 +581,9 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	if profFindings == nil {
 		profFindings = []guard.Finding{}
 	}
+	if uf := guard.UpdateChannelFinding(profRes); uf != nil {
+		profFindings = append(profFindings, *uf)
+	}
 	status := "SCANNED"
 	gate := "passed_with_manual_review"
 	for _, pf := range profFindings {
@@ -592,6 +599,10 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 		DeploymentProfile:      string(profRes.Active),
 		ProfileSource:          profRes.Source,
 		ProfileDetectedSignals: profRes.DetectedSignals,
+		UpdateChannelDetected:  profRes.UpdateChannelDetected,
+		UpdateChannelKind:      profRes.UpdateChannelKind,
+		UpdateChannelSignals:   profRes.UpdateChannelSignals,
+		UpdateChannelGuidance:  profRes.UpdateChannelGuidance,
 		ProfileGuidance:        profRes.Guidance,
 		Status:                 status,
 		AutomatedGate:          gate,

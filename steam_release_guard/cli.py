@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, profile as deployment_profile
+from . import __version__, patch_check as build_patch_check, profile as deployment_profile, update_check as self_update_check
 from .core import (STATE, GuardError, apply, audit, atomic_write, build_script, detect_project,
                    plan, project_scan_roots, rollback, save_report, stage_release, validate_report_directory)
 from .operations import Cancelled, Operation, safe_error, writer
@@ -26,8 +26,13 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--json", action="store_true", help="Emit one structured JSON result; never prompts")
     sub = root.add_subparsers(dest="command", required=True)
     sub.add_parser("gui", help="Open the local desktop interface")
-    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (13 tools, bilingual)")
+    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (14 tools, bilingual)")
     mcp_cmd.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language (default: bilingual or GRG_LANG)")
+    upd_cmd = sub.add_parser("update-check", help="Opt-in self-update check against GitHub Releases (never runs on startup)")
+    upd_cmd.add_argument("--api-url", default="", help="Optional API URL override for local deterministic testing")
+    patch_cmd = sub.add_parser("patch-check", help="100%% offline SHA-256 build patch diff & leak regression check")
+    patch_cmd.add_argument("target", type=Path, help="New/patched build directory")
+    patch_cmd.add_argument("--baseline", required=True, type=Path, help="Previous build directory or manifest JSON file")
     for name in ("audit", "plan", "apply", "rollback", "build-script"):
         command = sub.add_parser(name)
         command.add_argument("project", type=Path, help="Project root or .uproject")
@@ -126,6 +131,12 @@ def main(argv=None) -> int:
                 raise GuardError("mcp speaks JSON-RPC 2.0 on stdio directly; omit --json.")
             from .mcp_server import serve_stdio
             return serve_stdio(lang=args.lang)
+        if command == "update-check":
+            res = self_update_check.check_for_update(__version__, getattr(args, "api_url", ""))
+            return emit(res["status"], res, code=0)
+        if command == "patch-check":
+            res = build_patch_check.patch_check(args.target, args.baseline)
+            return emit(res["status"], res, code=2 if res["status"] == "BLOCKED" else 0)
 
         def progress(event):
             if args.progress:

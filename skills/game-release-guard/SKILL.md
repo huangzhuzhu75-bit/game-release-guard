@@ -6,13 +6,13 @@ license: MIT
 
 [简体中文](SKILL.md) | [English](SKILL.en.md)
 
-# Game Release Guard: Multi-Engine AI Skills (v0.8.3)
+# Game Release Guard: Multi-Engine AI Skills (v0.8.4)
 
 Protect your game. From day one. 从开发第一天开始，保护你的游戏。
 
 - **多语言回复规则 / Multilingual Rule**：始终使用用户的提问语言回复（中文、English、日本語、한국어 等）；如用户偏爱英文原文指导，直接加载 [SKILL.en.md](SKILL.en.md) 与 `engines/*.en.md`。
 
-一个核心 Skill，五份中英双语按需加载的引擎知识（共 17 个公开文件）。完整下载本目录（包括 `engines/` 与 `LICENSE`），无需 Python 或后台服务。只处理用户拥有或获准操作的工程。完整仓库另提供零 Python 全平台单文件原生版 `grg`（v0.8.3，默认 `--profile auto` 一键自动识别单机纯本地 / 联机含服务端，并支持 `--profile offline` / `--profile online` 手动覆盖；覆盖五大引擎、`grg ui` 三态双语离线控制台与 13 工具本地离线 stdio MCP，含 32 KiB 交付预算与 `grg_read_chunk` 会话分页）及兼容 Python 工具链；Cocos Creator 与 GameMaker 均已提供只读扫描与发布审计，但仍不提供本地自动化加密器。
+一个核心 Skill，五份中英双语按需加载的引擎知识（共 17 个公开文件）。完整下载本目录（包括 `engines/` 与 `LICENSE`），无需 Python 或后台服务。只处理用户拥有或获准操作的工程。完整仓库另提供零 Python 全平台单文件原生版 `grg`（v0.8.4，默认 `--profile auto` 一键自动识别单机纯本地 / 联机含服务端与游戏热更/补丁通道，支持 `--profile offline` / `--profile online` 手动覆盖、纯离线构建补丁差异与泄露回归检查 `grg patch-check` 及显式触发自检更新 `grg update-check`；覆盖五大引擎、`grg ui` 双语离线控制台与 14 工具本地离线 stdio MCP，含 32 KiB 交付预算与 `grg_read_chunk` 会话分页）及兼容 Python 工具链；Cocos Creator 与 GameMaker 均已提供只读扫描与发布审计，但仍不提供本地自动化加密器。
 
 ## 先选择场景
 
@@ -106,11 +106,11 @@ Skill 是对 AI 的操作指引，不是权限隔离或防泄漏执行器；仍�
 
 ## 可选 Release Guard 操作：先核对真实仓库
 
-仓库提供两套互补的本地工具入口（工具版本现已统一同步至 **`0.8.3`**，并原生支持一键自动识别 `--profile auto` 与手动覆盖 `--profile offline` / `--profile online`）：
-1. **零 Python 全平台单文件原生版 `grg`（Windows / macOS / Linux，7-8 MB）**：覆盖全部五大引擎：Unity 6 / Unreal 5 主工作流、Godot 4.6.3/4.7.2 原生保护（`grg godot scan/plan/build/verify/launch/pck-inspect`，含 GDMaim 0.4.0 混淆与零 DLL 句柄锁定启动）、**Cocos Creator 3.x/4.x 只读扫描与打包审计（`grg cocos scan`，支持默认 `<project>/build/<target>` 输出目录）**、**GameMaker 只读扫描与打包审计（`grg gamemaker scan`）**、高熵字面量与发布卫生审计（`recon_exposure` 暴露汇总）、双语离线控制台（`grg ui`，内置一键自动识别 / 单机纯本地 / 联机含服务端三态切换）与 **13 工具本地离线 stdio MCP（`grg mcp [--lang bilingual|zh|en]`，内置 32 KiB 交付预算与 `grg_read_chunk` 会话分页）**。
-2. **兼容 Python 工具链（`python -m steam_release_guard`，版本 `0.8.3`）**：包名保持 `steam_release_guard`，保留 Unity 6 / UE5 CLI/GUI、Godot 自定义 3D AES-256 模板编译（`python -m steam_release_guard.protection.godot`）以及同步对齐的 **13 工具本地离线 stdio MCP（`python -m steam_release_guard mcp [--lang bilingual|zh|en]`）**（11 个只读审查与分页工具含 `grg_godot_scan` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具；其中 `grg_audit` 不改工程不写报告，首次调用会在 `SRG_LOCK_DIRECTORY` 创建 0 字节 `writer.lock` 防并发脏读）。
-3. **一键自动识别 + 手动覆盖（`--profile auto|offline|online`，别名 `--mode`，默认 `auto`）**：
-   - **`auto`（默认，一键自动识别）**：只读快速扫描工程与打包产物中的真实联机/服务端信号（Mirror、FishNet、Photon、Unity.Netcode、Nakama、PlayFab、SteamNetworkingSockets、EpicOnlineServices、ENetMultiplayerPeer、WebSocketPeer、MultiplayerPeer、OnlineSubsystem、SocketIO、DedicatedServer、WebSocket 及非本机 API/登录/匹配/热更地址，自动忽略 w3.org、schemas.microsoft.com、github.com、unity3d.com、godotengine.org、cocos.com、apache.org、opensource.org 等常见文档与协议 URL）。检出 0 个联机信号自动切入 `offline`，检出 >=1 个信号自动切入 `online` 并输出 `profile_detected_signals` 证据。
+仓库提供两套互补的本地工具入口（工具版本现已统一同步至 **`0.8.4`**，原生支持一键自动识别 `--profile auto` 与游戏热更新/补丁通道识别、手动覆盖 `--profile offline` / `--profile online`、100% 离线构建补丁差异检查 `patch-check` 以及显式触发的 `update-check` 自检更新）：
+1. **零 Python 全平台单文件原生版 `grg`（Windows / macOS / Linux，7-8 MB）**：覆盖全部五大引擎：Unity 6 / Unreal 5 主工作流、Godot 4.6.3/4.7.2 原生保护（`grg godot scan/plan/build/verify/launch/pck-inspect`，含 GDMaim 0.4.0 混淆与零 DLL 句柄锁定启动）、**Cocos Creator 3.x/4.x 只读扫描与打包审计（`grg cocos scan`，支持默认 `<project>/build/<target>` 输出目录）**、**GameMaker 只读扫描与打包审计（`grg gamemaker scan`）**、高熵字面量与发布卫生审计（`recon_exposure` 暴露汇总）、**更新与补丁检测三层能力**（显式触发 `grg update-check`、100% 离线 SHA-256 补丁差异与泄露回归拦截 `grg patch-check <new-dir> --baseline <prev-dir-or-manifest>`、`--profile auto` 热更通道识别）、双语离线控制台（`grg ui`，内置一键自动识别 / 单机纯本地 / 联机含服务端三态切换、显式「检查更新」按钮与离线「补丁变更检查」面板）与 **14 工具本地离线 stdio MCP（`grg mcp [--lang bilingual|zh|en]`，内置 `grg_patch_check`、32 KiB 交付预算与 `grg_read_chunk` 会话分页，全程纯离线）**。
+2. **兼容 Python 工具链（`python -m steam_release_guard`，版本 `0.8.4`）**：包名保持 `steam_release_guard`，保留 Unity 6 / UE5 CLI/GUI、Godot 自定义 3D AES-256 模板编译（`python -m steam_release_guard.protection.godot`）、`update-check` 与 `patch-check` CLI 对齐，以及同步对齐的 **14 工具本地离线 stdio MCP（`python -m steam_release_guard mcp [--lang bilingual|zh|en]`）**（12 个纯离线只读审查与分页工具含 `grg_patch_check` / `grg_godot_scan` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具；其中 `grg_audit` 不改工程不写报告，首次调用会在 `SRG_LOCK_DIRECTORY` 创建 0 字节 `writer.lock` 防并发脏读）。
+3. **一键自动识别 + 热更/补丁通道识别 + 手动覆盖（`--profile auto|offline|online`，别名 `--mode`，默认 `auto`）**：
+   - **`auto`（默认，一键自动识别）**：只读快速扫描工程与打包产物中的真实联机/服务端信号（Mirror、FishNet、Photon、Unity.Netcode、Nakama、PlayFab、SteamNetworkingSockets、EpicOnlineServices、ENetMultiplayerPeer、WebSocketPeer、MultiplayerPeer、OnlineSubsystem、SocketIO、DedicatedServer、WebSocket 及非本机 API/登录/匹配/热更地址，自动忽略 w3.org、schemas.microsoft.com、github.com、unity3d.com、godotengine.org、cocos.com、apache.org、opensource.org 等常见文档与协议 URL），并同步识别游戏热更/补丁机制（`project.manifest`、`version.manifest`、`hot-update`、`Addressables` 远程 catalog、`AssetBundle` 远程地址、`PatchDownloader` 以及 `SteamAutoUpdate` 与第三方更新器），输出 `update_channel_detected: true` 与匹配信号，建议采用 HTTPS + Ed25519 补丁签名校验，防止单机或联机游戏的 DLC/热更通道被劫持。检出 0 个联机信号自动切入 `offline`，检出 >=1 个信号自动切入 `online` 并输出 `profile_detected_signals` 证据。
    - **`offline`（纯单机纯本地，零服务器）**：面向单机独立游戏，聚焦本地包体防护（剥离 `.pdb`/`.map`/内联源码映射、外部独立签名密钥、每次构建随机种子、定向混淆/加密与免驱动 OS 文件句柄锁，并检查遗留 `localhost`/`127.0.0.1`/staging 开发地址 `OFFLINE_LEFTOVER_DEV_ENDPOINT`），绝不要求单机开发者“把逻辑放到服务端”。
    - **`online`（联机 / 含服务端游戏）**：在全部本地加固检查之外，额外阻断非本机明文 `http://`/`ws://` 接口（`ONLINE_CLEARTEXT_ENDPOINT`）与 TLS 证书校验绕过（`ONLINE_INSECURE_TLS`），排查客户端误带管理/服务端密钥或 `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`），并输出客户端与服务端权威边界清单。本地离线 stdio MCP 工具 `grg_plan`、`grg_audit`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan` 均支持可选 `profile: "auto"|"offline"|"online"` 参数（默认 `"auto"`）。
 

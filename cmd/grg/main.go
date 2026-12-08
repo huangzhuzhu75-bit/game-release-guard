@@ -46,11 +46,15 @@ Usage:
   grg <command> [options]
 
 Core commands:
-  mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (13 tools)
+  mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (14 tools)
   ui [--listen 127.0.0.1:0] [--no-open]
                               Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index] [--profile auto|offline|online]
   audit <project> [--build <dir>] [--report-dir <dir>] [--profile auto|offline|online]
+  patch-check <new-dir> --baseline <prev-dir-or-manifest>
+                              100%% offline SHA-256 build patch diff & leak regression check
+  update-check [--api-url <url>]
+                              Opt-in self-update check against GitHub Releases (never runs on startup)
   apply <project> [--encrypt-pak-index] [--dry-run | --yes]
   rollback <project> [--dry-run | --yes]
   build-script <project> --tool <path> --output <dir> [--save <file.ps1>] [--dry-run | --yes]
@@ -178,9 +182,41 @@ func run(args []string) int {
 			"deployment_profile":       string(profRes.Active),
 			"profile_source":           profRes.Source,
 			"profile_detected_signals": profRes.DetectedSignals,
+			"update_channel_detected":  profRes.UpdateChannelDetected,
+			"update_channel_kind":      profRes.UpdateChannelKind,
+			"update_channel_signals":   profRes.UpdateChannelSignals,
+			"update_channel_guidance":  profRes.UpdateChannelGuidance,
 			"profile_guidance":         profRes.Guidance,
 			"changes":                  changes,
 		}, nil, 0)
+
+	case "update-check":
+		vals, bools, _ := splitFlagsAndPos(rest, map[string]bool{"api-url": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg update-check [--api-url <url>] [--json]")
+			return 0
+		}
+		res := guard.CheckForUpdate(guard.Version, vals["api-url"])
+		return emitJSON("update-check", res.Status, res, nil, 0)
+
+	case "patch-check":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"baseline": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg patch-check <new-dir> --baseline <prev-dir-or-manifest> [--json]")
+			return 0
+		}
+		if len(pos) < 1 || vals["baseline"] == "" {
+			return emitErr("patch-check", guard.NewError("Usage: grg patch-check <new-dir> --baseline <prev-dir-or-manifest>"))
+		}
+		res, err := guard.PatchCheck(pos[0], vals["baseline"])
+		if err != nil {
+			return emitErr("patch-check", err)
+		}
+		code := 0
+		if res.Status == "BLOCKED" {
+			code = 2
+		}
+		return emitJSON("patch-check", res.Status, res, nil, code)
 
 	case "audit":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true, "profile": true, "mode": true})

@@ -43,6 +43,10 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 		!strings.Contains(html, "Auto Detect") || !strings.Contains(html, "Single-Player / Offline") || !strings.Contains(html, "Multiplayer / With Server") {
 		t.Fatalf("rendered HTML missing 3-way deployment profile switcher controls")
 	}
+	if !strings.Contains(html, `id="btn-update-check"`) || !strings.Contains(html, `id="update-badge"`) ||
+		!strings.Contains(html, "Check Updates") || !strings.Contains(html, "Patch Diff") {
+		t.Fatalf("rendered HTML missing v0.8.4 opt-in Check Updates button or Patch Diff controls")
+	}
 
 	// Verify loopback-only enforcement on ServeWithAddr
 	if err := ServeWithAddr("0.0.0.0:18080", false); err == nil {
@@ -131,5 +135,85 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	_ = gResp.Body.Close()
 	if gResp.StatusCode != http.StatusOK || !strings.Contains(string(gBytes), `"ide_version":"2024.11.0"`) {
 		t.Fatalf("expected 200 GameMaker scan, got %d: %s", gResp.StatusCode, string(gBytes))
+	}
+}
+
+func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
+	const token = "test-csrf-v084-token-abcdef"
+	mockAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v0.8.5",
+			"html_url": "https://github.com/huangzhuzhu75-bit/game-release-guard/releases/tag/v0.8.5",
+			"assets":   []any{},
+		})
+	}))
+	defer mockAPI.Close()
+
+	srv := httptest.NewServer(NewHandlerWithUpdateURL(token, mockAPI.URL))
+	defer srv.Close()
+
+	// CSRF enforced on both /api/update-check and /api/patch-check
+	for _, ep := range []string{"/api/update-check", "/api/patch-check"} {
+		rNoTok, err := http.Post(srv.URL+ep, "application/json", strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = rNoTok.Body.Close()
+		if rNoTok.StatusCode != http.StatusForbidden {
+			t.Fatalf("expected 403 without CSRF token on %s, got %d", ep, rNoTok.StatusCode)
+		}
+	}
+
+	// Opt-in /api/update-check -> UPDATE_AVAILABLE
+	uReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/update-check", strings.NewReader(`{}`))
+	uReq.Header.Set("Content-Type", "application/json")
+	uReq.Header.Set("X-GRG-Token", token)
+	uResp, err := http.DefaultClient.Do(uReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uBytes, _ := io.ReadAll(uResp.Body)
+	_ = uResp.Body.Close()
+	if uResp.StatusCode != http.StatusOK || !strings.Contains(string(uBytes), `"status":"UPDATE_AVAILABLE"`) {
+		t.Fatalf("expected UPDATE_AVAILABLE from /api/update-check, got %d: %s", uResp.StatusCode, string(uBytes))
+	}
+
+	// Offline /api/patch-check -> BLOCKED with leaked .pdb, then PATCH_DETECTED when clean
+	tmp := t.TempDir()
+	b1 := filepath.Join(tmp, "v1")
+	b2 := filepath.Join(tmp, "v2")
+	_ = os.MkdirAll(b1, 0o755)
+	_ = os.MkdirAll(b2, 0o755)
+	_ = os.WriteFile(filepath.Join(b1, "Game.exe"), []byte("MZ-1"), 0o644)
+	_ = os.WriteFile(filepath.Join(b2, "Game.exe"), []byte("MZ-2"), 0o644)
+	_ = os.WriteFile(filepath.Join(b2, "Game.pdb"), []byte("SYM"), 0o644)
+
+	pBody, _ := json.Marshal(map[string]string{"target": b2, "baseline": b1})
+	pReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/patch-check", bytes.NewReader(pBody))
+	pReq.Header.Set("Content-Type", "application/json")
+	pReq.Header.Set("X-GRG-Token", token)
+	pResp, err := http.DefaultClient.Do(pReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pBytes, _ := io.ReadAll(pResp.Body)
+	_ = pResp.Body.Close()
+	if pResp.StatusCode != http.StatusOK || !strings.Contains(string(pBytes), `"status":"BLOCKED"`) {
+		t.Fatalf("expected BLOCKED from /api/patch-check, got %d: %s", pResp.StatusCode, string(pBytes))
+	}
+
+	_ = os.Remove(filepath.Join(b2, "Game.pdb"))
+	pReq2, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/patch-check", bytes.NewReader(pBody))
+	pReq2.Header.Set("Content-Type", "application/json")
+	pReq2.Header.Set("X-GRG-Token", token)
+	pResp2, err := http.DefaultClient.Do(pReq2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pBytes2, _ := io.ReadAll(pResp2.Body)
+	_ = pResp2.Body.Close()
+	if pResp2.StatusCode != http.StatusOK || !strings.Contains(string(pBytes2), `"status":"PATCH_DETECTED"`) || !strings.Contains(string(pBytes2), `"blocking":0`) {
+		t.Fatalf("expected clean PATCH_DETECTED from /api/patch-check, got %d: %s", pResp2.StatusCode, string(pBytes2))
 	}
 }

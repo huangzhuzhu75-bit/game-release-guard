@@ -368,6 +368,20 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 			Detail:   pf.Detail,
 		})
 	}
+	if uf := guard.UpdateChannelFinding(profRes); uf != nil {
+		firstFile := ""
+		if len(profRes.UpdateChannelSignals) > 0 {
+			firstFile, _, _ = strings.Cut(profRes.UpdateChannelSignals[0], ":")
+		}
+		findings = append(findings, Finding{
+			ID:       uf.ID,
+			Status:   strings.ToUpper(uf.Status),
+			File:     firstFile,
+			Line:     0,
+			Category: uf.Category,
+			Detail:   uf.Detail,
+		})
+	}
 
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].Status != findings[j].Status {
@@ -422,6 +436,10 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 		"deployment_profile":       string(profRes.Active),
 		"profile_source":           profRes.Source,
 		"profile_detected_signals": profRes.DetectedSignals,
+		"update_channel_detected":  profRes.UpdateChannelDetected,
+		"update_channel_kind":      profRes.UpdateChannelKind,
+		"update_channel_signals":   profRes.UpdateChannelSignals,
+		"update_channel_guidance":  profRes.UpdateChannelGuidance,
 		"profile_guidance":         profRes.Guidance,
 		"engine":              "gamemaker",
 		"project_name":        info.ProjectName,

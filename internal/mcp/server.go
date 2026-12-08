@@ -2,7 +2,7 @@
 // JSON-RPC 2.0 stdio server supporting both newline-delimited JSONL and
 // Content-Length framed transport, MCP 2024-11-05 & 2025-03-26, JSON-RPC
 // batching, top-level -32602 unknown-tool protocol errors, 32 KiB inline
-// delivery budget with LRU session chunk pagination, and 13 local tools.
+// delivery budget with LRU session chunk pagination, and 14 local offline tools.
 package mcp
 
 import (
@@ -348,6 +348,20 @@ func ToolsForLang(lang string) []ToolDef {
 			Annotations: ro,
 		},
 		{
+			Name:        "grg_patch_check",
+			Description: loc(lang, "100% offline read-only SHA-256 build patch diff comparing a new build directory against a previous build directory or manifest JSON, reporting added/modified/removed files, byte delta, re-seal requirement, and newly introduced leak regressions (.pdb/.map/.env/private keys/high-entropy literals).", "100% 纯离线只读构建补丁差异与泄露回归检查：按 SHA-256 对比新构建目录与上一版构建目录或清单 JSON，输出新增/修改/删除文件、字节增量、是否需要重新封包审计，并拦截补丁中新混入的 .pdb/.map/.env/私钥/高熵泄露。"),
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"target":   map[string]any{"type": "string", "description": loc(lang, "Absolute path to the new/patched build directory.", "新构建或已打补丁的发布目录绝对路径。")},
+					"baseline": map[string]any{"type": "string", "description": loc(lang, "Absolute path to the previous build directory OR a previous manifest JSON file.", "上一版构建目录或上一版封包/暂存/完整性清单 JSON 文件绝对路径。")},
+				},
+				"required":             []string{"target", "baseline"},
+				"additionalProperties": false,
+			},
+			Annotations: ro,
+		},
+		{
 			Name:        "grg_read_chunk",
 			Description: loc(lang, "Read-only paginated retrieval of a cached MCP tool response that exceeded the 32 KiB inline delivery budget.", "只读分页读取超出 32 KiB 内联交付预算并保留在本次 MCP 会话内存缓存中的完整结果切片。"),
 			InputSchema: map[string]any{
@@ -533,6 +547,10 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			"deployment_profile":       string(profRes.Active),
 			"profile_source":           profRes.Source,
 			"profile_detected_signals": profRes.DetectedSignals,
+			"update_channel_detected":  profRes.UpdateChannelDetected,
+			"update_channel_kind":      profRes.UpdateChannelKind,
+			"update_channel_signals":   profRes.UpdateChannelSignals,
+			"update_channel_guidance":  profRes.UpdateChannelGuidance,
 			"profile_guidance":         profRes.Guidance,
 			"engine":                   proj.Engine,
 			"version":                  proj.Version,
@@ -573,6 +591,10 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			"deployment_profile":       rep["deployment_profile"],
 			"profile_source":           rep["profile_source"],
 			"profile_detected_signals": rep["profile_detected_signals"],
+			"update_channel_detected":  rep["update_channel_detected"],
+			"update_channel_kind":      rep["update_channel_kind"],
+			"update_channel_signals":   rep["update_channel_signals"],
+			"update_channel_guidance":  rep["update_channel_guidance"],
 			"profile_guidance":         rep["profile_guidance"],
 			"engine":                   rep["engine"],
 			"engine_version":           rep["engine_version"],
@@ -688,6 +710,10 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			"deployment_profile":       scanned.DeploymentProfile,
 			"profile_source":           scanned.ProfileSource,
 			"profile_detected_signals": scanned.ProfileDetectedSignals,
+			"update_channel_detected":  scanned.UpdateChannelDetected,
+			"update_channel_kind":      scanned.UpdateChannelKind,
+			"update_channel_signals":   scanned.UpdateChannelSignals,
+			"update_channel_guidance":  scanned.UpdateChannelGuidance,
 			"profile_guidance":         scanned.ProfileGuidance,
 			"project_root":             scanned.ProjectRoot,
 			"script_count":             scanned.ScriptCount,
@@ -745,6 +771,44 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			return errPayload(err), true
 		}
 		return res, false
+
+	case "grg_patch_check":
+		targetPath, err := reqStr(args, "target")
+		if err != nil {
+			return errPayload(err), true
+		}
+		baselinePath, err := reqStr(args, "baseline")
+		if err != nil {
+			return errPayload(err), true
+		}
+		res, err := guard.PatchCheck(targetPath, baselinePath)
+		if err != nil {
+			return errPayload(err), true
+		}
+		return map[string]any{
+			"status":              res.Status,
+			"target_path":         res.TargetPath,
+			"baseline_path":       res.BaselinePath,
+			"baseline_kind":       res.BaselineKind,
+			"baseline_file_count": res.BaselineFileCount,
+			"target_file_count":   res.TargetFileCount,
+			"baseline_bytes":      res.BaselineBytes,
+			"target_bytes":        res.TargetBytes,
+			"byte_delta":          res.ByteDelta,
+			"added_count":         res.AddedCount,
+			"modified_count":      res.ModifiedCount,
+			"removed_count":       res.RemovedCount,
+			"unchanged_count":     res.UnchangedCount,
+			"added":               res.Added,
+			"modified":            res.Modified,
+			"removed":             res.Removed,
+			"patch_detected":      res.PatchDetected,
+			"re_seal_required":    res.ReSealRequired,
+			"re_audit_required":   res.ReAuditRequired,
+			"blocking":            res.Blocking,
+			"patch_leaks":         res.PatchLeaks,
+			"summary":             res.Summary,
+		}, false
 
 	case "grg_read_chunk":
 		chunkID, err := reqStr(args, "chunk_id")

@@ -41,14 +41,14 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.3")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.4")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertEqual(len(tools), 13)
+        self.assertEqual(len(tools), 14)
         for required in ("grg_plan", "grg_audit", "grg_security_inspect", "grg_unity_inspect",
                          "grg_integrity_verify", "grg_unreal_plan", "grg_godot_scan",
-                         "grg_cocos_scan", "grg_gamemaker_scan", "grg_read_chunk",
+                         "grg_cocos_scan", "grg_gamemaker_scan", "grg_patch_check", "grg_read_chunk",
                          "grg_backup", "grg_backup_verify", "grg_stage"):
             self.assertIn(required, names)
         # Bilingual by default, plus --lang zh and --lang en
@@ -490,6 +490,32 @@ class McpServerTests(unittest.TestCase):
             bad_res, bad_err = mcp_server.execute_tool("grg_plan", {"project": str(uproj), "profile": "invalid"})
             self.assertTrue(bad_err)
             self.assertIn("Invalid deployment profile", bad_res["error"])
+
+    def test_mcp_patch_check_read_only_offline(self):
+        for td in mcp_server.TOOLS:
+            self.assertFalse(td["annotations"]["openWorldHint"], f"{td['name']} must stay air-gapped offline")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            b1 = root / "b1"
+            b2 = root / "b2"
+            b1.mkdir()
+            b2.mkdir()
+            (b1 / "Game.exe").write_bytes(b"MZ-1")
+            (b2 / "Game.exe").write_bytes(b"MZ-2")
+            (b2 / "Game.pdb").write_bytes(b"PDB")
+
+            dirty, is_err = mcp_server.execute_tool("grg_patch_check", {"target": str(b2), "baseline": str(b1)})
+            self.assertFalse(is_err, dirty)
+            self.assertEqual(dirty["status"], "BLOCKED")
+            self.assertTrue(dirty["patch_detected"])
+            self.assertTrue(dirty["re_seal_required"])
+            self.assertEqual(dirty["blocking"], 1)
+
+            (b2 / "Game.pdb").unlink()
+            clean, is_err = mcp_server.execute_tool("grg_patch_check", {"target": str(b2), "baseline": str(b1)})
+            self.assertFalse(is_err, clean)
+            self.assertEqual(clean["status"], "PATCH_DETECTED")
+            self.assertEqual(clean["blocking"], 0)
 
 
 if __name__ == "__main__":

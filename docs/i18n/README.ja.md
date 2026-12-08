@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
 
-**v0.8.3 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 13ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 13ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 13ツール・`0.8.3`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
+**v0.8.4 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 14ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 14ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 14ツール・`0.8.4`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
 
 [対リバースエンジニアリング設計](#anti-re) · [クイックスタート](#quick-start) · [Skill の導入](#ai-skill) · [ローカル MCP サーバー](#local-mcp) · [機能とステータス](#advanced) · [セキュリティ境界](#boundaries) · [検証エビデンス](#validation)
 
@@ -25,28 +25,34 @@
 |---|---|
 | **1. エンジンリリース・ツールキット（ゼロ Python `grg` + 互換 Python CLI/GUI）** | Unity 6 & Unreal 5 のバックアップ、復元、設定適用、シンボル分離、監査、ロールバック。**Godot 4.6.3 / 4.7.2 ネイティブ保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 シンボル難読化、PCK v3/v4、外部バージョン固定 Ed25519 署名・検証、ハンドルロック付き検証後起動。レガシー Python ではカスタム 3D AES-256 テンプレートビルドと 57 KB C ランチャーを継続提供）。 |
 | **2. バイリンガル 5エンジン独立 AI Skill** | 単一フォルダの [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 ファイル、Python 不要、`SKILL.md` / `SKILL.en.md` と全 5 エンジンのバイリンガルガイドを収録）。多言語でのセキュア開発、読み取り専用レビュー、承認済みハードニングに対応。 |
-| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（13 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 13 ツール・`0.8.3` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
+| **3. ゼロ依存バイリンガル・ローカル MCP サーバー（14 ツール）** | ネイティブ `grg mcp [--lang bilingual\|zh\|en]`（Python 不要）と互換 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` は共に 14 ツール・`0.8.4` で同期。既定で EN/ZH バイリンガル説明を提供し、読み取り専用 11 ツール（32 KiB インライン予算 + `grg_read_chunk` LRU セッションページング）と二重承認ゲート付き書き込み 2 ツール（`dry_run=false` + `confirm=true`）を備えます。 |
 | **Cocos Creator & GameMaker ネイティブ読み取り専用監査 + Skill** | ネイティブ `grg cocos scan` / `grg gamemaker scan` および MCP `grg_cocos_scan` / `grg_gamemaker_scan`（Creator バージョン、`cc/env`、`script-backup` 漏洩、Native JSC/Web 境界、`.yyp`、`Included Files`、`data.win` IFF VM/YYC 指標を検出）+ AI Skill ガイド。ローカル自動暗号化ツールは提供しません。 |
 
 **各ラインは単体でも組み合わせても利用可能です。** AI Skill と単一バイナリ `grg`（CLI / オフライン Web UI / MCP）は Python 不要、互換レガシー Python ツールキットは Python 3.10+ が必要です。
 
 <a id="deployment-profiles"></a>
-## v0.8.3 新機能：ワンクリック自動判定（`--profile auto`・既定）+ オフライン（`--profile offline`） / オンライン（`--profile online`）手動切替
+## v0.8.4 新機能：アップデート・パッチ検出 + ワンクリック自動判定（`--profile auto`・既定）
 
-Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui` 3モード切替バー）、および 13ツール搭載ローカル・オフライン stdio MCP 全体で **`--profile auto` ワンクリック自動判定**を既定とし、手動上書きにも対応します。
+`v0.8.4` ではデフォルト完全オフライン・ゼロテレメトリを維持したまま、3層のアップデート・パッチ検出機能を追加しました。
+- **オプトイン自己アップデート確認（`grg update-check` + Web UI「Check Updates」ボタン）**：起動時に自動通信しません。明示的に実行した場合のみ GitHub Releases API（5秒タイムアウト、`HTTP_PROXY`/`HTTPS_PROXY` 対応）を確認し、`UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` を返します。
+- **100% オフライン・ビルドパッチ差分検査（`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI & ローカルオフライン stdio MCP `grg_patch_check`）**：新ビルドと旧ディレクトリまたはマニフェスト JSON を SHA-256 で比較し、追加/変更/削除ファイル、バイト差分、`re_seal_required` を報告し、新たに混入した `.pdb`/`.map`/`.env`/秘密鍵/高エントロピー漏洩をブロックします。
+- **ゲームパッチ・ホットアップデート経路の自動認識（`--profile auto` 内蔵）**：`project.manifest`、`version.manifest`、`hot-update`、`Addressables` リモートカタログ、`AssetBundle` リモート URL、`PatchDownloader`、`SteamAutoUpdate` を識別し、`update_channel_detected: true` と HTTPS + Ed25519 検証ガイドを出力します。
+
+Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui`）、および 14ツール搭載ローカルオフライン stdio MCP 全体で **`--profile auto` ワンクリック自動判定**を既定とし、手動上書きにも対応します。
 
 | デプロイプロファイル | フラグ（別名 `--mode`） | 判定ロジックと対象構成 | 検査とガイダンスの焦点 |
 |---|---|---|---|
-| **自動判定** *（既定）* | `--profile auto` | 読み取り専用でネットワーク SDK（`Mirror`、`FishNet`、`Photon`、`Unity.Netcode`、`Nakama`、`PlayFab`、`ENetMultiplayerPeer`、`OnlineSubsystem`、`WebSocket` 等）や非 localhost の API/ログイン/マッチメイキング URL を検出（`w3.org`、`github.com`、`unity3d.com`、`godotengine.org`、`cocos.com`、`apache.org`、`opensource.org` 等のドキュメント URL は除外）。 | **0 件 -> `offline`**（サーバー不要の単体ローカル）；**1 件以上 -> `online`**（マルチプレイヤー）へ自動切替し、`profile_detected_signals` を記録。 |
+| **自動判定** *（既定）* | `--profile auto` | 読み取り専用でネットワーク SDK、非 localhost API/ログイン URL、およびパッチ/ホットアップデート経路を検出（ドキュメント URL は除外）。 | **0 件 -> `offline`**（サーバー不要の単体ローカル）；**1 件以上 -> `online`**（マルチプレイヤー）へ自動切替し、`profile_detected_signals` と `update_channel_detected` を報告。 |
 | **シングルプレイヤー / オフライン** *（手動）* | `--profile offline` | 100% ローカル単体ゲーム（サーバー不要） | `.pdb`/`.map`/インラインソースマップ除去、高エントロピー機密検査、署名鍵のパッケージ外保管、ドライバー不要 OS ファイルロック、残存 `localhost`/staging URL 検出（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。単体ゲームにサーバー構築を要求しません。 |
 | **マルチプレイヤー / サーバー連携** *（手動）* | `--profile online` | オンライン、協力プレイ、ライブサービスゲーム | 全ローカル検査に加え、非 localhost 平文 `http://`/`ws://`（`ONLINE_CLEARTEXT_ENDPOINT`）と TLS 検証バイパス（`ONLINE_INSECURE_TLS`）をブロックし、クライアント混入の管理鍵や `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`）および**クライアント vs サーバー権限境界チェックリスト**を出力します。 |
 
 ```shell
-# ワンクリック自動判定（既定 --profile auto）：
-./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
-./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
+# 100% オフライン・パッチ差分検査 & オプトイン更新確認：
+./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Builds/MyGame-v1.0"
+./grg update-check
 
-# いつでも手動でモードを上書き可能：
+# ワンクリック自動判定（既定 --profile auto）と手動切替：
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 ./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
@@ -231,7 +237,7 @@ MCP クライアント設定例（推奨：**ゼロ Python 単一バイナリ `g
 | 機能 | 実装済み / テスト済み | 未検証 / 未実装 |
 |---|---|---|
 | バックアップ・トランザクション・ロールバック・CLI / GUI | **Implemented · Tested**：合成プロジェクト、障害復旧、実 Tk コールバック、実機 Unity 6 バックアップ／復元／ロールバック検証済み | 電源断、プロジェクト外依存、異ホスト間復元は非保証 |
-| ローカルバイリンガル MCP サーバー（Go & Python 13 ツール） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` & `Content-Length`、全 13 ツール（`grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` 含む）、32 KiB インライン予算 + 16 件 LRU セッションページング、`--lang bilingual/zh/en` 説明、同意ゲート拒否・改ざん検出 | グローバル設定は自動変更しない。自動ビルド・外部アップロードなし |
+| ローカルバイリンガル MCP サーバー（Go & Python 14 ツール） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` & `Content-Length`、全 14 ツール（`grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk` 含む）、32 KiB インライン予算 + 16 件 LRU セッションページング、`--lang bilingual/zh/en` 説明、同意ゲート拒否・改ざん検出 | グローバル設定は自動変更しない。自動ビルド・外部アップロードなし |
 | Godot 4.6.3 / 4.7.2 プログラム保護（ネイティブ `grg` + 互換 M1–M3） | **Implemented · Tested**：実機 3D Godot 4.7.2 ゲームでゼロ Python `grg` を検証（GDMaim 0.4.0 難読化で 177 シンボル改名、外部バージョン固定 Ed25519 署名・検証、ゼロ DLL ハンドルロック `grg godot launch` と改ざん拒否）。レガシー Python M1–M3 は 5398/5398 ルール、AES-256 3D テンプレートビルド、原画/`.ctex`/`.import` 除外、57 KB C ランチャーを保持 | **Not Verified**：コールドキャッシュ初回起動性能、実機暗号化 PCK エクスポート（ゼロ Python 経路）、非 Windows 実行環境。**残留リスク**：ハンドルロックは署名済みファイルの編集・削除・改名を防ぐが、ユーザー書き込み可能フォルダへの新規ファイル追加は防げない（本番は非書き込み可能ディレクトリへ配置） |
 | Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` エンドツーエンド | **Implemented · Tested**：実機 Unity 6 (`6000.6.6f1`) **IL2CPP + Obfuz `4.0.0`** ビルドが **`148/148` ゲームプレイスモークテスト（`20,613` フレーム、18 スクリーンショット）**に合格、選定業務クラス `4/4` 改名（metadata `+0.17%` / DLL `+0.21%` 増）、`stage` シンボル分離、`audit` / `unity-inspect` / `security-inspect` / `integrity` 3種改ざん拒否、`rollback` を検証 | **誠実な境界**：保守的ホワイトリストは既定 `applyToNestedTypes="0"` のため、C# Lambda クロージャのネスト型（`<>c`/`<>c__DisplayClass*`）とそのメソッド名は `global-metadata.dat` に残存。**Not Implemented**：metadata 暗号化、文字列／制御フロー難読化 |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**：静的・設定ルール検証済み（UE 5.6 schema-2 ポリシー、鍵保持、エンジン不在時 fail-closed、ロールバック、MCP & Skill 仕様） | **Not Verified**：実機 UE5 エンジンでのパッケージング、暗号化・署名、アセットロード、DLC・パッチ（コミュニティ UE 開発者による実機検証フィードバックを歓迎） |
@@ -276,7 +282,7 @@ PR #2 および更新後の PR #1 はマトリクスに合格しています。�
 
 ```text
 steam_release_guard/        CLI, GUI, MCP server, backup, transactions
-  mcp_server.py             Zero-dependency local MCP stdio server (13 tools, 32 KiB pagination)
+  mcp_server.py             Zero-dependency local MCP stdio server (14 tools, 32 KiB pagination)
   advanced/                 Opt-in adapters and evidence checks
   protection/godot/         Godot 4.6.3 / 4.7.2 M1-M3 pipeline & native Win64 launcher
 adapters/                   Unity / Obfuz Editor bridges

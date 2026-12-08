@@ -32,13 +32,18 @@ type ProfileSpec struct {
 }
 
 // ProfileResolution captures the complete domain resolution of requested vs active
-// deployment profile, source ("auto" or "manual"), detected signals, and guidance.
+// deployment profile, source ("auto" or "manual"), detected signals, update channel
+// recognition, and guidance.
 type ProfileResolution struct {
-	Requested       DeploymentProfile `json:"requested_profile"`
-	Active          DeploymentProfile `json:"deployment_profile"`
-	Source          string            `json:"profile_source"`
-	DetectedSignals []string          `json:"profile_detected_signals"`
-	Guidance        ProfileSpec       `json:"profile_guidance"`
+	Requested             DeploymentProfile `json:"requested_profile"`
+	Active                DeploymentProfile `json:"deployment_profile"`
+	Source                string            `json:"profile_source"`
+	DetectedSignals       []string          `json:"profile_detected_signals"`
+	UpdateChannelDetected bool              `json:"update_channel_detected"`
+	UpdateChannelKind     string            `json:"update_channel_kind"`
+	UpdateChannelSignals  []string          `json:"update_channel_signals"`
+	UpdateChannelGuidance string            `json:"update_channel_guidance,omitempty"`
+	Guidance              ProfileSpec       `json:"profile_guidance"`
 }
 
 var profileAliases = map[string]DeploymentProfile{
@@ -166,6 +171,20 @@ var (
 		{"SocketIO", regexp.MustCompile(`(?i)\b(?:SocketIO|SocketIOClient|socket\.io)\b`)},
 		{"DedicatedServer", regexp.MustCompile(`(?i)\bDedicatedServer\b`)},
 		{"WebSocket", regexp.MustCompile(`(?i)\b(?:ClientWebSocket|WebSocketSharp|WebSocket)\b`)},
+	}
+
+	reUpdateRemoteURL      = regexp.MustCompile(`(?i)\bhttps?://([a-z0-9.-]+)(?::\d+)?(?:/[^\s"'<>]*)?`)
+	reAddressablesCatalog  = regexp.MustCompile(`(?i)\b(?:Addressables\.(?:CheckForCatalogUpdates|UpdateCatalogs|LoadContentCatalogAsync)|ContentCatalogData|RemoteLoadPath|Addressables)\b`)
+	reAssetBundleRemote    = regexp.MustCompile(`(?i)\b(?:UnityWebRequestAssetBundle|AssetBundle\.LoadFrom|LoadFromCacheOrDownload|AssetBundle)\b`)
+	reCatalogFileName      = regexp.MustCompile(`(?i)^catalog_[a-z0-9._-]+\.(?:json|hash)$`)
+	thirdPartyUpdaterRules = []signalRule{
+		{"hot-update", regexp.MustCompile(`(?i)(?:\bhot[-_]?update\b|\bjsb\.AssetsManager\b|\bAssetsManagerEx\b)`)},
+		{"PatchDownloader", regexp.MustCompile(`(?i)\b(?:PatchDownloader|PatchManager|UpdateDownloader|DownloadPatch|ApplyPatch|HotfixManager|WinSparkle|Squirrel\.Windows|AutoUpdater)\b`)},
+		{"project.manifest", regexp.MustCompile(`(?i)\bproject\.manifest\b`)},
+		{"version.manifest", regexp.MustCompile(`(?i)\bversion\.manifest\b`)},
+	}
+	platformSteamUpdaterRules = []signalRule{
+		{"SteamAutoUpdate", regexp.MustCompile(`(?i)\b(?:SteamAutoUpdate|MarkContentCorrupt|BIsDlcInstalled|GetAppBuildId)\b`)},
 	}
 
 	profileTextExts = map[string]bool{
@@ -403,9 +422,198 @@ func DetectMultiplayerSignals(projectRoot string, sourceRoots []string, buildDir
 	return signals, nil
 }
 
+// DetectUpdateChannelSignals scans source roots and optional buildDir read-only for
+// real game patch / hot-update mechanisms (project.manifest, version.manifest, hot-update,
+// Addressables remote catalog URLs, AssetBundle remote URLs, PatchDownloader, and
+// platform-managed SteamAutoUpdate vs third-party updaters).
+func DetectUpdateChannelSignals(projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) (bool, string, []string, string, error) {
+	seen := map[string]bool{}
+	var signals []string
+	hasThirdParty := false
+	hasSteam := false
+
+	record := func(rel, sig string, thirdParty bool) {
+		entry := rel + ": " + sig
+		if !seen[entry] {
+			seen[entry] = true
+			signals = append(signals, entry)
+		}
+		if thirdParty {
+			hasThirdParty = true
+		} else {
+			hasSteam = true
+		}
+	}
+
+	lineHasRemoteURL := func(line string) bool {
+		for _, m := range reUpdateRemoteURL.FindAllStringSubmatch(line, -1) {
+			if len(m) >= 2 && !isBenignReferenceHost(m[1]) {
+				return true
+			}
+		}
+		return false
+	}
+
+	scanFile := func(baseRoot, fp string) {
+		if IsLinked(fp) {
+			return
+		}
+		rel, err := filepath.Rel(baseRoot, fp)
+		if err != nil {
+			rel = filepath.Base(fp)
+		}
+		rel = filepath.ToSlash(rel)
+		baseLower := strings.ToLower(filepath.Base(rel))
+		switch {
+		case baseLower == "project.manifest":
+			record(rel, "project.manifest (hot-update manifest)", true)
+		case baseLower == "version.manifest":
+			record(rel, "version.manifest (hot-update version manifest)", true)
+		case reCatalogFileName.MatchString(baseLower):
+			record(rel, "Addressables remote catalog artifact", true)
+		}
+		if !isProfileScanFile(fp) {
+			return
+		}
+		st, err := os.Stat(fp)
+		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
+			return
+		}
+		raw, err := os.ReadFile(fp)
+		if err != nil {
+			return
+		}
+		text, _ := DecodeConfig(raw)
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		fileHasAddressables := false
+		fileHasAssetBundle := false
+		fileHasRemoteURL := false
+		for _, line := range lines {
+			for _, rule := range thirdPartyUpdaterRules {
+				if rule.re.MatchString(line) {
+					record(rel, rule.label+" (third-party updater)", true)
+				}
+			}
+			for _, rule := range platformSteamUpdaterRules {
+				if rule.re.MatchString(line) {
+					record(rel, rule.label+" (platform Steam updater)", false)
+				}
+			}
+			hasURL := lineHasRemoteURL(line)
+			if hasURL {
+				fileHasRemoteURL = true
+			}
+			if reAddressablesCatalog.MatchString(line) {
+				fileHasAddressables = true
+				lowLine := strings.ToLower(line)
+				if hasURL || strings.Contains(lowLine, "checkforcatalogupdates") ||
+					strings.Contains(lowLine, "updatecatalogs") ||
+					strings.Contains(lowLine, "remoteloadpath") ||
+					strings.Contains(lowLine, "loadcontentcatalogasync") {
+					record(rel, "Addressables remote catalog", true)
+				}
+			}
+			if reAssetBundleRemote.MatchString(line) {
+				fileHasAssetBundle = true
+				lowLine := strings.ToLower(line)
+				if hasURL || strings.Contains(lowLine, "unitywebrequestassetbundle") ||
+					strings.Contains(lowLine, "loadfromcacheordownload") {
+					record(rel, "AssetBundle remote URL", true)
+				}
+			}
+		}
+		if fileHasAddressables && fileHasRemoteURL {
+			record(rel, "Addressables remote catalog", true)
+		}
+		if fileHasAssetBundle && fileHasRemoteURL {
+			record(rel, "AssetBundle remote URL", true)
+		}
+	}
+
+	scanTree := func(baseRoot string, roots []string, skip map[string]bool) error {
+		for _, r := range roots {
+			if strings.TrimSpace(r) == "" {
+				continue
+			}
+			fi, err := os.Stat(r)
+			if err != nil {
+				continue
+			}
+			if !fi.IsDir() {
+				scanFile(baseRoot, r)
+				continue
+			}
+			files, err := WalkFiles(r, skip)
+			if err != nil {
+				return err
+			}
+			for _, fp := range files {
+				scanFile(baseRoot, fp)
+			}
+		}
+		return nil
+	}
+
+	if err := scanTree(projectRoot, sourceRoots, skipDirs); err != nil {
+		return false, "none", []string{}, "", err
+	}
+	if strings.TrimSpace(buildDir) != "" {
+		if absBuild, err := AbsolutePath(buildDir); err == nil {
+			if fi, statErr := os.Stat(absBuild); statErr == nil && fi.IsDir() {
+				if err := scanTree(absBuild, []string{absBuild}, nil); err != nil {
+					return false, "none", []string{}, "", err
+				}
+			}
+		}
+	}
+
+	sort.Strings(signals)
+	if len(signals) > MaxDetectedSignals {
+		signals = signals[:MaxDetectedSignals]
+	}
+	if signals == nil {
+		signals = []string{}
+	}
+
+	kind := "none"
+	guidance := ""
+	switch {
+	case hasThirdParty && hasSteam:
+		kind = "mixed"
+		guidance = "Detected both SteamAutoUpdate and third-party game patch / hot-update channel signals. Enforce HTTPS transport and verify every downloaded patch manifest and DLC bundle offline with an external Ed25519 signature + SHA-256 hash before applying so single-player or online clients cannot be hijacked."
+	case hasThirdParty:
+		kind = "third_party_hot_update"
+		guidance = "Detected third-party game patch / hot-update channel signals. Enforce HTTPS transport and verify every downloaded manifest and patch/DLC payload offline with an external Ed25519 public key + SHA-256 hashes before applying so single-player or online clients cannot be hijacked."
+	case hasSteam:
+		kind = "platform_steam"
+		guidance = "Detected Steam platform-managed update signal (SteamAutoUpdate). No third-party patch downloader was detected; still run grg patch-check and verify build hygiene before uploading each depot update to SteamPipe."
+	}
+	return len(signals) > 0, kind, signals, guidance, nil
+}
+
+// UpdateChannelFinding returns an optional review Finding advising HTTPS + Ed25519 patch
+// verification whenever a game patch / hot-update channel is detected.
+func UpdateChannelFinding(res ProfileResolution) *Finding {
+	if !res.UpdateChannelDetected {
+		return nil
+	}
+	title := "Game patch / hot-update channel detected (HTTPS + Ed25519 verification advised)"
+	if res.UpdateChannelKind == "platform_steam" {
+		title = "Platform-managed Steam update channel detected (SteamAutoUpdate)"
+	}
+	return &Finding{
+		ID:       "UPDATE_CHANNEL_SECURITY_REVIEW",
+		Status:   "review",
+		Category: "update_channel",
+		Title:    title,
+		Detail:   res.UpdateChannelGuidance,
+		Evidence: res.UpdateChannelSignals,
+	}
+}
+
 // ResolveEffectiveProfile resolves requested profile ("auto", "offline", or "online")
 // into a concrete ProfileResolution with active profile ("offline" or "online"),
-// source ("auto" or "manual"), detected signals, and guidance.
+// source ("auto" or "manual"), detected signals, update channel recognition, and guidance.
 func ResolveEffectiveProfile(requested DeploymentProfile, projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) (ProfileResolution, error) {
 	norm, err := ParseDeploymentProfile(string(requested))
 	if err != nil {
@@ -413,14 +621,21 @@ func ResolveEffectiveProfile(requested DeploymentProfile, projectRoot string, so
 	}
 	if norm == ProfileOffline || norm == ProfileOnline {
 		return ProfileResolution{
-			Requested:       norm,
-			Active:          norm,
-			Source:          "manual",
-			DetectedSignals: []string{},
-			Guidance:        ProfileGuidance(norm),
+			Requested:             norm,
+			Active:                norm,
+			Source:                "manual",
+			DetectedSignals:       []string{},
+			UpdateChannelDetected: false,
+			UpdateChannelKind:     "none",
+			UpdateChannelSignals:  []string{},
+			Guidance:              ProfileGuidance(norm),
 		}, nil
 	}
 	signals, err := DetectMultiplayerSignals(projectRoot, sourceRoots, buildDir, skipDirs)
+	if err != nil {
+		return ProfileResolution{}, err
+	}
+	updDetected, updKind, updSignals, updGuidance, err := DetectUpdateChannelSignals(projectRoot, sourceRoots, buildDir, skipDirs)
 	if err != nil {
 		return ProfileResolution{}, err
 	}
@@ -429,11 +644,15 @@ func ResolveEffectiveProfile(requested DeploymentProfile, projectRoot string, so
 		active = ProfileOnline
 	}
 	return ProfileResolution{
-		Requested:       ProfileAuto,
-		Active:          active,
-		Source:          "auto",
-		DetectedSignals: signals,
-		Guidance:        ProfileGuidance(active),
+		Requested:             ProfileAuto,
+		Active:                active,
+		Source:                "auto",
+		DetectedSignals:       signals,
+		UpdateChannelDetected: updDetected,
+		UpdateChannelKind:     updKind,
+		UpdateChannelSignals:  updSignals,
+		UpdateChannelGuidance: updGuidance,
+		Guidance:              ProfileGuidance(active),
 	}, nil
 }
 

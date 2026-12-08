@@ -118,8 +118,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 			t.Fatalf("ping 601 failed: %#v", byID[601])
 		}
 		tools := byID[602]["result"].(map[string]any)["tools"].([]any)
-		if len(tools) != 13 {
-			t.Fatalf("expected 13 tools, got %d", len(tools))
+		if len(tools) != 14 {
+			t.Fatalf("expected 14 tools, got %d", len(tools))
 		}
 		firstDesc, _ := tools[0].(map[string]any)["description"].(string)
 		if !strings.Contains(firstDesc, " / ") || !strings.Contains(firstDesc, "只读") {
@@ -130,8 +130,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 	// Verify explicit --lang zh and --lang en tool descriptions
 	zhTools := ToolsForLang("zh")
 	enTools := ToolsForLang("en")
-	if len(zhTools) != 13 || len(enTools) != 13 {
-		t.Fatalf("expected 13 tools for zh/en")
+	if len(zhTools) != 14 || len(enTools) != 14 {
+		t.Fatalf("expected 14 tools for zh/en")
 	}
 	if strings.Contains(zhTools[0].Description, " / ") || !strings.Contains(zhTools[0].Description, "只读") {
 		t.Fatalf("expected pure zh description, got %q", zhTools[0].Description)
@@ -421,5 +421,37 @@ func TestMCPProfileSupportAcrossFiveReadOnlyTools(t *testing.T) {
 	gdOn, gdErr := ExecuteTool("grg_godot_scan", map[string]any{"project": gdproj, "profile": "online"})
 	if gdErr || gdOn["deployment_profile"] != "online" || gdOn["status"] != "BLOCKED" {
 		t.Fatalf("expected online grg_godot_scan BLOCKED, got err=%v payload=%#v", gdErr, gdOn)
+	}
+}
+
+func TestMCPPatchCheckOfflineTool(t *testing.T) {
+	tmp := t.TempDir()
+	b1 := filepath.Join(tmp, "b1")
+	b2 := filepath.Join(tmp, "b2")
+	_ = os.MkdirAll(b1, 0o755)
+	_ = os.MkdirAll(b2, 0o755)
+	_ = os.WriteFile(filepath.Join(b1, "Game.exe"), []byte("MZ-1"), 0o644)
+	_ = os.WriteFile(filepath.Join(b2, "Game.exe"), []byte("MZ-2"), 0o644)
+	_ = os.WriteFile(filepath.Join(b2, "Game.pdb"), []byte("PDB"), 0o644)
+
+	// Verify tool stays 100% air-gapped offline (readOnlyHint=true, openWorldHint=false)
+	for _, td := range Tools() {
+		if td.Annotations["openWorldHint"] != false {
+			t.Fatalf("MCP tool %s must keep openWorldHint=false (air-gapped offline)", td.Name)
+		}
+	}
+
+	res, isErr := ExecuteTool("grg_patch_check", map[string]any{"target": b2, "baseline": b1})
+	if isErr {
+		t.Fatalf("grg_patch_check returned tool error: %#v", res)
+	}
+	if res["status"] != "BLOCKED" || res["patch_detected"] != true || res["re_seal_required"] != true || res["blocking"] != 1 {
+		t.Fatalf("unexpected grg_patch_check dirty result: %#v", res)
+	}
+
+	_ = os.Remove(filepath.Join(b2, "Game.pdb"))
+	resClean, isErr := ExecuteTool("grg_patch_check", map[string]any{"target": b2, "baseline": b1})
+	if isErr || resClean["status"] != "PATCH_DETECTED" || resClean["blocking"] != 0 {
+		t.Fatalf("unexpected grg_patch_check clean result: err=%v %#v", isErr, resClean)
 	}
 }

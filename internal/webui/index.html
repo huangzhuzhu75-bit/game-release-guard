@@ -82,14 +82,56 @@
   }
   .brand-ver {
     color: var(--muted);
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .brand-ver.is-ok {
+    color: var(--ok);
+    background: var(--ok-bg);
+    border-color: rgba(52, 211, 153, 0.32);
+  }
+  .brand-ver.is-warn {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: rgba(245, 158, 11, 0.36);
+  }
+  .brand-ver a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .btn-update {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 160ms var(--ease), background-color 160ms var(--ease), color 160ms var(--ease);
+  }
+  .btn-update:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--elevated);
+    color: var(--accent-hover);
+  }
+  .btn-update:disabled {
+    opacity: 0.55;
+    cursor: wait;
   }
   .top-right {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-shrink: 0;
   }
   .loopback-note {
@@ -548,6 +590,7 @@
   .data-table th {
     color: var(--muted);
     font-weight: 600;
+    white-space: nowrap;
   }
   .data-table td.mono {
     font-family: var(--font-mono);
@@ -658,7 +701,8 @@
         <path d="M10.2 14.2L12.8 16.8L18.2 11.2" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span class="brand-title">Game Release Guard</span>
-      <span class="brand-ver">v{{VERSION}}</span>
+      <span id="update-badge" class="brand-ver">v{{VERSION}} · 离线</span>
+      <button id="btn-update-check" class="btn-update" type="button" onclick="checkUpdates()" data-i18n="check_updates_btn">检查更新</button>
     </div>
     <div class="top-right">
       <div class="profile-seg" role="group" aria-label="Deployment profile">
@@ -672,7 +716,6 @@
           <span class="dot"></span><span data-i18n="prof_online_btn">联机 / 含服务端</span>
         </button>
       </div>
-      <span class="loopback-note" data-i18n="loopback">127.0.0.1 离线运行</span>
       <div class="seg" role="group" aria-label="Language">
         <button id="lang-zh" type="button" aria-pressed="true" onclick="setLang('zh')">中文</button>
         <button id="lang-en" type="button" aria-pressed="false" onclick="setLang('en')">EN</button>
@@ -789,18 +832,31 @@
 
 <script>
 const TOKEN = "{{TOKEN}}";
+const TOOL_VERSION = "{{VERSION}}";
 let lang = "zh";
 let deploymentProfile = "auto";
 let activeTab = "audit";
 let activeTool = "grg_audit";
 let resultView = "summary";
 let lastResult = null;
+let updateCheckState = null;
 const runHistory = [];
 const PROFILE_AWARE_TOOLS = new Set(["grg_audit", "grg_plan", "grg_godot_scan", "grg_cocos_scan", "grg_gamemaker_scan"]);
 
 const I18N = {
   zh: {
     loopback: "127.0.0.1 离线运行",
+    check_updates_btn: "检查更新",
+    checking_updates: "检查中...",
+    upd_badge_offline_default: "离线",
+    upd_badge_up_to_date: "已是最新",
+    upd_badge_available: "发现新版",
+    upd_badge_offline: "离线不可达",
+    upd_channel_label: "检出热更新/补丁通道",
+    patch_leaks_hdr: "补丁泄露回归（阻断项）",
+    patch_files_hdr: "补丁文件变更明细",
+    patch_reseal_yes: "需要重新封包/审计",
+    patch_reseal_no: "无需重新封包",
     prof_auto_btn: "一键自动识别",
     prof_offline_btn: "单机纯本地",
     prof_online_btn: "联机 / 含服务端",
@@ -858,6 +914,17 @@ const I18N = {
   },
   en: {
     loopback: "127.0.0.1 offline",
+    check_updates_btn: "Check Updates",
+    checking_updates: "Checking...",
+    upd_badge_offline_default: "Offline",
+    upd_badge_up_to_date: "Up to date",
+    upd_badge_available: "Update available",
+    upd_badge_offline: "Offline",
+    upd_channel_label: "Patch / hot-update channel detected",
+    patch_leaks_hdr: "Patch leak regressions (blocking)",
+    patch_files_hdr: "Patched file changes",
+    patch_reseal_yes: "Re-seal / re-audit required",
+    patch_reseal_no: "Seal unchanged",
     prof_auto_btn: "Auto Detect",
     prof_offline_btn: "Single-Player / Offline",
     prof_online_btn: "Multiplayer / With Server",
@@ -922,7 +989,8 @@ const TABS = {
     tools: [
       { id: "grg_audit", label: { zh: "发布审计 (Audit)", en: "Release audit" }, cta: { zh: "运行发布审计", en: "Run release audit" }, caption: { zh: "只读检查工程与可选打包目录，不落盘报告文件。", en: "Read-only check of project and optional build folder." } },
       { id: "grg_plan", label: { zh: "适配预览 (Plan)", en: "Adaptation plan" }, cta: { zh: "预览配置适配", en: "Preview adaptation plan" }, caption: { zh: "仅预览将修改的引擎配置，不写入工程。", en: "Preview release config changes without writing." } },
-      { id: "grg_security_inspect", label: { zh: "源码安全扫描", en: "Security scan" }, cta: { zh: "扫描源码线索", en: "Run security scan" }, caption: { zh: "静态扫描明文密钥、客户端经济写入与作弊挂钩。", en: "Static triage for secret literals, client economy writes, and cheat hooks." } }
+      { id: "grg_security_inspect", label: { zh: "源码安全扫描", en: "Security scan" }, cta: { zh: "扫描源码线索", en: "Run security scan" }, caption: { zh: "静态扫描明文密钥、客户端经济写入与作弊挂钩。", en: "Static triage for secret literals, client economy writes, and cheat hooks." } },
+      { id: "grg_patch_check", endpoint: "/api/patch-check", label: { zh: "补丁变更检查", en: "Patch Diff" }, cta: { zh: "对比补丁差异", en: "Run Patch Diff" }, caption: { zh: "100% 纯离线 SHA-256 对比新构建与旧目录/清单，检出增删改与新混入的 .pdb/.map/.env/高熵泄露。", en: "100% offline SHA-256 diff against a previous build dir or manifest JSON; detects added/modified/removed files and newly introduced leaks." } }
     ]
   },
   godot: {
@@ -955,7 +1023,8 @@ const TABS = {
     tools: [
       { id: "grg_backup_preview", realTool: "grg_backup", dryRun: true, label: { zh: "备份预览 (Dry-run)", en: "Backup preview" }, cta: { zh: "预览完整备份", en: "Preview full backup" }, caption: { zh: "统计将备份的文件数量与体积，不写磁盘。", en: "Calculates file count and byte size without writing." } },
       { id: "grg_backup_exec", realTool: "grg_backup", dryRun: false, needsConfirm: true, label: { zh: "执行完整备份", en: "Create backup" }, cta: { zh: "执行工程外完整备份", en: "Create verified backup" }, caption: { zh: "需勾选上方确认，在工程外创建带 SHA-256 封印的备份。", en: "Requires explicit confirmation above; writes a SHA-256 sealed backup outside the project." } },
-      { id: "grg_stage_preview", realTool: "grg_stage", dryRun: true, label: { zh: "符号分离预览", en: "Stage preview" }, cta: { zh: "预览符号分离", en: "Preview release staging" }, caption: { zh: "预览哪些文件进入发布目录、哪些 PDB 移入私有符号目录。", en: "Previews shipping files vs private debug symbols without modifying files." } }
+      { id: "grg_stage_preview", realTool: "grg_stage", dryRun: true, label: { zh: "符号分离预览", en: "Stage preview" }, cta: { zh: "预览符号分离", en: "Preview release staging" }, caption: { zh: "预览哪些文件进入发布目录、哪些 PDB 移入私有符号目录。", en: "Previews shipping files vs private debug symbols without modifying files." } },
+      { id: "grg_patch_check_bkp", realTool: "grg_patch_check", endpoint: "/api/patch-check", label: { zh: "补丁变更检查", en: "Patch Diff" }, cta: { zh: "对比补丁差异", en: "Run Patch Diff" }, caption: { zh: "100% 纯离线对比新补丁包与上一版目录或封包/暂存清单 JSON。", en: "100% offline SHA-256 diff comparing a patched build against a prior directory or seal/stage manifest JSON." } }
     ]
   }
 };
@@ -964,6 +1033,8 @@ const FIELD_DEFS = {
   project: { label: { zh: "工程根目录", en: "Project directory" }, ph: { zh: "例如 D:/Games/MyGame-Copy", en: "e.g. D:/Games/MyGame-Copy" }, req: true },
   build: { label: { zh: "已打包发布目录", en: "Packaged build directory" }, ph: { zh: "例如 D:/Builds/MyGame-v1", en: "e.g. D:/Builds/MyGame-v1" }, req: false },
   build_req: { key: "build", label: { zh: "已打包发布目录（必填）", en: "Packaged build directory (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1", en: "e.g. D:/Builds/MyGame-v1" }, req: true },
+  target: { label: { zh: "新补丁构建目录（必填）", en: "New / patched build directory (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1.1", en: "e.g. D:/Builds/MyGame-v1.1" }, req: true },
+  baseline: { label: { zh: "基线目录或清单 JSON（必填）", en: "Baseline build dir or manifest JSON (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1 或 D:/Trust/manifest.json", en: "e.g. D:/Builds/MyGame-v1 or D:/Trust/manifest.json" }, req: true },
   config: { label: { zh: "UE5 策略配置文件 (JSON)", en: "UE5 policy config (JSON)" }, ph: { zh: "例如 D:/Configs/unreal-policy.json", en: "e.g. D:/Configs/unreal-policy.json" }, req: true },
   manifest: { label: { zh: "发布清单文件路径", en: "Release manifest JSON path" }, ph: { zh: "例如 D:/Trust/manifest.json", en: "e.g. D:/Trust/manifest.json" }, req: true },
   build_id: { label: { zh: "预期构建号 (build_id)", en: "Expected build ID" }, ph: { zh: "例如 v0.7.0-win64", en: "e.g. v0.7.0-win64" }, req: true },
@@ -977,6 +1048,8 @@ const TOOL_FIELDS = {
   grg_audit: ["project", "build"],
   grg_plan: ["project"],
   grg_security_inspect: ["project"],
+  grg_patch_check: ["target", "baseline"],
+  grg_patch_check_bkp: ["target", "baseline"],
   grg_godot_scan: ["project"],
   grg_cocos_scan: ["project", "build"],
   grg_gamemaker_scan: ["project", "build"],
@@ -1006,10 +1079,69 @@ function setLang(next) {
     const k = el.getAttribute("data-i18n");
     if (I18N[lang][k]) el.textContent = I18N[lang][k];
   });
+  renderUpdateBadge();
   renderProfileBanner();
   renderWorkspace();
   if (lastResult) renderResult(lastResult);
   renderHistory();
+}
+
+function renderUpdateBadge() {
+  const badge = document.getElementById("update-badge");
+  if (!badge) return;
+  badge.classList.remove("is-ok", "is-warn");
+  if (!updateCheckState) {
+    badge.textContent = "v" + TOOL_VERSION + " · " + t("upd_badge_offline_default");
+    return;
+  }
+  const st = String(updateCheckState.status || "OFFLINE").toUpperCase();
+  if (st === "UP_TO_DATE") {
+    badge.classList.add("is-ok");
+    badge.textContent = "v" + TOOL_VERSION + " · " + t("upd_badge_up_to_date");
+  } else if (st === "UPDATE_AVAILABLE") {
+    badge.classList.add("is-warn");
+    const lv = escapeHtml(updateCheckState.latest_version || "");
+    const url = escapeHtml(updateCheckState.release_url || "");
+    badge.innerHTML = url
+      ? `${escapeHtml(t("upd_badge_available"))}: <a href="${url}" target="_blank" rel="noopener noreferrer">${lv}</a>`
+      : `${escapeHtml(t("upd_badge_available"))}: ${lv}`;
+  } else {
+    badge.textContent = "v" + TOOL_VERSION + " · " + t("upd_badge_offline");
+  }
+}
+
+async function checkUpdates() {
+  const btn = document.getElementById("btn-update-check");
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = t("checking_updates");
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/update-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-GRG-Token": TOKEN },
+      body: "{}"
+    });
+    const payload = await res.json();
+    updateCheckState = payload;
+    renderUpdateBadge();
+    const entry = {
+      tool: "grg_update_check",
+      target: payload.latest_version || ("v" + TOOL_VERSION),
+      elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+      isErr: !res.ok,
+      payload
+    };
+    runHistory.unshift(entry);
+    renderResult(entry);
+    renderHistory();
+  } catch (err) {
+    updateCheckState = { status: "OFFLINE", current_version: "v" + TOOL_VERSION, latest_version: "", checked_online: true };
+    renderUpdateBadge();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t("check_updates_btn");
+  }
 }
 
 function setProfile(next) {
@@ -1149,6 +1281,13 @@ function deriveStatus(payload, isHttpErr) {
 
 function deriveKeyMetric(tool, p) {
   if (!p || typeof p !== "object") return "-";
+  if (tool === "grg_patch_check") {
+    const d = (p.byte_delta >= 0 ? "+" : "") + (p.byte_delta || 0) + " B";
+    return "+" + (p.added_count || 0) + " / ~" + (p.modified_count || 0) + " / -" + (p.removed_count || 0) + " (" + d + ")";
+  }
+  if (tool === "grg_update_check") {
+    return (p.current_version || ("v" + TOOL_VERSION)) + (p.latest_version ? (" / " + p.latest_version) : "");
+  }
   if (tool === "grg_cocos_scan") return "Creator " + (p.creator_version || "?") + " / " + (p.script_count || 0) + " scripts";
   if (tool === "grg_gamemaker_scan") return "GM " + (p.ide_version || "?") + " / " + (p.gml_count || 0) + " gml";
   if (typeof p.script_count === "number") return p.script_count + " scripts / " + (p.whitelist_count || 0) + " whitelist";
@@ -1185,7 +1324,35 @@ function renderSummaryHTML(tool, p) {
     if (sigs.length) {
       sigHtml = `<div class="signal-chips">${sigs.map(s => `<span class="signal-chip">${escapeHtml(s)}</span>`).join("")}</div>`;
     }
-    parts.push(`<div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">${escapeHtml(pillText)}</span><strong>${escapeHtml(headline)}</strong></div>${sigHtml}</div>`);
+    let updHtml = "";
+    if (p.update_channel_detected) {
+      const uSigs = Array.isArray(p.update_channel_signals) ? p.update_channel_signals : [];
+      updHtml = `<div style="margin-top:8px"><span class="status-cell warn">${escapeHtml(t("upd_channel_label"))} (${escapeHtml(p.update_channel_kind || "detected")})</span>` +
+        (uSigs.length ? `<div class="signal-chips">${uSigs.map(s => `<span class="signal-chip">${escapeHtml(s)}</span>`).join("")}</div>` : "") +
+        (p.update_channel_guidance ? `<p style="margin:6px 0 0;color:var(--muted);font-size:13px">${escapeHtml(p.update_channel_guidance)}</p>` : "") + `</div>`;
+    }
+    parts.push(`<div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">${escapeHtml(pillText)}</span><strong>${escapeHtml(headline)}</strong></div>${sigHtml}${updHtml}</div>`);
+  }
+
+  // Patch Diff summary
+  if (tool === "grg_patch_check" && typeof p.patch_detected === "boolean") {
+    const resealCls = p.blocking > 0 ? "err" : (p.re_seal_required ? "warn" : "ok");
+    const resealText = p.re_seal_required ? t("patch_reseal_yes") : t("patch_reseal_no");
+    parts.push(`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${resealCls}">${escapeHtml(resealText)}</span><span>${escapeHtml(p.summary || "")}</span></div>`);
+    if (Array.isArray(p.patch_leaks) && p.patch_leaks.length) {
+      parts.push(`<div><strong>${escapeHtml(t("patch_leaks_hdr"))} (${p.patch_leaks.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.patch_leaks.slice(0, 40).map(l => `<tr><td class="mono">${escapeHtml(l.path)}${l.line ? ":" + l.line : ""}</td><td><span class="status-cell err">${escapeHtml(l.kind)}</span></td><td>${escapeHtml(l.detail)}</td></tr>`).join("") + `</tbody></table>`);
+    }
+    const rows = [];
+    (p.added || []).forEach(a => rows.push(`<tr><td class="mono">${escapeHtml(a.path)}</td><td><span class="status-cell ok">ADDED</span></td><td class="mono">+${a.bytes} B</td></tr>`));
+    (p.modified || []).forEach(m => rows.push(`<tr><td class="mono">${escapeHtml(m.path)}</td><td><span class="status-cell warn">MODIFIED</span></td><td class="mono">${m.byte_delta >= 0 ? "+" : ""}${m.byte_delta} B</td></tr>`));
+    (p.removed || []).forEach(r => rows.push(`<tr><td class="mono">${escapeHtml(r.path)}</td><td><span class="status-cell err">REMOVED</span></td><td class="mono">-${r.bytes} B</td></tr>`));
+    if (rows.length) {
+      parts.push(`<div><strong>${escapeHtml(t("patch_files_hdr"))} (${rows.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>${rows.slice(0, 50).join("")}</tbody></table>`);
+    }
+    return parts.join("");
   }
 
   // Godot scan summary
@@ -1329,15 +1496,19 @@ async function runActive() {
   btn.textContent = t("running");
   const t0 = performance.now();
   try {
-    const res = await fetch("/api/tool", {
+    const endpoint = td.endpoint || "/api/tool";
+    const reqBody = endpoint === "/api/patch-check"
+      ? JSON.stringify({ target: args.target, baseline: args.baseline })
+      : JSON.stringify({ name: realTool, arguments: args });
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-GRG-Token": TOKEN },
-      body: JSON.stringify({ name: realTool, arguments: args })
+      body: reqBody
     });
     const payload = await res.json();
     const entry = {
       tool: realTool,
-      target: args.project || args.build || "",
+      target: args.project || args.build || args.target || "",
       elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
       isErr: !res.ok,
       payload

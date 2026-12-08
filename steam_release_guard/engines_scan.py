@@ -346,6 +346,12 @@ def scan_cocos(
         if first.get("line"):
             entry["line"] = first["line"]
         findings.append(entry)
+    upd_f = deployment_profile.update_channel_finding(prof_res)
+    if upd_f is not None:
+        entry = {"id": upd_f["id"], "status": upd_f["status"].upper(), "category": upd_f["category"], "detail": upd_f["detail"]}
+        if prof_res.update_channel_signals:
+            entry["file"] = prof_res.update_channel_signals[0].split(":", 1)[0]
+        findings.append(entry)
 
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
@@ -596,6 +602,12 @@ def scan_gamemaker(
             entry["file"] = first["file"]
         if first.get("line"):
             entry["line"] = first["line"]
+        findings.append(entry)
+    upd_f = deployment_profile.update_channel_finding(prof_res)
+    if upd_f is not None:
+        entry = {"id": upd_f["id"], "status": upd_f["status"].upper(), "category": upd_f["category"], "detail": upd_f["detail"]}
+        if prof_res.update_channel_signals:
+            entry["file"] = prof_res.update_channel_signals[0].split(":", 1)[0]
         findings.append(entry)
 
     findings = _sort_findings(findings)

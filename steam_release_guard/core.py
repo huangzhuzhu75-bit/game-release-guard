@@ -587,6 +587,9 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
             "Retest plugins, old/new local saves, offline startup, Steam restart behavior, controllers, loading time and patch size using the distributed single-player build.")
     findings.extend(deployment_profile.scan_profile_findings(active_prof, project.root, scan_roots, build, skip_dirs))
+    upd_finding = deployment_profile.update_channel_finding(prof_res)
+    if upd_finding is not None:
+        findings.append(upd_finding)
     failed = sum(f["status"] == "fail" for f in findings)
     op.step("audit completed", 3, 3)
     return {"schema": 1, "tool_version": __version__, "created_utc": utc_now(),
