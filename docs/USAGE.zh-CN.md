@@ -1,8 +1,86 @@
-# 详细操作参考
+# 详细操作参考（v0.8.5）
 
-[中文首页](../README.zh-CN.md) · [English overview](../README.md)
+[中文首页](../README.zh-CN.md) · [English overview](../README.md) · [Discord 社区](https://discord.gg/u9CmGFhzvc)
 
-以下保留完整操作边界；首页提供更短的安装入口。
+以下保留 `v0.8.5` 完整操作边界与命令参考，覆盖零 Python 单文件原生版 `grg`（CLI、离线网页控制台 `grg ui`、14 工具本地离线 stdio MCP 与一键接入 AI）及兼容 Python 3.10+ 工具链（`python -m steam_release_guard`）；首页提供更短的安装入口。
+
+## 一键接入 AI 助手（`grg setup-ai`）与 9 语种自动触发
+
+下载单个原生 `grg` 可执行文件后，无需另下 Skill ZIP，一条命令即可将内嵌 17 个文件的 Skill 与本地离线 stdio MCP 接入本机 **Claude Code、Cursor、OpenAI Codex 与 Antigravity / OpenClaw（`~/.agents`）**：
+
+- **9 语种自然语义自动触发（`SKILL.md`）**：[SKILL.md](../skills/game-release-guard/SKILL.md) 与 [SKILL.en.md](../skills/game-release-guard/SKILL.en.md) 内置 **中文、English、日本語、한국어、Español、Français、Deutsch、Português、Русский** 9 语种自动触发词。当开发者用上述任意语言要求在 Steam/itch 上架前对游戏构建做加固、防反编译、防解包、代码混淆、清理 `.pdb`/`.map` 或封包审计时，AI 助手即可自动触发 Game Release Guard。
+- **单文件内嵌 Skill + 默认 100% 只读预览**：全部 17 个 Skill 文件通过 Go `//go:embed` 直接内嵌在 `grg` 单文件中。默认运行 `grg setup-ai` 只检测本机已安装的 AI 客户端目录（`~/.claude`、`~/.cursor`、`~/.codex`、`~/.agents`），展示精确 Skill 安装路径与本地离线 stdio MCP 配置路径（`~/.claude.json`、`~/.cursor/mcp.json`、`~/.codex/config.toml`、`~/.agents/mcp.json`），**不加 `--apply` 接触 0 个文件**。
+- **显式安装与 `.bak` 自动备份（`--apply`）**：传入 `--apply` 后，幂等写入内嵌 17 文件 Skill；修改任何已有 JSON 或 Codex `config.toml` 前先自动创建时间戳 `.bak` 备份，通过原子替换仅安全合并 `"game-release-guard"` 本地离线 stdio MCP 条目（100% 保留原有其他 MCP 服务、注释与 TOML 区块），遇到损坏的 JSON 文件自动 fail-closed 拒写。
+- **离线网页控制台可视化接入（`grg ui`）**：运行 `./grg ui` 打开本地离线网页控制台，进入 **「一键接入 AI」** 面板即可先只读预览本机 AI 工具，勾选显式确认后点击安装并查看写入路径与 `.bak` 备份路径。
+
+```shell
+# 1. 默认 100% 只读预览（接触 0 个文件，自动检测本机已安装的 AI 客户端）
+./grg setup-ai
+
+# 2. 显式安装单文件内嵌 9 语种 Skill，并以 .bak 备份安全合并本地离线 stdio MCP
+./grg setup-ai --apply
+
+# 按需指定单个客户端，或在隔离目录输出 JSON 预览
+./grg setup-ai --client cursor --apply
+./grg setup-ai --client claude --apply
+./grg setup-ai --home "D:/tmp/test-home" --json
+```
+
+## 一键自动识别单机/联机模式（`--profile auto`）与 3 档离线 WebUI 切换
+
+`v0.8.5` 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg ui` 顶栏 3 档切换：**自动识别** / **单机纯本地** / **联机 / 含服务端**）与 14 工具本地离线 stdio MCP 全链路默认启用 **`--profile auto` 一键自动识别**（别名 `--mode`），同时随时支持手动切换覆盖：
+
+| 模式 | CLI 参数（别名 `--mode`） | 判定方式 | 检查项与边界重点 |
+| --- | --- | --- | --- |
+| **一键自动识别**（默认） | `--profile auto` | 只读快速扫描工程与打包目录中的联机 SDK（`Mirror`、`FishNet`、`Photon`、`Unity.Netcode`、`Nakama`、`PlayFab`、`SteamNetworkingSockets`、`EpicOnlineServices`、`ENetMultiplayerPeer`、`WebSocketPeer`、`MultiplayerPeer`、`OnlineSubsystem`、`SocketIO`、`DedicatedServer`、`WebSocket`）、非本机 API/登录/匹配/热更新地址（自动忽略常见文档与协议 URL）以及游戏热更/补丁通道。 | **0 个联机信号 -> 自动判定为 `offline`**（纯单机本地，零服务器要求）；**>= 1 个信号 -> 自动切入 `online`** 并输出精确的 `profile_detected_signals`。 |
+| **单机纯本地**（手动覆盖） | `--profile offline` | 强制启用纯单机本地模式（`profile_source: manual`） | 执行全部本地包体加固与发布卫生检查：剥离 `.pdb`/`.map`/内联源码映射与调试符号、高熵字面量密钥排查、包外独立签名密钥、每次构建随机种子、定向混淆/加密与免驱动 OS 文件锁，并标记单机包遗留的 `localhost`/`127.0.0.1`/staging 开发地址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。**严格遵守纯单机零服务器原则，绝不建议单机开发者自建服务器或把逻辑迁到服务端。** |
+| **联机 / 含服务端**（手动覆盖） | `--profile online` | 强制启用联机 / 含服务端模式（`profile_source: manual`） | 执行全部本地检查，并**额外**阻断非本机明文 `http://`/`ws://` 接口（`ONLINE_CLEARTEXT_ENDPOINT`）与 TLS 证书校验绕过（`ONLINE_INSECURE_TLS`），标记客户端误带管理/服务端密钥或 `.env` 文件（`ONLINE_CLIENT_AUTHORITY_RISK`），输出客户端与服务端权威边界清单。 |
+
+```shell
+# Go 原生单文件：启动 3 档模式切换的离线网页控制台，或通过 CLI 指定部署模式
+./grg ui
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+./grg godot scan "D:/Games/MyGodotGame" --profile auto
+./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative" --profile auto
+./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin" --profile auto
+```
+
+```powershell
+# 兼容 Python 工具链：plan / audit 同步支持 --profile auto|offline|online（别名 --mode）
+python -m steam_release_guard plan 'D:/Games/MyGame' --profile auto
+python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-v1' --profile offline
+python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-v1' --profile online
+```
+
+## 按需更新检查、离线补丁增量对比与热更通道识别
+
+工具严格坚持 **默认 100% 离线、零遥测、零偷跑联网**，并提供三层更新与补丁检测能力：
+
+1. **按需工具更新检查（`grg update-check`）**：启动 CLI、网页控制台或本地离线 stdio MCP 时绝不自动联网。仅当用户主动运行 `update-check` 或在 `grg ui` 顶栏主动点击 **「检查更新」** 按钮（点击前始终处于 `v0.8.5 · 离线` 状态）时，才查询 GitHub Releases API（5 秒超时，遵循 `HTTP_PROXY`/`HTTPS_PROXY`，支持 `--api-url` 本地测试覆盖），返回结构化 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` 与 `sha256sums_url`，绝不自动下载或静默替换本机可执行文件。
+2. **100% 离线补丁增量对比（`grg patch-check` + 第 14 个本地离线 stdio MCP 工具 `grg_patch_check`）**：按 SHA-256 将新补丁构建目录与上一版构建目录或封包/暂存/完整性清单 JSON 逐文件比对，精准输出新增/修改/删除文件清单、字节增量、`patch_detected` 与 `re_seal_required`，并直接阻断补丁中新混入的 `.pdb`、`.map`、`.env`、私钥文件或高熵字面量泄露（存在阻断项时退出码为 `2`）。该能力同时作为第 14 个工具 `grg_patch_check` 暴露给 **本地离线 stdio MCP**（共 12 个纯离线只读工具 + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具，响应超过 32 KiB 自动通过 `grg_read_chunk` 会话分页；MCP 全程 100% 离线，仅通过本机 stdio 通信，绝非远程服务）。
+3. **游戏热更与补丁通道自动识别（集成于 `--profile auto`）**：自动检测真实游戏热更/补丁信号（`project.manifest`、`version.manifest`、`hot-update`、`Addressables` 远程 catalog URL、`AssetBundle` 远程 URL、`PatchDownloader`、`SteamAutoUpdate` 与第三方更新器），输出 `update_channel_detected: true` 与匹配信号，并提示使用 HTTPS + Ed25519 补丁签名校验，防止单机或联机游戏的 DLC / 热更包被篡改劫持。
+
+```shell
+# Go 原生单文件：按需自检更新（默认 100% 离线，绝不静默联网）
+./grg update-check
+
+# Go 原生单文件：100% 离线补丁增量对比（支持旧构建目录或旧清单 JSON 作为基线）
+./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Builds/MyGame-v1.0"
+./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Trust/v1.0-manifest.json"
+
+# 启动 14 工具本地离线 stdio MCP（内置 grg_patch_check，纯本机标准输入输出通信）
+./grg mcp --lang bilingual
+```
+
+```powershell
+# 兼容 Python 工具链：按需更新检查、离线补丁增量对比与 14 工具本地离线 stdio MCP
+python -m steam_release_guard update-check --json
+python -m steam_release_guard patch-check 'D:/Builds/MyGame-v1.1' --baseline 'D:/Builds/MyGame-v1.0' --json
+python -m steam_release_guard patch-check 'D:/Builds/MyGame-v1.1' --baseline 'D:/Trust/v1.0-manifest.json' --json
+python -m steam_release_guard mcp --lang bilingual
+```
 
 ## 双击使用
 
