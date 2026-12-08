@@ -89,15 +89,20 @@ def _sort_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def scan_cocos(
     raw_project: str,
     raw_build: str | None = None,
-    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE,
+    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.AUTO,
 ) -> dict[str, Any]:
-    dep_prof = deployment_profile.parse_deployment_profile(profile)
+    req_prof = deployment_profile.parse_deployment_profile(profile)
     root = project_backup.safe_path(raw_project)
     if not root.is_dir():
         raise GuardError("Select an existing Cocos Creator project root directory.")
     assets_dir = root / "assets"
     if not assets_dir.is_dir():
         raise GuardError("Missing Cocos Creator assets/ directory.")
+    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
+    prof_res = deployment_profile.resolve_effective_profile(
+        req_prof, root, [assets_dir, root / "package.json"], broot_for_prof, _COCOS_SKIP
+    )
+    dep_prof = prof_res.active
 
     creator_ver = "unknown"
     ver_source = "not_found"
@@ -332,7 +337,6 @@ def scan_cocos(
             "source_maps": smaps, "inline_source_maps": inline_smaps, "hygiene_leaks": hygiene_leaks,
         }
 
-    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [assets_dir], broot_for_prof, _COCOS_SKIP):
         ev = pf.get("evidence") or []
         first = ev[0] if ev and isinstance(ev[0], dict) else {}
@@ -361,8 +365,7 @@ def scan_cocos(
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
-        "deployment_profile": dep_prof.value,
-        "profile_guidance": deployment_profile.profile_guidance(dep_prof),
+        **prof_res.fields(),
         "engine": "cocos-creator",
         "creator_version": creator_ver,
         "version_line": ver_line,
@@ -433,9 +436,9 @@ def _inspect_data_win(path: Path, rel: str) -> dict[str, Any]:
 def scan_gamemaker(
     raw_project: str,
     raw_build: str | None = None,
-    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE,
+    profile: str | deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.AUTO,
 ) -> dict[str, Any]:
-    dep_prof = deployment_profile.parse_deployment_profile(profile)
+    req_prof = deployment_profile.parse_deployment_profile(profile)
     cand = project_backup.safe_path(raw_project)
     if not cand.exists():
         raise GuardError("Select an existing GameMaker project directory or .yyp file.")
@@ -452,6 +455,10 @@ def scan_gamemaker(
         if len(yyps) > 1:
             raise GuardError("Multiple .yyp files found; pass the specific .yyp file path.")
         yyp_path = yyps[0]
+
+    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
+    prof_res = deployment_profile.resolve_effective_profile(req_prof, root, [root], broot_for_prof, _GM_SKIP)
+    dep_prof = prof_res.active
 
     raw_yyp = yyp_path.read_text(encoding="utf-8-sig")
     try:
@@ -581,7 +588,6 @@ def scan_gamemaker(
             "symbols": sorted(symbols), "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
         }
 
-    broot_for_prof = project_backup.safe_path(raw_build) if (raw_build and raw_build.strip()) else None
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [root], broot_for_prof, _GM_SKIP):
         ev = pf.get("evidence") or []
         first = ev[0] if ev and isinstance(ev[0], dict) else {}
@@ -598,8 +604,7 @@ def scan_gamemaker(
     out: dict[str, Any] = {
         "status": "BLOCKED" if blocked else "SCANNED",
         "automated_gate": "failed" if blocked else "passed_with_manual_review",
-        "deployment_profile": dep_prof.value,
-        "profile_guidance": deployment_profile.profile_guidance(dep_prof),
+        **prof_res.fields(),
         "engine": "gamemaker",
         "project_name": proj_name,
         "ide_version": ide_ver,

@@ -139,7 +139,7 @@
     border: none;
     background: transparent;
     color: var(--muted);
-    padding: 6px 13px;
+    padding: 5px 11px;
     border-radius: 6px;
     font-size: 13px;
     font-weight: 600;
@@ -147,7 +147,7 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     transition: background-color 160ms var(--ease), color 160ms var(--ease);
   }
   .profile-seg button .dot {
@@ -157,8 +157,15 @@
     background: var(--muted);
     flex-shrink: 0;
   }
-  .profile-seg button[aria-pressed="true"] {
-    background: rgba(56, 189, 248, 0.16);
+  .profile-seg button[data-profile="auto"][aria-pressed="true"] {
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--fg);
+  }
+  .profile-seg button[data-profile="auto"][aria-pressed="true"] .dot {
+    background: var(--accent);
+  }
+  .profile-seg button[data-profile="offline"][aria-pressed="true"] {
+    background: rgba(52, 211, 153, 0.16);
     color: var(--fg);
   }
   .profile-seg button[data-profile="offline"][aria-pressed="true"] .dot {
@@ -166,6 +173,7 @@
   }
   .profile-seg button[data-profile="online"][aria-pressed="true"] {
     background: rgba(245, 158, 11, 0.16);
+    color: var(--fg);
   }
   .profile-seg button[data-profile="online"][aria-pressed="true"] .dot {
     background: var(--warn);
@@ -177,10 +185,14 @@
     gap: 12px;
     padding: 9px 14px;
     border-radius: 8px;
-    background: rgba(52, 211, 153, 0.08);
-    border: 1px solid rgba(52, 211, 153, 0.28);
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.30);
     font-size: 13px;
     line-height: 1.4;
+  }
+  .profile-banner.is-offline {
+    background: rgba(52, 211, 153, 0.08);
+    border-color: rgba(52, 211, 153, 0.28);
   }
   .profile-banner.is-online {
     background: rgba(245, 158, 11, 0.09);
@@ -203,14 +215,34 @@
     font-size: 12px;
     font-weight: 700;
     font-family: var(--font-mono);
-    background: var(--ok-bg);
-    color: var(--ok);
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
     white-space: nowrap;
     flex-shrink: 0;
+  }
+  .profile-banner.is-offline .profile-pill {
+    background: var(--ok-bg);
+    color: var(--ok);
   }
   .profile-banner.is-online .profile-pill {
     background: var(--warn-bg);
     color: var(--warn);
+  }
+  .signal-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .signal-chip {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: rgba(245, 158, 11, 0.14);
+    color: var(--warn);
+    border: 1px solid rgba(245, 158, 11, 0.28);
   }
 
   /* Two-column studio workspace */
@@ -630,11 +662,14 @@
     </div>
     <div class="top-right">
       <div class="profile-seg" role="group" aria-label="Deployment profile">
-        <button id="prof-offline" data-profile="offline" type="button" aria-pressed="true" onclick="setProfile('offline')">
-          <span class="dot"></span><span data-i18n="prof_offline_btn">单机纯本地游戏</span>
+        <button id="prof-auto" data-profile="auto" type="button" aria-pressed="true" onclick="setProfile('auto')">
+          <span class="dot"></span><span data-i18n="prof_auto_btn">一键自动识别</span>
+        </button>
+        <button id="prof-offline" data-profile="offline" type="button" aria-pressed="false" onclick="setProfile('offline')">
+          <span class="dot"></span><span data-i18n="prof_offline_btn">单机纯本地</span>
         </button>
         <button id="prof-online" data-profile="online" type="button" aria-pressed="false" onclick="setProfile('online')">
-          <span class="dot"></span><span data-i18n="prof_online_btn">联机 / 含服务端游戏</span>
+          <span class="dot"></span><span data-i18n="prof_online_btn">联机 / 含服务端</span>
         </button>
       </div>
       <span class="loopback-note" data-i18n="loopback">127.0.0.1 离线运行</span>
@@ -692,7 +727,7 @@
           <div id="profile-banner-title" class="profile-banner-title"></div>
           <p id="profile-banner-desc" class="profile-banner-desc"></p>
         </div>
-        <span id="profile-pill" class="profile-pill">--profile offline</span>
+        <span id="profile-pill" class="profile-pill">--profile auto</span>
       </section>
 
       <section class="form-area">
@@ -755,7 +790,7 @@
 <script>
 const TOKEN = "{{TOKEN}}";
 let lang = "zh";
-let deploymentProfile = "offline";
+let deploymentProfile = "auto";
 let activeTab = "audit";
 let activeTool = "grg_audit";
 let resultView = "summary";
@@ -766,12 +801,20 @@ const PROFILE_AWARE_TOOLS = new Set(["grg_audit", "grg_plan", "grg_godot_scan", 
 const I18N = {
   zh: {
     loopback: "127.0.0.1 离线运行",
-    prof_offline_btn: "单机纯本地游戏",
-    prof_online_btn: "联机 / 含服务端游戏",
-    prof_offline_title: "当前模式：单机纯本地游戏（默认，零服务器）",
+    prof_auto_btn: "一键自动识别",
+    prof_offline_btn: "单机纯本地",
+    prof_online_btn: "联机 / 含服务端",
+    prof_auto_title: "当前模式：一键自动识别（默认）",
+    prof_auto_desc: "只读快速扫描工程与产物中的联机/服务端信号：0 个信号自动判为单机纯本地（零服务器），检出信号自动切为联机/含服务端（加检 TLS、明文接口与边界），随时可手动覆盖。",
+    prof_offline_title: "当前模式：单机纯本地（手动指定，零服务器）",
     prof_offline_desc: "专注本地成品加固与防泄漏：剥离 .pdb/.map/内联源码映射与高熵密钥，保护签名密钥在包外，拦截遗留 localhost/staging 调试地址，无需搭建游戏服务器。",
-    prof_online_title: "当前模式：联机 / 含服务端游戏（客户端 + 服务端边界）",
+    prof_online_title: "当前模式：联机 / 含服务端（手动指定，客户端 + 服务端边界）",
     prof_online_desc: "在全部本地加固检查基础上，额外阻断非本机明文 http:///ws:// 接口与 TLS 证书校验绕过，排查客户端误带管理/服务端密钥及 .env，并输出客户端与服务端权威边界清单。",
+    auto_resolved_offline: "自动识别 -> 单机纯本地（0 个联机/服务端信号）",
+    auto_resolved_online: "自动识别 -> 联机 / 含服务端",
+    manual_resolved_offline: "手动指定 -> 单机纯本地（零服务器）",
+    manual_resolved_online: "手动指定 -> 联机 / 含服务端",
+    signals_label: "检出联机信号",
     nav_audit: "发布检查",
     nav_audit_d: "适配预览、发布审计、源码扫描",
     nav_godot: "Godot 4.x 扫描",
@@ -815,12 +858,20 @@ const I18N = {
   },
   en: {
     loopback: "127.0.0.1 offline",
+    prof_auto_btn: "Auto Detect",
     prof_offline_btn: "Single-Player / Offline",
     prof_online_btn: "Multiplayer / With Server",
-    prof_offline_title: "Active Mode: Single-Player / Offline (Default, Zero Server)",
+    prof_auto_title: "Active Mode: Auto Detect (Default, One-Click)",
+    prof_auto_desc: "Fast read-only scan for multiplayer/server signals: 0 signals resolve to Single-Player / Offline (zero server), >=1 signal resolves to Multiplayer / With Server (adds TLS & boundary checks). Override manually anytime.",
+    prof_offline_title: "Active Mode: Single-Player / Offline (Manual, Zero Server)",
     prof_offline_desc: "Focused on pure local build hardening: strips .pdb/.map/inline source maps and high-entropy leaks, keeps signing keys outside the package, and flags leftover localhost or staging URLs with zero server required.",
-    prof_online_title: "Active Mode: Multiplayer / With Server (Client + Server Boundary)",
+    prof_online_title: "Active Mode: Multiplayer / With Server (Manual, Client + Server Boundary)",
     prof_online_desc: "Runs all local build checks plus blocks non-localhost cleartext http:///ws:// endpoints and TLS verification bypasses, flags client-embedded admin or service keys and .env files, and outputs a Client vs Server Boundary Checklist.",
+    auto_resolved_offline: "Auto -> Single-Player / Offline (0 server signals)",
+    auto_resolved_online: "Auto -> Multiplayer / With Server",
+    manual_resolved_offline: "Manual -> Single-Player / Offline (Zero Server)",
+    manual_resolved_online: "Manual -> Multiplayer / With Server",
+    signals_label: "Detected signals",
     nav_audit: "Release Audit",
     nav_audit_d: "Plan preview, audit, static scan",
     nav_godot: "Godot 4.x Scan",
@@ -962,7 +1013,8 @@ function setLang(next) {
 }
 
 function setProfile(next) {
-  deploymentProfile = next === "online" ? "online" : "offline";
+  deploymentProfile = (next === "online" || next === "offline") ? next : "auto";
+  document.getElementById("prof-auto").setAttribute("aria-pressed", String(deploymentProfile === "auto"));
   document.getElementById("prof-offline").setAttribute("aria-pressed", String(deploymentProfile === "offline"));
   document.getElementById("prof-online").setAttribute("aria-pressed", String(deploymentProfile === "online"));
   renderProfileBanner();
@@ -970,10 +1022,29 @@ function setProfile(next) {
 
 function renderProfileBanner() {
   const banner = document.getElementById("profile-banner");
-  const isOnline = deploymentProfile === "online";
-  banner.classList.toggle("is-online", isOnline);
-  document.getElementById("profile-banner-title").textContent = t(isOnline ? "prof_online_title" : "prof_offline_title");
-  document.getElementById("profile-banner-desc").textContent = t(isOnline ? "prof_online_desc" : "prof_offline_desc");
+  const lp = lastResult && lastResult.payload && lastResult.payload.deployment_profile ? lastResult.payload : null;
+  const isAutoRun = deploymentProfile === "auto" && lp && lp.profile_source === "auto";
+  const effective = isAutoRun ? lp.deployment_profile : deploymentProfile;
+  banner.classList.toggle("is-online", effective === "online");
+  banner.classList.toggle("is-offline", effective === "offline");
+  if (isAutoRun) {
+    const sigs = Array.isArray(lp.profile_detected_signals) ? lp.profile_detected_signals : [];
+    if (lp.deployment_profile === "online") {
+      const sigSummary = sigs.length ? " (" + sigs.length + " " + (lang === "zh" ? "个联机信号" : "detected signals") + ")" : "";
+      document.getElementById("profile-banner-title").textContent = t("auto_resolved_online") + sigSummary;
+      document.getElementById("profile-banner-desc").textContent = sigs.length ? (t("signals_label") + ": " + sigs.slice(0, 4).join(" | ")) : t("prof_online_desc");
+      document.getElementById("profile-pill").textContent = "auto -> online";
+    } else {
+      document.getElementById("profile-banner-title").textContent = t("auto_resolved_offline");
+      document.getElementById("profile-banner-desc").textContent = t("prof_offline_desc");
+      document.getElementById("profile-pill").textContent = "auto -> offline";
+    }
+    return;
+  }
+  const titleKey = deploymentProfile === "online" ? "prof_online_title" : (deploymentProfile === "offline" ? "prof_offline_title" : "prof_auto_title");
+  const descKey = deploymentProfile === "online" ? "prof_online_desc" : (deploymentProfile === "offline" ? "prof_offline_desc" : "prof_auto_desc");
+  document.getElementById("profile-banner-title").textContent = t(titleKey);
+  document.getElementById("profile-banner-desc").textContent = t(descKey);
   document.getElementById("profile-pill").textContent = "--profile " + deploymentProfile;
 }
 
@@ -1098,10 +1169,23 @@ function renderSummaryHTML(tool, p) {
   }
 
   if (p.deployment_profile) {
-    const g = p.profile_guidance || {};
-    const label = lang === "zh" ? (g.label_zh || p.deployment_profile) : (g.label_en || p.deployment_profile);
+    const src = p.profile_source || "manual";
+    const sigs = Array.isArray(p.profile_detected_signals) ? p.profile_detected_signals : [];
     const pillCls = p.deployment_profile === "online" ? "warn" : "ok";
-    parts.push(`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">--profile ${escapeHtml(p.deployment_profile)}</span><strong>${escapeHtml(label)}</strong></div>`);
+    const pillText = src === "auto" ? ("auto -> " + p.deployment_profile) : ("--profile " + p.deployment_profile);
+    let headline = "";
+    if (src === "auto") {
+      headline = p.deployment_profile === "online"
+        ? (t("auto_resolved_online") + (sigs.length ? " (" + sigs.length + " " + (lang === "zh" ? "个信号" : "signals") + ")" : ""))
+        : t("auto_resolved_offline");
+    } else {
+      headline = p.deployment_profile === "online" ? t("manual_resolved_online") : t("manual_resolved_offline");
+    }
+    let sigHtml = "";
+    if (sigs.length) {
+      sigHtml = `<div class="signal-chips">${sigs.map(s => `<span class="signal-chip">${escapeHtml(s)}</span>`).join("")}</div>`;
+    }
+    parts.push(`<div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${pillCls}">${escapeHtml(pillText)}</span><strong>${escapeHtml(headline)}</strong></div>${sigHtml}</div>`);
   }
 
   // Godot scan summary
@@ -1196,6 +1280,7 @@ function renderResult(entry) {
 
   document.getElementById("summary-box").innerHTML = renderSummaryHTML(entry.tool, entry.payload);
   document.getElementById("raw-pre").textContent = JSON.stringify(entry.payload, null, 2);
+  renderProfileBanner();
 }
 
 function renderHistory() {
@@ -1283,7 +1368,7 @@ async function copyJSON() {
     const ql = q.get("lang");
     if (ql === "en" || ql === "zh") lang = ql;
     const qp = q.get("profile");
-    if (qp === "online" || qp === "offline") deploymentProfile = qp;
+    if (qp === "auto" || qp === "online" || qp === "offline") deploymentProfile = qp;
   } catch (_) {}
   setProfile(deploymentProfile);
   setLang(lang);

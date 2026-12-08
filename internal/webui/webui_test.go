@@ -39,9 +39,9 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	if !strings.Contains(html, guard.Version) || !strings.Contains(html, token) {
 		t.Fatalf("rendered HTML missing version or CSRF token")
 	}
-	if !strings.Contains(html, `id="prof-offline"`) || !strings.Contains(html, `id="prof-online"`) ||
-		!strings.Contains(html, "Single-Player / Offline") || !strings.Contains(html, "Multiplayer / With Server") {
-		t.Fatalf("rendered HTML missing deployment profile switcher controls")
+	if !strings.Contains(html, `id="prof-auto"`) || !strings.Contains(html, `id="prof-offline"`) || !strings.Contains(html, `id="prof-online"`) ||
+		!strings.Contains(html, "Auto Detect") || !strings.Contains(html, "Single-Player / Offline") || !strings.Contains(html, "Multiplayer / With Server") {
+		t.Fatalf("rendered HTML missing 3-way deployment profile switcher controls")
 	}
 
 	// Verify loopback-only enforcement on ServeWithAddr

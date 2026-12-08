@@ -31,20 +31,23 @@
 **각 라인은 단독 또는 조합하여 사용할 수 있습니다.** AI Skill과 단일 바이너리 `grg`(CLI / 오프라인 Web UI / MCP)는 Python이 필요 없으며, 호환 레거시 Python 툴킷은 Python 3.10+가 필요합니다.
 
 <a id="deployment-profiles"></a>
-## 싱글플레이어 오프라인 (`--profile offline`, 기본값) vs 멀티플레이어 서버 연동 (`--profile online`)
+## v0.8.3 신규 기능: 원클릭 자동 감지(`--profile auto`, 기본값) + 오프라인(`--profile offline`) / 온라인(`--profile online`) 수동 전환
 
-Game Release Guard는 Go CLI, Python CLI, 오프라인 Web UI(`grg ui` 모드 전환기), 그리고 로컬 오프라인 stdio MCP(`profile` 매개변수) 전반에서 **순수 싱글플레이어 로컬 게임**과 **서버 기반 멀티플레이어 게임**을 명확히 구분합니다.
+Game Release Guard는 Go CLI, Python CLI, 오프라인 Web UI(`grg ui` 3단 모드 바) 및 13개 도구 로컬 오프라인 stdio MCP 전반에서 **`--profile auto` 원클릭 자동 감지**를 기본으로 제공하며 언제든 수동으로 전환할 수 있습니다.
 
-| 배포 프로파일 | 플래그 (별칭 `--mode`) | 대상 게임 구조 | 검사 및 가이드 초점 |
+| 배포 프로필 | 플래그(별칭 `--mode`) | 판별 방식 및 대상 아키텍처 | 검사 및 가이드 초점 |
 |---|---|---|---|
-| **싱글플레이어 / 오프라인** *(기본값)* | `--profile offline` | 100% 로컬 싱글플레이어 게임 (게임 서버 불필요) | 순수 로컬 빌드 강화: `.pdb`/`.map`/인라인 소스맵 제거, 고엔트로피 비밀 검사, 서명 키 패키지 외부 보관, 빌드별 랜덤 시드, 선별적 난독화/암호화 및 무드라이버 OS 파일 잠금. 잔존 `localhost`/`127.0.0.1`/staging 개발 URL(`OFFLINE_LEFTOVER_DEV_ENDPOINT`)을 표시하며 싱글플레이어 개발자에게 서버 구축을 요구하지 않습니다. |
-| **멀티플레이어 / 서버 포함** | `--profile online` | 온라인, 협동, 라이브 서비스 또는 백엔드 연동 게임 | 모든 로컬 검사에 더해 비-localhost 평문 `http://`/`ws://` 엔드포인트(`ONLINE_CLEARTEXT_ENDPOINT`)와 TLS 검증 우회(`ONLINE_INSECURE_TLS`)를 차단하고, 클라이언트에 포함된 관리자/서비스 키 및 `.env`(`ONLINE_CLIENT_AUTHORITY_RISK`)를 표시하며 **클라이언트 vs 서버 권한 경계 체크리스트**를 제공합니다. |
+| **자동 감지** *(기본값)* | `--profile auto` | 읽기 전용으로 네트워크 SDK(`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket` 등)와 비-localhost API/로그인/매치메이킹 엔드포인트를 감지(`w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org` 등 문서 URL 제외). | **신호 0개 -> `offline`**(서버 불필요 싱글플레이); **1개 이상 -> `online`**(멀티플레이)으로 자동 전환하고 정확한 `profile_detected_signals`를 보고합니다. |
+| **싱글플레이 / 오프라인** *(수동)* | `--profile offline` | 100% 로컬 싱글플레이 게임(게임 서버 불필요) | `.pdb`/`.map`/인라인 소스맵 제거, 고엔트로피 시크릿 점검, 패키지 외부 서명 키 보관, 드라이버 없는 OS 파일 잠금, 잔여 `localhost`/staging URL 점검(`OFFLINE_LEFTOVER_DEV_ENDPOINT`). 싱글플레이 개발자에게 서버 이전을 강요하지 않습니다. |
+| **멀티플레이 / 서버 포함** *(수동)* | `--profile online` | 온라인, 협동, 라이브 서비스 게임 | 모든 로컬 검사에 더해 비-localhost 평문 `http://`/`ws://`(`ONLINE_CLEARTEXT_ENDPOINT`) 및 TLS 검증 우회(`ONLINE_INSECURE_TLS`)를 차단하고, 클라이언트 내 관리자 키/`.env`(`ONLINE_CLIENT_AUTHORITY_RISK`)와 **클라이언트 vs 서버 권한 경계 체크리스트**를 출력합니다. |
 
 ```shell
-# 기본 순수 싱글플레이어 오프라인 감사 (서버 불필요):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# 원클릭 자동 감지(기본 --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# 명시적 멀티플레이어 / 서버 포함 감사 (TLS, 평문 통신, 서버 경계 검사 추가):
+# 언제든 수동으로 프로필 지정:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

@@ -31,20 +31,23 @@
 **各ラインは単体でも組み合わせても利用可能です。** AI Skill と単一バイナリ `grg`（CLI / オフライン Web UI / MCP）は Python 不要、互換レガシー Python ツールキットは Python 3.10+ が必要です。
 
 <a id="deployment-profiles"></a>
-## シングルプレイヤー・オフライン（`--profile offline`・既定） vs マルチプレイヤー・サーバー連携（`--profile online`）
+## v0.8.3 新機能：ワンクリック自動判定（`--profile auto`・既定）+ オフライン（`--profile offline`） / オンライン（`--profile online`）手動切替
 
-Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui` モード切替）およびローカル・オフライン stdio MCP（`profile` 引数）全体で、**完全ローカル単体ゲーム**と**サーバー連携マルチプレイヤーゲーム**を明確に分離します。
+Game Release Guard は Go CLI、Python CLI、オフライン Web UI（`grg ui` 3モード切替バー）、および 13ツール搭載ローカル・オフライン stdio MCP 全体で **`--profile auto` ワンクリック自動判定**を既定とし、手動上書きにも対応します。
 
-| デプロイプロファイル | フラグ（別名 `--mode`） | 対象ゲーム構成 | 検査とガイダンスの焦点 |
+| デプロイプロファイル | フラグ（別名 `--mode`） | 判定ロジックと対象構成 | 検査とガイダンスの焦点 |
 |---|---|---|---|
-| **シングルプレイヤー / オフライン** *（既定）* | `--profile offline` | 100% ローカル単体ゲーム（サーバー不要） | ローカルビルド保護に特化：`.pdb`/`.map`/インラインソースマップ除去、高エントロピー機密検査、署名鍵のパッケージ外保管、ビルドごとのランダムシード、対象を絞った難読化／暗号化、ドライバー不要の OS ファイルロック。単体ビルドに残存する `localhost`/`127.0.0.1`/staging URL（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）も検出し、単体開発者にサーバー構築を要求しません。 |
-| **マルチプレイヤー / サーバー連携** | `--profile online` | オンライン、協力プレイ、ライブサービス、バックエンド連携ゲーム | 全ローカル検査に加え、非 localhost の平文 `http://`/`ws://` 通信（`ONLINE_CLEARTEXT_ENDPOINT`）と TLS 証明書検証バイパス（`ONLINE_INSECURE_TLS`）をブロックし、クライアント混入の管理鍵や `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`）を検出し、**クライアント vs サーバー権限境界チェックリスト**を出力します。 |
+| **自動判定** *（既定）* | `--profile auto` | 読み取り専用でネットワーク SDK（`Mirror`、`FishNet`、`Photon`、`Unity.Netcode`、`Nakama`、`PlayFab`、`ENetMultiplayerPeer`、`OnlineSubsystem`、`WebSocket` 等）や非 localhost の API/ログイン/マッチメイキング URL を検出（`w3.org`、`github.com`、`unity3d.com`、`godotengine.org`、`cocos.com`、`apache.org`、`opensource.org` 等のドキュメント URL は除外）。 | **0 件 -> `offline`**（サーバー不要の単体ローカル）；**1 件以上 -> `online`**（マルチプレイヤー）へ自動切替し、`profile_detected_signals` を記録。 |
+| **シングルプレイヤー / オフライン** *（手動）* | `--profile offline` | 100% ローカル単体ゲーム（サーバー不要） | `.pdb`/`.map`/インラインソースマップ除去、高エントロピー機密検査、署名鍵のパッケージ外保管、ドライバー不要 OS ファイルロック、残存 `localhost`/staging URL 検出（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。単体ゲームにサーバー構築を要求しません。 |
+| **マルチプレイヤー / サーバー連携** *（手動）* | `--profile online` | オンライン、協力プレイ、ライブサービスゲーム | 全ローカル検査に加え、非 localhost 平文 `http://`/`ws://`（`ONLINE_CLEARTEXT_ENDPOINT`）と TLS 検証バイパス（`ONLINE_INSECURE_TLS`）をブロックし、クライアント混入の管理鍵や `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`）および**クライアント vs サーバー権限境界チェックリスト**を出力します。 |
 
 ```shell
-# 既定の完全シングルプレイヤー・オフライン監査（サーバー不要）:
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# ワンクリック自動判定（既定 --profile auto）：
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# 明示的なマルチプレイヤー／サーバー連携監査（TLS・平文通信・権限境界を追加）:
+# いつでも手動でモードを上書き可能：
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

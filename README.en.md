@@ -6,7 +6,7 @@
 
 **Stop 10-second one-click unpacking and reverse engineering before you ship on Steam.**
 
-A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 13-tool local offline stdio MCP for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. Defaults to **100% single-player offline builds (zero game server required)**, with optional `--profile online` for multiplayer client-server boundary checks. Zero runtime injection, zero game bloat.
+A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 13-tool local offline stdio MCP for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. Features **v0.8.3 One-Click Auto-Detect (`--profile auto`, default)** that automatically separates **Single-Player / Offline builds (zero game server required)** from **Multiplayer / With Server builds**, with instant manual override (`--profile offline` / `--profile online`). Zero runtime injection, zero game bloat.
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Binary Size](https://img.shields.io/badge/Size-7--8%20MB%20Offline-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
@@ -24,7 +24,7 @@ A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 13-t
 
 </div>
 
-[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [Offline vs Online Modes](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
+[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [Auto-Detect: Offline vs Online](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
 
 ---
 
@@ -51,37 +51,40 @@ Most indie builds ship completely exposed. Anyone with a free unpacker can dump 
 - **Zero game bloat**: No heavy third-party runtime SDKs bundled into your shipping game.
 - **Honest security boundary**: No client-side tool can guarantee unbreakable protection against a dedicated human reverse engineer. `grg` is designed to eliminate low-effort leaks and break automated 10-second unpacking tools before launch day.
 
+<a id="deployment-profiles"></a>
+## New in v0.8.3: One-Click Auto-Detect (`--profile auto`, Default) + Offline vs Online Override
+
+No manual setup needed to distinguish **pure single-player local games** from **multiplayer / server-backed games**. Across the Go CLI, Python CLI, offline Web UI (`grg ui` 3-way top bar), and 13-tool local offline stdio MCP, `grg` defaults to **`--profile auto`** (fast read-only signal detection) while keeping manual overrides one click or flag away:
+
+| Mode | Flag (Alias `--mode`) | How It Resolves | Checks & Guidance Focus |
+|---|---|---|---|
+| **Auto Detect** *(Default)* | `--profile auto` | Fast read-only scan for networking SDKs (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `SteamNetworkingSockets`, `EpicOnlineServices`, `ENetMultiplayerPeer`, `WebSocketPeer`, `MultiplayerPeer`, `OnlineSubsystem`, `SocketIO`, `DedicatedServer`, `WebSocket`) & non-localhost API/login/matchmaking/hot-update endpoints (ignoring benign schema/license/doc URLs like `w3.org`, `schemas.microsoft.com`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org`). | **0 signals -> `offline`** (`Single-Player / Offline`, zero server needed). **>= 1 signal -> `online`** (`Multiplayer / With Server`) and reports exact `profile_detected_signals` (up to 8 `file: signal` items). |
+| **Single-Player / Offline** *(Manual)* | `--profile offline` | Forces pure single-player local profile (`profile_source: manual`) | Full local build hardening: strips `.pdb`/`.map`/inline source maps/debug symbols, screens high-entropy leaks, keeps signing keys outside the package, uses per-build random seeds, targeted obfuscation/encryption, and driverless OS file locks; flags leftover `localhost`/`127.0.0.1`/staging URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Never tells single-player developers to move logic to a server. |
+| **Multiplayer / With Server** *(Manual)* | `--profile online` | Forces multiplayer / server-backed profile (`profile_source: manual`) | Runs all local build checks **plus** blocks non-localhost cleartext `http://`/`ws://` endpoints (`ONLINE_CLEARTEXT_ENDPOINT`) and TLS certificate verification bypasses (`ONLINE_INSECURE_TLS`), flags client-embedded admin/service-role keys or server `.env` files (`ONLINE_CLIENT_AUTHORITY_RISK`), and emits a **Client vs Server Boundary Checklist**. |
+
+```shell
+# One-click auto-detect (default --profile auto: 0 server signals -> offline; >=1 signal -> online):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
+
+# Manual overrides anytime across all engines:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative" --profile auto
+./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin" --profile auto
+./grg godot scan "D:/Games/MyGodotGame" --profile auto
+```
+
 ## Core capabilities (Three Delivery Lines)
 
 | Delivery line / Feature | What it provides |
 |---|---|
 | **1. Engine Release Toolkit (Zero-Python `grg` + Legacy Python CLI/GUI)** | Unity 6 & Unreal 5 backups, restore, config adaptation, symbol staging, audits and rollback; **Godot 4.6.3 / 4.7.2 native protection** (`grg godot scan/plan/build/verify/launch/pck-inspect`: GDMaim 0.4.0 symbol obfuscation, PCK v3/v4, external versioned Ed25519 signing/verification and handle-locked verify-then-launch; legacy Python retains custom 3D AES-256 template compilation and the 57 KB C launcher). |
 | **2. Bilingual Five-Engine Standalone AI Skill** | Single-folder [Skill ZIP](downloads/game-release-guard-skill.zip) (17 files, no Python, full `SKILL.md` / `SKILL.en.md` + bilingual guides for all 5 engines) covering multilingual secure development, read-only review, and authorized hardening. |
-| **3. Zero-Dependency Local Offline stdio MCP (13 Tools)** | Native `grg mcp [--lang bilingual\|zh\|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` both at 13 tools & `0.8.3`, running strictly over local offline stdio (never a remote server), defaulting to EN/ZH bilingual tool descriptions (11 read-only tools with optional `profile: "offline"\|"online"`, a 32 KiB inline budget, and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
+| **3. Zero-Dependency Local Offline stdio MCP (13 Tools)** | Native `grg mcp [--lang bilingual\|zh\|en]` (zero Python) and compatible `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` both at 13 tools & `0.8.3`, running strictly over local offline stdio (never a remote server), defaulting to EN/ZH bilingual tool descriptions (11 read-only tools with optional `profile: "auto"\|"offline"\|"online"`, default `"auto"`, a 32 KiB inline budget, and `grg_read_chunk` LRU session pagination + 2 double-gated `dry_run=false` + `confirm=true` write tools). |
 | **Cocos Creator & GameMaker Native Read-Only Audit + Skills** | Native `grg cocos scan` / `grg gamemaker scan` and MCP `grg_cocos_scan` / `grg_gamemaker_scan` (Creator version, `cc/env`, `script-backup` leaks, Native JSC/Web boundary, `.yyp`, `Included Files`, and `data.win` IFF VM/YYC checks) plus AI Skill guidance; no local automated encryptor. |
 
 **Use any line standalone or together.** The AI Skill and single-binary `grg` (CLI / offline Web UI / local offline stdio MCP) require zero Python; the compatible legacy Python toolkit requires Python 3.10+.
-
-<a id="deployment-profiles"></a>
-## Single-Player Offline (`--profile offline`, Default) vs Multiplayer With Server (`--profile online`)
-
-Game Release Guard explicitly separates **pure single-player local games** from **multiplayer / server-backed games** across the Go CLI, Python CLI, offline Web UI (`grg ui` mode switcher), and local offline stdio MCP (`profile` argument):
-
-| Deployment Profile | Flag (Alias `--mode`) | Target Game Architecture | Checks & Guidance Focus |
-|---|---|---|---|
-| **Single-Player / Offline** *(Default)* | `--profile offline` | 100% local single-player game (zero game server required) | Full local build hardening: strips `.pdb`/`.map`/inline source maps/debug symbols, screens high-entropy leaks, keeps signing keys outside the package, uses per-build random seeds, targeted obfuscation/encryption, and driverless OS file locks; flags leftover `localhost`/`127.0.0.1`/staging URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Never tells single-player developers to move logic to a server. |
-| **Multiplayer / With Server** | `--profile online` | Online, co-op, live-service, or backend-connected game | Runs all local build checks **plus** blocks non-localhost cleartext `http://`/`ws://` endpoints (`ONLINE_CLEARTEXT_ENDPOINT`) and TLS certificate verification bypasses (`ONLINE_INSECURE_TLS`), flags client-embedded admin/service-role keys or server `.env` files (`ONLINE_CLIENT_AUTHORITY_RISK`), and emits a **Client vs Server Boundary Checklist**. |
-
-```shell
-# Default pure single-player local audit (zero server required):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
-
-# Explicit multiplayer / server-backed audit (adds TLS, cleartext & server-boundary rules):
-./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
-./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative" --profile online
-./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin" --profile online
-./grg godot scan "D:/Games/MyGodotGame" --profile online
-```
 
 <a id="anti-re"></a>
 ## How We Defend Against Reverse Engineering
@@ -154,7 +157,7 @@ python -m steam_release_guard advanced --help
 
 Replace `BACKUP_ID` with the directory name returned by the backup operation. Restore targets must not exist. The three staging directories must not overlap; release/private-symbol destinations must be new or empty. `audit` **writes HTML/JSON reports**, even with `--json`; a default read-only AI review should not run it automatically. Build scripts are generated, not executed. Existing CLI, GUI, reports and rollback entry points remain available.
 
-[Unity](workflows/unity-release.md) · [Unreal](workflows/unreal-release.md) · [Package inspection](workflows/security-audit.md) · [Rollback and cleanup](workflows/rollback.md) — detailed workflows are currently in Chinese.
+[Unity](workflows/unity-release.md) · [Unreal](workflows/unreal-release.md) · [Package inspection](workflows/security-audit.md) · [Rollback and cleanup](workflows/rollback.md) (detailed workflows are currently in Chinese).
 </details>
 
 <a id="ai-skill"></a>
@@ -230,7 +233,7 @@ Or add `grg` to your MCP client configuration (for example, `claude_desktop_conf
 ```
 
 - **Protocol**: Standard JSON-RPC 2.0 over local offline stdio (supports both newline-delimited `jsonl` and `Content-Length` framing, MCP `2024-11-05` & `2025-03-26`, `2025-03-26` JSON-RPC batching, and top-level JSON-RPC protocol error `-32602` for unknown tools).
-- **13 local tools**: 11 read-only tools (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_backup_verify`, `grg_read_chunk`) + 2 consent-gated write tools (`grg_backup`, `grg_stage`, defaulting to `dry_run=true` and requiring both `dry_run=false` and `confirm=true` before writing). Read-only scan/plan/audit tools (`grg_plan`, `grg_audit`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`) accept optional `profile: "offline"|"online"` (default `"offline"`).
+- **13 local tools**: 11 read-only tools (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_backup_verify`, `grg_read_chunk`) + 2 consent-gated write tools (`grg_backup`, `grg_stage`, defaulting to `dry_run=true` and requiring both `dry_run=false` and `confirm=true` before writing). Read-only scan/plan/audit tools (`grg_plan`, `grg_audit`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`) accept optional `profile: "auto"|"offline"|"online"` (default `"auto"`).
 - **Context-safe paging & read-only lock scope**: None of the 11 read-only tools modify inspected project/build files or create HTML/JSON report files. Responses larger than 32 KiB automatically page through `grg_read_chunk` so large project scans never overflow client context windows. To prevent dirty reads during concurrent writes, `grg_audit` acquires the 0-byte host cooperative lock file `writer.lock` inside `SRG_LOCK_DIRECTORY` (default `<temp>/steam-release-guard-locks`) on first use.
 - **Safety boundary**: 100% local offline stdio only, never listens on a network port, never triggers engine builds, never prints keys, and never edits global client configs automatically.
 
@@ -295,7 +298,7 @@ Advanced operations require explicit `advanced` commands; the GUI's basic adapta
 
 **Configuration ≠ build artifacts ≠ runtime behavior.** Exit code 0, a file extension, Shipping, IL2CPP, compression or index encryption is not proof against cracking. `REVIEW` / `NOT_VERIFIED` never become PASS. `RECORDED_PASS` only associates a declaration with evidence files; it is not independent runtime acceptance.
 
-- **Single-player offline default vs multiplayer online boundary**: `grg` defaults to **100% offline single-player builds (no game server required)**, focusing on local build hygiene, external signing keys, targeted obfuscation/encryption, and driverless OS file locks rather than asking single-player developers to build a server. When you explicitly select `--profile online` for a multiplayer or server-backed game, `grg` enables client-server boundary and transport TLS checks (important multiplayer transactions, rewards, permissions, and settlement belong on your trusted server). This toolkit is not anti-cheat, an asset encryption shell, or a piracy guarantee.
+- **One-click auto-detect & offline vs online boundary**: `grg` defaults to `--profile auto`, automatically resolving projects with zero multiplayer/server signals to **100% offline single-player builds (no game server required)**, focusing on local build hygiene, external signing keys, targeted obfuscation/encryption, and driverless OS file locks rather than asking single-player developers to build a server. When multiplayer/server signals are auto-detected or when you pass `--profile online`, `grg` enables client-server boundary and transport TLS checks (important multiplayer transactions, rewards, permissions, and settlement belong on your trusted server). You can override manually with `--profile offline` or `--profile online` at any time. This toolkit is not anti-cheat, an asset encryption shell, or a piracy guarantee.
 - Local operations do not upload projects. Review cloud AI data handling and third-party engine/plugin behavior separately. The Skill is not offline isolation or a permission sandbox.
 - **Steam DRM is an explicit exception**: `scripts/Invoke-SteamDrm.ps1` uploads the EXE to Valve and requires explicit authorization plus `-AcknowledgeExecutableUpload`. It preserves the original EXE and does not upload a depot or publish a game. Online/offline behavior and a fresh test-branch installation still need testing.
 - Keep backups, logs, reports, mappings, symbols and Crypto.json private and outside the depot. Backups are not encrypted at rest. Reports omit key values, but paths can also be confidential.

@@ -1,4 +1,4 @@
-"""Unit tests for DeploymentProfile (offline single-player default vs online multiplayer)."""
+"""Unit tests for DeploymentProfile (one-click auto-detect default + offline/online manual override)."""
 from __future__ import annotations
 
 import contextlib
@@ -14,7 +14,9 @@ from steam_release_guard.operations import GuardError
 
 class DeploymentProfileTests(unittest.TestCase):
     def test_parser_aliases_and_invalid_rejection(self):
-        for val in ("", None, "offline", "OFFLINE", "singleplayer", "single-player", "local"):
+        for val in ("", None, "auto", "AUTO", "detect", "auto-detect"):
+            self.assertEqual(profile.parse_deployment_profile(val), profile.DeploymentProfile.AUTO)
+        for val in ("offline", "OFFLINE", "singleplayer", "single-player", "local"):
             self.assertEqual(profile.parse_deployment_profile(val), profile.DeploymentProfile.OFFLINE)
         for val in ("online", "ONLINE", "multiplayer", "server"):
             self.assertEqual(profile.parse_deployment_profile(val), profile.DeploymentProfile.ONLINE)
@@ -23,6 +25,8 @@ class DeploymentProfileTests(unittest.TestCase):
                 profile.parse_deployment_profile(bad)
         with self.assertRaises(GuardError):
             profile.resolve_profile_flag("offline", "online")
+        with self.assertRaises(GuardError):
+            profile.resolve_profile_flag("auto", "online")
 
     def test_offline_guidance_has_no_server_advice(self):
         off_g = profile.profile_guidance(profile.DeploymentProfile.OFFLINE)
@@ -32,7 +36,32 @@ class DeploymentProfileTests(unittest.TestCase):
         self.assertEqual(on_g["mode"], "online")
         self.assertTrue(any("Client vs Server Boundary" in item for item in on_g["checklist"]))
 
-    def test_audit_offline_vs_online_parity(self):
+    def test_auto_detect_offline_with_benign_url_allowlist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj_dir = root / "SinglePlayerClean"
+            (proj_dir / "Assets" / "Scripts").mkdir(parents=True)
+            (proj_dir / "ProjectSettings").mkdir(parents=True)
+            (proj_dir / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            (proj_dir / "Assets" / "Scripts" / "Credits.cs").write_text(
+                "\n".join([
+                    "// http://www.w3.org/2001/XMLSchema http://schemas.microsoft.com/developer/msbuild/2003",
+                    "// https://github.com/example/game https://docs.unity3d.com/Manual/ https://godotengine.org/",
+                    "// https://cocos.com/ http://www.apache.org/licenses/LICENSE-2.0 https://opensource.org/licenses/MIT",
+                    'const string DevUrl = "http://localhost:9000/test";',
+                    "public class Credits { public int Score = 42; }",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            proj = core.detect_project(proj_dir)
+            rep = core.audit(proj)
+            self.assertEqual(rep["requested_profile"], "auto")
+            self.assertEqual(rep["deployment_profile"], "offline")
+            self.assertEqual(rep["profile_source"], "auto")
+            self.assertEqual(rep["profile_detected_signals"], [])
+            self.assertEqual(rep["automated_gate"], "no_detected_blocker")
+
+    def test_audit_auto_online_and_manual_overrides_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj_dir = root / "UnityProj"
@@ -41,8 +70,9 @@ class DeploymentProfileTests(unittest.TestCase):
             (proj_dir / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
             (proj_dir / "Assets" / "Scripts" / "Client.cs").write_text(
                 "\n".join([
+                    "using Photon.Pun;",
                     'const string DevUrl = "http://localhost:9000/test";',
-                    'const string ProdUrl = "http://api.online-game.test/login";',
+                    'const string ProdUrl = "http://api.game-example.invalid/login";',
                     'const string service_role_key = "grg_test_synthetic_service_key";',
                     "const bool InsecureSkipVerify = true;",
                 ]) + "\n",
@@ -55,8 +85,19 @@ class DeploymentProfileTests(unittest.TestCase):
             (build_dir / "Game_Data" / "il2cpp_data" / "Metadata" / "global-metadata.dat").write_bytes(b"META")
 
             proj = core.detect_project(proj_dir)
+            auto_rep = core.audit(proj, build_dir)
+            self.assertEqual(auto_rep["requested_profile"], "auto")
+            self.assertEqual(auto_rep["deployment_profile"], "online")
+            self.assertEqual(auto_rep["profile_source"], "auto")
+            self.assertTrue(any("Photon" in s for s in auto_rep["profile_detected_signals"]))
+            self.assertTrue(any("http://api.game-example.invalid" in s for s in auto_rep["profile_detected_signals"]))
+            self.assertEqual(auto_rep["automated_gate"], "failed")
+            self.assertEqual(auto_rep["release_status"], "BLOCKED")
+
             off_rep = core.audit(proj, build_dir, profile="offline")
+            self.assertEqual(off_rep["requested_profile"], "offline")
             self.assertEqual(off_rep["deployment_profile"], "offline")
+            self.assertEqual(off_rep["profile_source"], "manual")
             self.assertEqual(off_rep["automated_gate"], "no_detected_blocker")
             off_ids = {f["id"]: f["status"] for f in off_rep["findings"]}
             self.assertEqual(off_ids.get("OFFLINE_LEFTOVER_DEV_ENDPOINT"), "review")
@@ -65,7 +106,9 @@ class DeploymentProfileTests(unittest.TestCase):
             self.assertNotIn("ONLINE_CLIENT_AUTHORITY_RISK", off_ids)
 
             on_rep = core.audit(proj, build_dir, profile="online")
+            self.assertEqual(on_rep["requested_profile"], "online")
             self.assertEqual(on_rep["deployment_profile"], "online")
+            self.assertEqual(on_rep["profile_source"], "manual")
             self.assertEqual(on_rep["automated_gate"], "failed")
             self.assertEqual(on_rep["release_status"], "BLOCKED")
             on_ids = {f["id"]: f["status"] for f in on_rep["findings"]}
@@ -85,18 +128,21 @@ class DeploymentProfileTests(unittest.TestCase):
 
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc = cli.main(["plan", str(proj_dir), "--profile", "online", "--json"])
+                rc = cli.main(["plan", str(proj_dir), "--json"])
             self.assertEqual(rc, 0)
             out = json.loads(buf.getvalue())
+            self.assertEqual(out["result"]["requested_profile"], "auto")
             self.assertEqual(out["result"]["deployment_profile"], "online")
+            self.assertEqual(out["result"]["profile_source"], "auto")
 
             buf2 = io.StringIO()
             with contextlib.redirect_stdout(buf2):
-                rc2 = cli.main(["audit", str(proj_dir), "--mode", "online", "--report-dir", str(root / "rep"), "--json"])
+                rc2 = cli.main(["audit", str(proj_dir), "--report-dir", str(root / "rep"), "--json"])
             self.assertEqual(rc2, 2)
             out2 = json.loads(buf2.getvalue())
             self.assertEqual(out2["status"], "BLOCKED")
             self.assertEqual(out2["result"]["report"]["deployment_profile"], "online")
+            self.assertEqual(out2["result"]["report"]["profile_source"], "auto")
 
     def test_cocos_and_gamemaker_profile_scans(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,23 +151,27 @@ class DeploymentProfileTests(unittest.TestCase):
             (cproj / "assets").mkdir(parents=True)
             (cproj / "package.json").write_text('{"name":"demo","creator":{"version":"3.8.8"}}', encoding="utf-8")
             (cproj / "assets" / "net.ts").write_text("const api = 'http://lobby.demo-net.test/v1';\n", encoding="utf-8")
+            c_auto = engines_scan.scan_cocos(str(cproj))
+            self.assertEqual(c_auto["deployment_profile"], "online")
+            self.assertEqual(c_auto["profile_source"], "auto")
+            self.assertEqual(c_auto["status"], "BLOCKED")
             c_off = engines_scan.scan_cocos(str(cproj), profile="offline")
             self.assertEqual(c_off["deployment_profile"], "offline")
+            self.assertEqual(c_off["profile_source"], "manual")
             self.assertEqual(c_off["status"], "SCANNED")
-            c_on = engines_scan.scan_cocos(str(cproj), profile="online")
-            self.assertEqual(c_on["deployment_profile"], "online")
-            self.assertEqual(c_on["status"], "BLOCKED")
 
             gproj = root / "gm_p"
             (gproj / "scripts").mkdir(parents=True)
             (gproj / "Demo.yyp").write_text('{"name":"Demo","MetaData":{"IDEVersion":"2024.14.4.222",},}', encoding="utf-8")
             (gproj / "scripts" / "net.gml").write_text('var u = "http://match.demo-net.test/v1";\n', encoding="utf-8")
+            g_auto = engines_scan.scan_gamemaker(str(gproj))
+            self.assertEqual(g_auto["deployment_profile"], "online")
+            self.assertEqual(g_auto["profile_source"], "auto")
+            self.assertEqual(g_auto["status"], "BLOCKED")
             g_off = engines_scan.scan_gamemaker(str(gproj), profile="offline")
             self.assertEqual(g_off["deployment_profile"], "offline")
+            self.assertEqual(g_off["profile_source"], "manual")
             self.assertEqual(g_off["status"], "SCANNED")
-            g_on = engines_scan.scan_gamemaker(str(gproj), profile="online")
-            self.assertEqual(g_on["deployment_profile"], "online")
-            self.assertEqual(g_on["status"], "BLOCKED")
 
 
 if __name__ == "__main__":

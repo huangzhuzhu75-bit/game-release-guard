@@ -49,8 +49,8 @@ Core commands:
   mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (13 tools)
   ui [--listen 127.0.0.1:0] [--no-open]
                               Launch the local loopback Web UI in your browser
-  plan <project> [--encrypt-pak-index] [--profile offline|online]
-  audit <project> [--build <dir>] [--report-dir <dir>] [--profile offline|online]
+  plan <project> [--encrypt-pak-index] [--profile auto|offline|online]
+  audit <project> [--build <dir>] [--report-dir <dir>] [--profile auto|offline|online]
   apply <project> [--encrypt-pak-index] [--dry-run | --yes]
   rollback <project> [--dry-run | --yes]
   build-script <project> --tool <path> --output <dir> [--save <file.ps1>] [--dry-run | --yes]
@@ -66,19 +66,20 @@ Advanced & engine commands:
   advanced integrity-verify <build> --manifest <file> --build-id <id> --expected-manifest-sha256 <hex>
   advanced unreal-plan <project> --config <policy.json>
   advanced asset-plan <project> --config <policy.json>
-  godot scan <project> [--profile offline|online]
+  godot scan <project> [--profile auto|offline|online]
   godot plan <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> [--signing-key-version <n>] [...]
   godot build <project> --work <dir> --editor <path> --template <path> --project-id <id> --build-id <id> --approve-plan <sha256> [--signing-key-version <n>] [...]
   godot verify <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-trusted-public.json> [--expected-manifest-sha256 <hex>] [--build-id <id>]
   godot launch <dist-dir> --manifest <file> --signature <file> --trusted-public-key <external-file> [--evidence-dir <dir>] [--timeout <sec>] [-- <game-args...>]
   godot pck-inspect <file.pck> [--key-hex <64-hex>] [--exclude <csv>]
-  cocos scan <project> [--build <dir>] [--profile offline|online]
-  gamemaker scan <project-or-yyp> [--build <dir>] [--profile offline|online]
+  cocos scan <project> [--build <dir>] [--profile auto|offline|online]
+  gamemaker scan <project-or-yyp> [--build <dir>] [--profile auto|offline|online]
 
   version | --version         Print version
 
 Deployment profiles (--profile / alias --mode):
-  offline (default)           Pure single-player local build (zero server required)
+  auto (default)              One-click auto-detect (0 server signals -> offline; >=1 signal -> online)
+  offline                     Pure single-player local build (zero server required)
   online                      Multiplayer / server-backed build (adds TLS & client-server boundary checks)
 `, guard.Version)
 }
@@ -147,11 +148,11 @@ func run(args []string) int {
 	case "plan":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"profile": true, "mode": true})
 		if bools["help"] {
-			fmt.Println("Usage: grg plan <project> [--encrypt-pak-index] [--profile offline|online]")
+			fmt.Println("Usage: grg plan <project> [--encrypt-pak-index] [--profile auto|offline|online]")
 			return 0
 		}
 		if len(pos) < 1 {
-			return emitErr("plan", guard.NewError("Usage: grg plan <project> [--encrypt-pak-index] [--profile offline|online]"))
+			return emitErr("plan", guard.NewError("Usage: grg plan <project> [--encrypt-pak-index] [--profile auto|offline|online]"))
 		}
 		prof, err := guard.ResolveProfileFlag(vals["profile"], vals["mode"])
 		if err != nil {
@@ -161,26 +162,34 @@ func run(args []string) int {
 		if err != nil {
 			return emitErr("plan", err)
 		}
+		detectRoots, skipDirs := guard.ProjectScanRoots(proj)
+		profRes, err := guard.ResolveEffectiveProfile(prof, proj.Root, detectRoots, "", skipDirs)
+		if err != nil {
+			return emitErr("plan", err)
+		}
 		changes, err := guard.Plan(proj, bools["encrypt-pak-index"])
 		if err != nil {
 			return emitErr("plan", err)
 		}
 		return emitJSON("plan", "PREVIEW", map[string]any{
-			"engine":             proj.Engine,
-			"version":            proj.Version,
-			"deployment_profile": string(prof),
-			"profile_guidance":   guard.ProfileGuidance(prof),
-			"changes":            changes,
+			"engine":                   proj.Engine,
+			"version":                  proj.Version,
+			"requested_profile":        string(profRes.Requested),
+			"deployment_profile":       string(profRes.Active),
+			"profile_source":           profRes.Source,
+			"profile_detected_signals": profRes.DetectedSignals,
+			"profile_guidance":         profRes.Guidance,
+			"changes":                  changes,
 		}, nil, 0)
 
 	case "audit":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true, "profile": true, "mode": true})
 		if bools["help"] {
-			fmt.Println("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>] [--profile offline|online] [--fail-on-warnings] [--json]")
+			fmt.Println("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>] [--profile auto|offline|online] [--fail-on-warnings] [--json]")
 			return 0
 		}
 		if len(pos) < 1 {
-			return emitErr("audit", guard.NewError("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>] [--profile offline|online]"))
+			return emitErr("audit", guard.NewError("Usage: grg audit <project> [--build <dir>] [--report-dir <dir>] [--profile auto|offline|online]"))
 		}
 		prof, err := guard.ResolveProfileFlag(vals["profile"], vals["mode"])
 		if err != nil {
@@ -547,11 +556,11 @@ func runGodot(args []string) int {
 	case "scan":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"profile": true, "mode": true})
 		if bools["help"] {
-			fmt.Println("Usage: grg godot scan <project> [--profile offline|online]")
+			fmt.Println("Usage: grg godot scan <project> [--profile auto|offline|online]")
 			return 0
 		}
 		if len(pos) < 1 {
-			return emitErr("godot", guard.NewError("Usage: grg godot scan <project> [--profile offline|online]"))
+			return emitErr("godot", guard.NewError("Usage: grg godot scan <project> [--profile auto|offline|online]"))
 		}
 		prof, err := guard.ResolveProfileFlag(vals["profile"], vals["mode"])
 		if err != nil {
@@ -783,7 +792,7 @@ func runGodot(args []string) int {
 
 func runCocos(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Println("Usage: grg cocos scan <project> [--build <dir>] [--profile offline|online]")
+		fmt.Println("Usage: grg cocos scan <project> [--build <dir>] [--profile auto|offline|online]")
 		return 0
 	}
 	sub := args[0]
@@ -793,11 +802,11 @@ func runCocos(args []string) int {
 	}
 	vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "profile": true, "mode": true})
 	if bools["help"] {
-		fmt.Println("Usage: grg cocos scan <project> [--build <dir>] [--profile offline|online]")
+		fmt.Println("Usage: grg cocos scan <project> [--build <dir>] [--profile auto|offline|online]")
 		return 0
 	}
 	if len(pos) < 1 {
-		return emitErr("cocos", guard.NewError("Usage: grg cocos scan <project> [--build <dir>] [--profile offline|online]"))
+		return emitErr("cocos", guard.NewError("Usage: grg cocos scan <project> [--build <dir>] [--profile auto|offline|online]"))
 	}
 	prof, err := guard.ResolveProfileFlag(vals["profile"], vals["mode"])
 	if err != nil {
@@ -818,7 +827,7 @@ func runCocos(args []string) int {
 
 func runGameMaker(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile offline|online]")
+		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile auto|offline|online]")
 		return 0
 	}
 	sub := args[0]
@@ -828,11 +837,11 @@ func runGameMaker(args []string) int {
 	}
 	vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "profile": true, "mode": true})
 	if bools["help"] {
-		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile offline|online]")
+		fmt.Println("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile auto|offline|online]")
 		return 0
 	}
 	if len(pos) < 1 {
-		return emitErr("gamemaker", guard.NewError("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile offline|online]"))
+		return emitErr("gamemaker", guard.NewError("Usage: grg gamemaker scan <project-or-yyp> [--build <dir>] [--profile auto|offline|online]"))
 	}
 	prof, err := guard.ResolveProfileFlag(vals["profile"], vals["mode"])
 	if err != nil {

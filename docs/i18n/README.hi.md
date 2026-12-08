@@ -31,20 +31,23 @@
 **किसी भी लाइन को अकेले या एक साथ उपयोग करें।** AI Skill और सिंगल-बाइनरी `grg` (CLI / ऑफ़लाइन Web UI / MCP) के लिए Python की आवश्यकता नहीं है; संगत लेगेसी Python टूलकिट के लिए Python 3.10+ आवश्यक है।
 
 <a id="deployment-profiles"></a>
-## सिंगल-प्लेयर ऑफ़लाइन (`--profile offline`, डिफ़ॉल्ट) बनाम सर्वर-आधारित मल्टीप्लेयर (`--profile online`)
+## v0.8.3 में नया: वन-क्लिक ऑटो-डिटेक्ट (`--profile auto`, डिफ़ॉल्ट) + ऑफ़लाइन (`--profile offline`) / ऑनलाइन (`--profile online`) मैनुअल ओवरराइड
 
-Game Release Guard पूरी Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg ui` मोड स्विचर) और लोकल ऑफ़लाइन stdio MCP (`profile` पैरामीटर) में **शुद्ध सिंगल-प्लेयर लोकल गेम्स** और **सर्वर-आधारित मल्टीप्लेयर गेम्स** को स्पष्ट रूप से अलग करता है:
+Game Release Guard अब Go CLI, Python CLI, ऑफ़लाइन Web UI (`grg ui` 3-वे मोड बार) और 13-टूल लोकल ऑफ़लाइन stdio MCP में डिफ़ॉल्ट रूप से **`--profile auto`** का उपयोग करता है, और किसी भी समय मैनुअल ओवरराइड की सुविधा देता है:
 
-| डिप्लॉयमेंट प्रोफ़ाइल | फ़्लैग (उपनाम `--mode`) | लक्षित गेम आर्किटेक्चर | जाँच और मार्गदर्शन का फ़ोकस |
+| डिप्लॉयमेंट प्रोफ़ाइल | फ़्लैग (उपनाम `--mode`) | पहचान और लक्ष्य आर्किटेक्चर | जाँच और मार्गदर्शन फ़ोकस |
 |---|---|---|---|
-| **सिंगल-प्लेयर / ऑफ़लाइन** *(डिफ़ॉल्ट)* | `--profile offline` | 100% लोकल सिंगल-प्लेयर गेम (कोई सर्वर आवश्यक नहीं) | पूर्ण लोकल बिल्ड सुरक्षा: `.pdb`/`.map`/इनलाइन सोर्स मैप हटाना, हाई-एन्ट्रॉपी सीक्रेट स्क्रीनिंग, साइनिंग कुंजियों को पैकेज से बाहर रखना, प्रति-बिल्ड रैंडम सीड, लक्षित ऑब्फ़स्केशन/एन्क्रिप्शन और ड्राइवर-रहित OS फ़ाइल लॉक; बचे हुए `localhost`/`127.0.0.1`/staging URL (`OFFLINE_LEFTOVER_DEV_ENDPOINT`) को चिह्नित करता है और सिंगल-प्लेयर डेवलपर्स को कभी सर्वर बनाने के लिए नहीं कहता। |
-| **मल्टीप्लेयर / सर्वर सहित** | `--profile online` | ऑनलाइन, को-ऑप, लाइव-सर्विस या बैकएंड-कनेक्टेड गेम | सभी लोकल जाँचों के साथ गैर-localhost क्लियरटेक्स्ट `http://`/`ws://` एंडपॉइंट (`ONLINE_CLEARTEXT_ENDPOINT`) और TLS सत्यापन बायपास (`ONLINE_INSECURE_TLS`) को ब्लॉक करता है, क्लाइंट में मौजूद एडमिन/सर्विस कुंजियों या `.env` (`ONLINE_CLIENT_AUTHORITY_RISK`) को चिह्नित करता है, और **क्लाइंट बनाम सर्वर बाउंड्री चेकलिस्ट** देता है। |
+| **ऑटो डिटेक्ट** *(डिफ़ॉल्ट)* | `--profile auto` | नेटवर्किंग SDK (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) और नॉन-localhost API/लॉगिन/मैचमेकिंग एंडपॉइंट्स का तेज़ रीड-ओनली स्कैन (`w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org` जैसे डॉक URL को छोड़कर)। | **0 सिग्नल -> `offline`** (ज़ीरो सर्वर सिंगल-प्लेयर); **>= 1 सिग्नल -> `online`** (मल्टीप्लेयर + सर्वर) और सटीक `profile_detected_signals` दिखाता है। |
+| **सिंगल-प्लेयर / ऑफ़लाइन** *(मैनुअल)* | `--profile offline` | 100% लोकल सिंगल-प्लेयर गेम (कोई सर्वर आवश्यक नहीं) | पूर्ण लोकल बिल्ड सुरक्षा: `.pdb`/`.map`/इनलाइन सोर्स मैप हटाना, पैकेज के बाहर साइनिंग कुंजी रखना, ड्राइवर-रहित OS फ़ाइल लॉक, और बचे हुए `localhost`/staging URL की जाँच (`OFFLINE_LEFTOVER_DEV_ENDPOINT`)। सिंगल-प्लेयर डेवलपर्स से सर्वर बनाने को कभी नहीं कहता। |
+| **मल्टीप्लेयर / सर्वर सहित** *(मैनुअल)* | `--profile online` | ऑनलाइन, को-ऑप या बैकएंड से जुड़ा गेम | सभी लोकल जाँचों के साथ नॉन-localhost `http://`/`ws://` एंडपॉइंट (`ONLINE_CLEARTEXT_ENDPOINT`) और TLS बायपास (`ONLINE_INSECURE_TLS`) को ब्लॉक करता है, क्लाइंट में एडमिन कुंजी/`.env` (`ONLINE_CLIENT_AUTHORITY_RISK`) पकड़ता है और **क्लाइंट बनाम सर्वर सीमा चेकलिस्ट** देता है। |
 
 ```shell
-# डिफ़ॉल्ट शुद्ध सिंगल-प्लेयर ऑफ़लाइन ऑडिट (कोई सर्वर नहीं):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# वन-क्लिक ऑटो-डिटेक्ट (डिफ़ॉल्ट --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# स्पष्ट मल्टीप्लेयर / सर्वर ऑडिट (TLS, क्लियरटेक्स्ट और क्लाइंट-सर्वर बाउंड्री जाँच सहित):
+# किसी भी समय मैनुअल ओवरराइड:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

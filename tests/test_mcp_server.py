@@ -448,20 +448,40 @@ class McpServerTests(unittest.TestCase):
     def test_mcp_profile_parameter_offline_vs_online(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            uproj_sp = root / "u6_sp"
+            (uproj_sp / "Assets").mkdir(parents=True)
+            (uproj_sp / "ProjectSettings").mkdir(parents=True)
+            (uproj_sp / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            (uproj_sp / "Assets" / "Player.cs").write_text("public class Player { public int hp = 10; }\n", encoding="utf-8")
+
+            sp_res, sp_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj_sp)})
+            self.assertFalse(sp_err, sp_res)
+            self.assertEqual(sp_res["deployment_profile"], "offline")
+            self.assertEqual(sp_res["profile_source"], "auto")
+            self.assertNotEqual(sp_res["status"], "BLOCKED")
+
             uproj = root / "u6_net"
             (uproj / "Assets").mkdir(parents=True)
             (uproj / "ProjectSettings").mkdir(parents=True)
             (uproj / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
             (uproj / "Assets" / "Net.cs").write_text('const string U = "http://api.game-demo.test/v1/login";\n', encoding="utf-8")
 
-            off_res, off_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj)})
+            auto_res, auto_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj)})
+            self.assertFalse(auto_err, auto_res)
+            self.assertEqual(auto_res["deployment_profile"], "online")
+            self.assertEqual(auto_res["profile_source"], "auto")
+            self.assertEqual(auto_res["status"], "BLOCKED")
+
+            off_res, off_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj), "profile": "offline"})
             self.assertFalse(off_err, off_res)
             self.assertEqual(off_res["deployment_profile"], "offline")
+            self.assertEqual(off_res["profile_source"], "manual")
             self.assertNotEqual(off_res["status"], "BLOCKED")
 
             on_res, on_err = mcp_server.execute_tool("grg_audit", {"project": str(uproj), "profile": "online"})
             self.assertFalse(on_err, on_res)
             self.assertEqual(on_res["deployment_profile"], "online")
+            self.assertEqual(on_res["profile_source"], "manual")
             self.assertEqual(on_res["status"], "BLOCKED")
             ids = {f["id"] for f in on_res["findings"]}
             self.assertIn("ONLINE_CLEARTEXT_ENDPOINT", ids)

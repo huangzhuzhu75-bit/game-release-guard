@@ -88,6 +88,10 @@ func SaveReport(report map[string]any, directory string) (string, error) {
 		if depProfile == "" || depProfile == "<nil>" {
 			depProfile = string(ProfileOffline)
 		}
+		profSource := fmt.Sprint(report["profile_source"])
+		if profSource != "" && profSource != "<nil>" {
+			depProfile = fmt.Sprintf("%s (%s)", depProfile, profSource)
+		}
 		relStatus := fmt.Sprint(report["release_status"])
 		created := fmt.Sprint(report["created_utc"])
 

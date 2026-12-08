@@ -33,6 +33,6 @@
 
 更新时复制完整目录，不能只更新核心文件。移除时仅移除本次安装的 Skill 与引用，不删除游戏代码或备份。安装/卸载 Skill 不会应用或回滚游戏保护。
 
-完整仓库另提供零 Python 全平台单文件原生版 `grg`（v0.8.3，默认 `--profile offline` 纯单机本地模式，可选 `--profile online` 联机含服务端边界模式；覆盖 Unity 6、Unreal 5、Godot 4.x、Cocos Creator 3.x/4.x 与 GameMaker，含双语离线控制台 `grg ui` 与 13 工具本地离线 stdio MCP `grg mcp [--lang bilingual|zh|en]`，内置 32 KiB 交付预算与 `grg_read_chunk` 会话分页）及兼容 Python CLI / GUI / 13 工具本地离线 stdio MCP（`python -m steam_release_guard mcp [--lang bilingual|zh|en]`，含 `grg_godot_scan` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk`）。只有需要本地工具或本地离线 stdio MCP 时才获取完整仓库并先读真实 CLI/工作流；Cocos Creator 与 GameMaker 无本地自动加密器，独立 Skill 本身始终不需要 Python。
+完整仓库另提供零 Python 全平台单文件原生版 `grg`（v0.8.3，默认 `--profile auto` 一键自动识别单机纯本地 / 联机含服务端，并支持 `--profile offline` / `--profile online` 手动覆盖；覆盖 Unity 6、Unreal 5、Godot 4.x、Cocos Creator 3.x/4.x 与 GameMaker，含三态双语离线控制台 `grg ui` 与 13 工具本地离线 stdio MCP `grg mcp [--lang bilingual|zh|en]`，内置 32 KiB 交付预算与 `grg_read_chunk` 会话分页）及兼容 Python CLI / GUI / 13 工具本地离线 stdio MCP（`python -m steam_release_guard mcp [--lang bilingual|zh|en]`，含 `grg_godot_scan` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk`）。只有需要本地工具或本地离线 stdio MCP 时才获取完整仓库并先读真实 CLI/工作流；Cocos Creator 与 GameMaker 无本地自动加密器，独立 Skill 本身始终不需要 Python。
 
 [简体中文](INSTALL.md) | [English](INSTALL.en.md)

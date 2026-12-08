@@ -209,9 +209,9 @@ func ToolsForLang(lang string) []ToolDef {
 	wr := map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
 	profileProp := map[string]any{
 		"type":        "string",
-		"enum":        []string{"offline", "online"},
-		"default":     "offline",
-		"description": loc(lang, "Deployment profile: 'offline' (default, pure single-player local build, zero server) or 'online' (multiplayer with server, adds TLS & client-server boundary checks).", "部署模式：'offline'（默认，纯单机本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。"),
+		"enum":        []string{"auto", "offline", "online"},
+		"default":     "auto",
+		"description": loc(lang, "Deployment profile: 'auto' (default, one-click auto-detect: 0 server signals -> offline, >=1 signal -> online), 'offline' (pure single-player local build, zero server), or 'online' (multiplayer with server, adds TLS & client-server boundary checks).", "部署模式：'auto'（默认，一键自动识别：0 个联机/服务端信号判为单机纯本地，发现信号判为联机/含服务端）、'offline'（单机纯本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。"),
 	}
 	return []ToolDef{
 		{
@@ -518,19 +518,27 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if err != nil {
 			return errPayload(err), true
 		}
+		detectRoots, skipDirs := guard.ProjectScanRoots(proj)
+		profRes, err := guard.ResolveEffectiveProfile(prof, proj.Root, detectRoots, "", skipDirs)
+		if err != nil {
+			return errPayload(err), true
+		}
 		changes, err := guard.Plan(proj, encIdx)
 		if err != nil {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":             "PLANNED",
-			"deployment_profile": string(prof),
-			"profile_guidance":   guard.ProfileGuidance(prof),
-			"engine":             proj.Engine,
-			"version":            proj.Version,
-			"project_root":       proj.Root,
-			"change_count":       len(changes),
-			"changes":            changes,
+			"status":                   "PLANNED",
+			"requested_profile":        string(profRes.Requested),
+			"deployment_profile":       string(profRes.Active),
+			"profile_source":           profRes.Source,
+			"profile_detected_signals": profRes.DetectedSignals,
+			"profile_guidance":         profRes.Guidance,
+			"engine":                   proj.Engine,
+			"version":                  proj.Version,
+			"project_root":             proj.Root,
+			"change_count":             len(changes),
+			"changes":                  changes,
 		}, false
 
 	case "grg_audit":
@@ -559,14 +567,17 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":             rep["release_status"],
-			"automated_gate":     rep["automated_gate"],
-			"deployment_profile": rep["deployment_profile"],
-			"profile_guidance":   rep["profile_guidance"],
-			"engine":             rep["engine"],
-			"engine_version":     rep["engine_version"],
-			"recon_exposure":     rep["recon_exposure"],
-			"findings":           rep["findings"],
+			"status":                   rep["release_status"],
+			"automated_gate":           rep["automated_gate"],
+			"requested_profile":        rep["requested_profile"],
+			"deployment_profile":       rep["deployment_profile"],
+			"profile_source":           rep["profile_source"],
+			"profile_detected_signals": rep["profile_detected_signals"],
+			"profile_guidance":         rep["profile_guidance"],
+			"engine":                   rep["engine"],
+			"engine_version":           rep["engine_version"],
+			"recon_exposure":           rep["recon_exposure"],
+			"findings":                 rep["findings"],
 		}, false
 
 	case "grg_security_inspect":
@@ -671,19 +682,22 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 			return errPayload(err), true
 		}
 		return map[string]any{
-			"status":             scanned.Status,
-			"automated_gate":     scanned.AutomatedGate,
-			"deployment_profile": scanned.DeploymentProfile,
-			"profile_guidance":   scanned.ProfileGuidance,
-			"project_root":       scanned.ProjectRoot,
-			"script_count":       scanned.ScriptCount,
-			"scripts":            scanned.Scripts,
-			"resources":          scanned.Resources,
-			"whitelist_count":    scanned.WhitelistCount,
-			"whitelist":          scanned.Whitelist,
-			"pending_review":     scanned.PendingReview,
-			"findings":           scanned.Findings,
-			"profile_findings":   scanned.ProfileFindings,
+			"status":                   scanned.Status,
+			"automated_gate":           scanned.AutomatedGate,
+			"requested_profile":        scanned.RequestedProfile,
+			"deployment_profile":       scanned.DeploymentProfile,
+			"profile_source":           scanned.ProfileSource,
+			"profile_detected_signals": scanned.ProfileDetectedSignals,
+			"profile_guidance":         scanned.ProfileGuidance,
+			"project_root":             scanned.ProjectRoot,
+			"script_count":             scanned.ScriptCount,
+			"scripts":                  scanned.Scripts,
+			"resources":                scanned.Resources,
+			"whitelist_count":          scanned.WhitelistCount,
+			"whitelist":                scanned.Whitelist,
+			"pending_review":           scanned.PendingReview,
+			"findings":                 scanned.Findings,
+			"profile_findings":         scanned.ProfileFindings,
 		}, false
 
 	case "grg_cocos_scan":

@@ -135,12 +135,12 @@ def _loc(lang: str, en: str, zh: str) -> str:
 def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
     profile_prop = {
         "type": "string",
-        "enum": ["offline", "online"],
-        "default": "offline",
+        "enum": ["auto", "offline", "online"],
+        "default": "auto",
         "description": _loc(
             lang,
-            "Deployment profile: 'offline' (default, pure single-player local build, zero server) or 'online' (multiplayer with server, adds TLS & client-server boundary checks).",
-            "部署模式：'offline'（默认，纯单机本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。",
+            "Deployment profile: 'auto' (default, one-click auto-detect: 0 server signals -> offline, >=1 signal -> online), 'offline' (pure single-player local build, zero server), or 'online' (multiplayer with server, adds TLS & client-server boundary checks).",
+            "部署模式：'auto'（默认，一键自动识别：0 个联机/服务端信号判为单机纯本地，发现信号判为联机/含服务端）、'offline'（单机纯本地游戏，零服务器）或 'online'（联机/含服务端游戏，额外开启 TLS 与客户端-服务端边界检查）。",
         ),
     }
     return [
@@ -410,12 +410,13 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
         if name == "grg_plan":
             proj = core.detect_project(_require_str(args, "project"))
             enc_idx = _optional_bool(args, "encrypt_pak_index", False)
-            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            req_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            scan_roots, skip_dirs = core.project_scan_roots(proj)
+            prof_res = deployment_profile.resolve_effective_profile(req_prof, proj.root, scan_roots, None, skip_dirs)
             changes = core.plan(proj, encrypt_index=enc_idx)
             return {
                 "status": "PLANNED",
-                "deployment_profile": dep_prof.value,
-                "profile_guidance": deployment_profile.profile_guidance(dep_prof),
+                **prof_res.fields(),
                 "engine": proj.engine,
                 "version": proj.version,
                 "project_root": str(proj.root),
@@ -426,12 +427,15 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
         if name == "grg_audit":
             proj = core.detect_project(_require_str(args, "project"))
             build_arg = _optional_str(args, "build")
-            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
-            report = core.audit(proj, build=Path(build_arg) if build_arg else None, operation=op, profile=dep_prof)
+            req_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            report = core.audit(proj, build=Path(build_arg) if build_arg else None, operation=op, profile=req_prof)
             return {
                 "status": report.get("release_status", "AUDITED"),
                 "automated_gate": report.get("automated_gate"),
+                "requested_profile": report.get("requested_profile"),
                 "deployment_profile": report.get("deployment_profile"),
+                "profile_source": report.get("profile_source"),
+                "profile_detected_signals": report.get("profile_detected_signals", []),
                 "profile_guidance": report.get("profile_guidance"),
                 "engine": report.get("engine"),
                 "engine_version": report.get("engine_version"),
@@ -479,7 +483,7 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
 
         if name == "grg_godot_scan":
             root = project_backup.safe_path(_require_str(args, "project"))
-            dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
+            req_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             descriptor = core.local_path(root, "project.godot")
             if not descriptor.is_file():
                 raise GuardError("Expected a Godot project directory containing project.godot.")
@@ -489,13 +493,13 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
                 for p in core.walk_files(root, skip, op)
             )
             scanned = godot_scan.scan_project(root, rel_names, operation=op)
-            prof_findings = deployment_profile.scan_profile_findings(dep_prof, root, [root], None, skip)
+            prof_res = deployment_profile.resolve_effective_profile(req_prof, root, [root], None, skip)
+            prof_findings = deployment_profile.scan_profile_findings(prof_res.active, root, [root], None, skip)
             blocked = any(pf["status"] == "fail" for pf in prof_findings)
             return {
                 "status": "BLOCKED" if blocked else "SCANNED",
                 "automated_gate": "failed" if blocked else "passed_with_manual_review",
-                "deployment_profile": dep_prof.value,
-                "profile_guidance": deployment_profile.profile_guidance(dep_prof),
+                **prof_res.fields(),
                 "project_root": str(root),
                 "script_count": len(scanned.scripts),
                 "scripts": list(scanned.scripts),

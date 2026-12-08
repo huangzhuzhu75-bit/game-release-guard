@@ -1,4 +1,4 @@
-"""Typed deployment profile domain model: single-player offline (default) vs multiplayer online."""
+"""Typed deployment profile domain model: one-click auto-detect (default) + offline/online override."""
 from __future__ import annotations
 
 import os
@@ -11,8 +11,11 @@ from typing import Any
 from . import hygiene
 from .operations import GuardError
 
+MAX_DETECTED_SIGNALS = 8
+
 
 class DeploymentProfile(str, Enum):
+    AUTO = "auto"
     OFFLINE = "offline"
     ONLINE = "online"
 
@@ -31,8 +34,30 @@ class ProfileSpec:
         return d
 
 
+@dataclass(frozen=True)
+class ProfileResolution:
+    requested: DeploymentProfile
+    active: DeploymentProfile
+    source: str
+    detected_signals: tuple[str, ...]
+    guidance: dict[str, Any]
+
+    def fields(self) -> dict[str, Any]:
+        return {
+            "requested_profile": self.requested.value,
+            "deployment_profile": self.active.value,
+            "profile_source": self.source,
+            "profile_detected_signals": list(self.detected_signals),
+            "profile_guidance": self.guidance,
+        }
+
+
 _PROFILE_ALIASES: dict[str, DeploymentProfile] = {
-    "": DeploymentProfile.OFFLINE,
+    "": DeploymentProfile.AUTO,
+    "auto": DeploymentProfile.AUTO,
+    "detect": DeploymentProfile.AUTO,
+    "auto-detect": DeploymentProfile.AUTO,
+    "auto_detect": DeploymentProfile.AUTO,
     "offline": DeploymentProfile.OFFLINE,
     "singleplayer": DeploymentProfile.OFFLINE,
     "single-player": DeploymentProfile.OFFLINE,
@@ -49,7 +74,7 @@ _PROFILE_REGISTRY: dict[DeploymentProfile, ProfileSpec] = {
         label_en="Single-Player / Offline (Zero Server)",
         label_zh="单机纯本地游戏（零服务器）",
         summary=(
-            "Pure single-player local build profile (default, zero game server required). "
+            "Pure single-player local build profile (zero game server required). "
             "Focuses on stripping debug symbols and source maps, keeping signing keys outside the package, "
             "per-build random seeds, targeted obfuscation or container encryption, and driverless OS file locks "
             "to protect Demo and launch windows against automated AI reverse engineering."
@@ -81,20 +106,20 @@ _PROFILE_REGISTRY: dict[DeploymentProfile, ProfileSpec] = {
 
 
 def parse_deployment_profile(raw: str | DeploymentProfile | None) -> DeploymentProfile:
-    """Strictly parse deployment profile; empty or None defaults to OFFLINE."""
+    """Strictly parse deployment profile; empty or None defaults to AUTO."""
     if isinstance(raw, DeploymentProfile):
         return raw
     if raw is None:
-        return DeploymentProfile.OFFLINE
+        return DeploymentProfile.AUTO
     if not isinstance(raw, str):
         raise GuardError(
-            "Invalid deployment profile: expected 'offline' (single-player local, default) or 'online' (multiplayer with server)."
+            "Invalid deployment profile: expected 'auto' (default, one-click auto-detect), 'offline' (single-player local), or 'online' (multiplayer with server)."
         )
     norm = raw.strip().lower()
     if norm in _PROFILE_ALIASES:
         return _PROFILE_ALIASES[norm]
     raise GuardError(
-        f"Invalid deployment profile {raw!r}: expected 'offline' (single-player local, default) or 'online' (multiplayer with server)."
+        f"Invalid deployment profile {raw!r}: expected 'auto' (default, one-click auto-detect), 'offline' (single-player local), or 'online' (multiplayer with server)."
     )
 
 
@@ -112,7 +137,8 @@ def resolve_profile_flag(profile_val: str | None, mode_val: str | None) -> Deplo
 
 def profile_guidance(profile: DeploymentProfile | str | None) -> dict[str, Any]:
     norm = parse_deployment_profile(profile)
-    return _PROFILE_REGISTRY[norm].to_dict()
+    spec = _PROFILE_REGISTRY.get(norm, _PROFILE_REGISTRY[DeploymentProfile.OFFLINE])
+    return spec.to_dict()
 
 
 _RE_OFFLINE_DEV_ENDPOINT = re.compile(
@@ -128,25 +154,74 @@ _RE_ONLINE_ADMIN_KEY = re.compile(
     r"""(?i)\b(?:service[_-]?role[_-]?key|supabase[_-]?service[_-]?role|admin[_-]?api[_-]?key|admin[_-]?secret|server[_-]?secret|master[_-]?key|jwt[_-]?secret|database[_-]?url|redis[_-]?url)\b["']?\s*[:=]\s*["'][^"'\r\n]{4,}["']|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s"'<>]+"""
 )
 
+_RE_AUTO_ENDPOINT_URL = re.compile(
+    r"""(?i)\b(https?|wss?)://([a-z0-9.-]+)(?::\d+)?(/[^\s"'<>]*)?"""
+)
+_RE_ENDPOINT_HOST_HINT = re.compile(
+    r"""(?i)(?:^|\.)(?:api|auth|login|match|matchmaking|lobby|game|server|gateway|ws|wss|patch|update|hotupdate|hot-update|backend|rpc|multiplayer|realtime|play|cdn|sync|leaderboard|store|shop|pay)\."""
+)
+_RE_ENDPOINT_PATH_HINT = re.compile(
+    r"""(?i)/(?:api|v[1-9]|login|auth|token|session|match|matchmaking|lobby|room|join|rpc|graphql|ws|socket|update|hotupdate|hot-update|patch|manifest|leaderboard|save|sync|shop|store|pay|purchase|inventory|player|account|telemetry|analytics)(?:/|$|\?)"""
+)
+_RE_OFFLINE_MP_PEER = re.compile(r"(?i)\bOfflineMultiplayerPeer\b")
+
+_MULTIPLAYER_SIGNAL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Mirror", re.compile(r"""(?i)(?:\busing\s+Mirror\b|\bMirror\.(?:Network\w*|Transport|Authenticators|SimpleWeb)\b|\bNetworkBehaviour\b|\bcom\.vis2k\.mirror\b|["']Mirror["'])""")),
+    ("FishNet", re.compile(r"(?i)\bFishNet\b")),
+    ("Photon", re.compile(r"(?i)\b(?:Photon\.Pun|Photon\.Realtime|PhotonNetwork|PhotonView|com\.exitgames\.photon|Photon)\b")),
+    ("Unity.Netcode", re.compile(r"(?i)\b(?:Unity\.Netcode|com\.unity\.netcode(?:\.gameobjects)?)\b")),
+    ("Nakama", re.compile(r"(?i)\bNakama\b")),
+    ("PlayFab", re.compile(r"(?i)\bPlayFab\b")),
+    ("SteamNetworkingSockets", re.compile(r"(?i)\b(?:SteamNetworkingSockets|ISteamNetworkingSockets)\b")),
+    ("EpicOnlineServices", re.compile(r"(?i)\b(?:EpicOnlineServices|Epic\.OnlineServices)\b")),
+    ("ENetMultiplayerPeer", re.compile(r"(?i)\bENetMultiplayerPeer\b")),
+    ("WebSocketPeer", re.compile(r"(?i)\bWebSocketPeer\b")),
+    ("MultiplayerPeer", re.compile(r"(?i)\b(?:MultiplayerPeer|SceneMultiplayer)\b")),
+    ("OnlineSubsystem", re.compile(r"(?i)\bOnlineSubsystem\w*\b")),
+    ("SocketIO", re.compile(r"(?i)\b(?:SocketIO|SocketIOClient|socket\.io)\b")),
+    ("DedicatedServer", re.compile(r"(?i)\bDedicatedServer\b")),
+    ("WebSocket", re.compile(r"(?i)\b(?:ClientWebSocket|WebSocketSharp|WebSocket)\b")),
+)
+
 _PROFILE_TEXT_EXTS = {
     ".cs", ".cpp", ".c", ".h", ".hpp", ".py", ".lua", ".ini", ".cfg", ".json",
     ".yaml", ".yml", ".xml", ".txt", ".config", ".ts", ".js", ".mjs", ".cjs",
-    ".gd", ".gml", ".manifest", ".properties",
+    ".gd", ".gml", ".manifest", ".properties", ".uproject", ".yyp", ".csproj", ".asmdef",
 }
 
-_BENIGN_CLEARTEXT_HOSTS = {
-    "localhost", "127.0.0.1", "0.0.0.0", "www.w3.org", "w3.org",
-    "schemas.microsoft.com", "schemas.android.com", "schemas.openxmlformats.org",
-    "ns.adobe.com", "purl.org", "xml.org", "example.com", "www.example.com",
-    "unity3d.com", "docs.unity3d.com", "unrealengine.com", "godotengine.org",
+_BENIGN_REFERENCE_HOSTS = {
+    "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]",
+    "www.w3.org", "w3.org",
+    "schemas.microsoft.com", "schemas.android.com", "schemas.openxmlformats.org", "schemas.xmlsoap.org",
+    "ns.adobe.com", "purl.org", "xml.org", "xmlpull.org",
+    "github.com", "www.github.com", "raw.githubusercontent.com", "gist.github.com", "gitlab.com", "bitbucket.org",
+    "unity3d.com", "docs.unity3d.com", "unity.com", "docs.unity.com",
+    "unrealengine.com", "docs.unrealengine.com", "epicgames.com",
+    "godotengine.org", "docs.godotengine.org",
+    "cocos.com", "docs.cocos.com", "cocos2d-x.org",
+    "gamemaker.io", "manual.gamemaker.io", "yoyogames.com",
+    "apache.org", "www.apache.org", "opensource.org", "www.opensource.org",
+    "creativecommons.org", "gnu.org", "www.gnu.org", "mozilla.org", "www.mozilla.org",
+    "spdx.org", "mit-license.org", "unlicense.org",
+    "example.com", "www.example.com", "example.org", "www.example.org", "example.net", "www.example.net",
+    "steampowered.com", "store.steampowered.com", "steamcommunity.com",
+    "discord.gg", "discord.com", "twitter.com", "x.com", "youtube.com", "youtu.be",
+    "itch.io", "reddit.com", "wikipedia.org",
 }
 
+_BENIGN_REFERENCE_SUFFIXES = (
+    ".w3.org", ".unity3d.com", ".unity.com", ".unrealengine.com", ".godotengine.org",
+    ".cocos.com", ".gamemaker.io", ".yoyogames.com", ".apache.org", ".opensource.org",
+    ".github.com", ".githubusercontent.com", ".example.com", ".example.org", ".example.net",
+    ".local", ".internal", ".lan",
+)
 
-def _is_benign_cleartext_host(host: str) -> bool:
+
+def _is_benign_reference_host(host: str) -> bool:
     h = host.strip().lower()
-    if h in _BENIGN_CLEARTEXT_HOSTS:
+    if h in _BENIGN_REFERENCE_HOSTS:
         return True
-    return h.endswith((".w3.org", ".example.com", ".invalid"))
+    return h.endswith(_BENIGN_REFERENCE_SUFFIXES)
 
 
 def _is_profile_scan_file(path: Path) -> bool:
@@ -156,6 +231,104 @@ def _is_profile_scan_file(path: Path) -> bool:
     return hygiene.is_env_leak_name(base) or base in ("androidmanifest.xml", "project.godot")
 
 
+def detect_multiplayer_signals(
+    project_root: Path,
+    source_roots: list[Path],
+    build_dir: Path | None = None,
+    skip_dirs: set[str] | None = None,
+) -> list[str]:
+    """Read-only fast scan for multiplayer SDKs and non-localhost server endpoints."""
+    excluded = {d.casefold() for d in (skip_dirs or set())}
+    seen: set[str] = set()
+    signals: list[str] = []
+
+    def record(rel: str, sig: str) -> None:
+        entry = f"{rel}: {sig}"
+        if entry not in seen:
+            seen.add(entry)
+            signals.append(entry)
+
+    def scan_file(base_root: Path, fp: Path) -> None:
+        if fp.is_symlink() or not _is_profile_scan_file(fp):
+            return
+        try:
+            st = fp.stat()
+            if st.st_size > 2_000_000:
+                return
+            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            return
+        try:
+            rel = fp.relative_to(base_root).as_posix()
+        except ValueError:
+            rel = fp.name
+        for line in text.splitlines():
+            for label, pattern in _MULTIPLAYER_SIGNAL_RULES:
+                if pattern.search(line):
+                    if label == "MultiplayerPeer" and _RE_OFFLINE_MP_PEER.search(line):
+                        continue
+                    record(rel, label)
+            for m in _RE_AUTO_ENDPOINT_URL.finditer(line):
+                scheme = m.group(1).lower()
+                host = m.group(2).lower()
+                path_part = (m.group(3) or "").lower()
+                if _is_benign_reference_host(host):
+                    continue
+                if scheme in ("ws", "wss", "http"):
+                    record(rel, f"endpoint {scheme}://{host}")
+                elif _RE_ENDPOINT_HOST_HINT.search(host) or _RE_ENDPOINT_PATH_HINT.search(path_part):
+                    record(rel, f"endpoint https://{host}")
+
+    def scan_tree(base_root: Path, roots: list[Path], excl: set[str]) -> None:
+        for root in roots:
+            if not root.exists():
+                continue
+            if root.is_file():
+                scan_file(base_root, root)
+                continue
+            if not root.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
+                for fn in sorted(filenames):
+                    scan_file(base_root, Path(dirpath) / fn)
+
+    scan_tree(project_root, source_roots, excluded)
+    if build_dir is not None and build_dir.is_dir():
+        scan_tree(build_dir, [build_dir], set())
+
+    signals.sort()
+    return signals[:MAX_DETECTED_SIGNALS]
+
+
+def resolve_effective_profile(
+    requested: DeploymentProfile | str | None,
+    project_root: Path,
+    source_roots: list[Path],
+    build_dir: Path | None = None,
+    skip_dirs: set[str] | None = None,
+) -> ProfileResolution:
+    """Resolve requested profile (auto/offline/online) into an active profile and metadata."""
+    norm = parse_deployment_profile(requested)
+    if norm in (DeploymentProfile.OFFLINE, DeploymentProfile.ONLINE):
+        return ProfileResolution(
+            requested=norm,
+            active=norm,
+            source="manual",
+            detected_signals=(),
+            guidance=profile_guidance(norm),
+        )
+    signals = detect_multiplayer_signals(project_root, source_roots, build_dir, skip_dirs)
+    active = DeploymentProfile.ONLINE if signals else DeploymentProfile.OFFLINE
+    return ProfileResolution(
+        requested=DeploymentProfile.AUTO,
+        active=active,
+        source="auto",
+        detected_signals=tuple(signals),
+        guidance=profile_guidance(active),
+    )
+
+
 def scan_profile_findings(
     profile: DeploymentProfile | str | None,
     project_root: Path,
@@ -163,8 +336,10 @@ def scan_profile_findings(
     build_dir: Path | None = None,
     skip_dirs: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Scan source roots and optional build directory for DeploymentProfile-specific findings."""
+    """Scan source roots and optional build directory for concrete DeploymentProfile findings."""
     norm = parse_deployment_profile(profile)
+    if norm == DeploymentProfile.AUTO:
+        norm = resolve_effective_profile(norm, project_root, source_roots, build_dir, skip_dirs).active
     excluded = {d.casefold() for d in (skip_dirs or set())}
 
     dev_endpoints: list[dict[str, Any]] = []
@@ -172,69 +347,79 @@ def scan_profile_findings(
     insecure_tls_hits: list[dict[str, Any]] = []
     authority_hits: list[dict[str, Any]] = []
 
+    def scan_file(base_root: Path, scope_label: str, fp: Path) -> None:
+        if fp.is_symlink():
+            return
+        try:
+            rel = fp.relative_to(base_root).as_posix()
+        except ValueError:
+            rel = fp.name
+        base_lower = fp.name.lower()
+        if norm == DeploymentProfile.ONLINE and hygiene.is_env_leak_name(base_lower):
+            authority_hits.append({
+                "scope": scope_label,
+                "file": rel,
+                "line": 0,
+                "rule": "server-env-file-in-client",
+            })
+        if not _is_profile_scan_file(fp):
+            return
+        try:
+            st = fp.stat()
+            if st.st_size > 2_000_000:
+                return
+            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            return
+        for ln, line in enumerate(text.splitlines(), 1):
+            if norm == DeploymentProfile.OFFLINE:
+                if _RE_OFFLINE_DEV_ENDPOINT.search(line):
+                    dev_endpoints.append({
+                        "scope": scope_label,
+                        "file": rel,
+                        "line": ln,
+                        "rule": "leftover-dev-endpoint",
+                    })
+                continue
+            for m in _RE_ONLINE_CLEARTEXT_URL.finditer(line):
+                host = m.group(1)
+                if not _is_benign_reference_host(host):
+                    cleartext_hits.append({
+                        "scope": scope_label,
+                        "file": rel,
+                        "line": ln,
+                        "host": host.lower(),
+                        "rule": "cleartext-endpoint",
+                    })
+                    break
+            if _RE_ONLINE_INSECURE_TLS.search(line):
+                insecure_tls_hits.append({
+                    "scope": scope_label,
+                    "file": rel,
+                    "line": ln,
+                    "rule": "insecure-tls-bypass",
+                })
+            if _RE_ONLINE_ADMIN_KEY.search(line):
+                authority_hits.append({
+                    "scope": scope_label,
+                    "file": rel,
+                    "line": ln,
+                    "rule": "client-embedded-admin-or-service-credential",
+                })
+
     def scan_tree(base_root: Path, scope_label: str, roots: list[Path], excl: set[str]) -> None:
         for root in roots:
+            if not root.exists():
+                continue
+            if root.is_file():
+                scan_file(base_root, scope_label, root)
+                continue
             if not root.is_dir():
                 continue
             for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
                 dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
                 for fn in sorted(filenames):
-                    fp = Path(dirpath) / fn
-                    if fp.is_symlink():
-                        continue
-                    rel = fp.relative_to(base_root).as_posix()
-                    base_lower = fn.lower()
-                    if norm == DeploymentProfile.ONLINE and hygiene.is_env_leak_name(base_lower):
-                        authority_hits.append({
-                            "scope": scope_label,
-                            "file": rel,
-                            "line": 0,
-                            "rule": "server-env-file-in-client",
-                        })
-                    if not _is_profile_scan_file(fp):
-                        continue
-                    try:
-                        st = fp.stat()
-                        if st.st_size > 2_000_000:
-                            continue
-                        text = fp.read_text(encoding="utf-8-sig", errors="replace")
-                    except OSError:
-                        continue
-                    for ln, line in enumerate(text.splitlines(), 1):
-                        if norm == DeploymentProfile.OFFLINE:
-                            if _RE_OFFLINE_DEV_ENDPOINT.search(line):
-                                dev_endpoints.append({
-                                    "scope": scope_label,
-                                    "file": rel,
-                                    "line": ln,
-                                    "rule": "leftover-dev-endpoint",
-                                })
-                            continue
-                        for m in _RE_ONLINE_CLEARTEXT_URL.finditer(line):
-                            host = m.group(1)
-                            if not _is_benign_cleartext_host(host):
-                                cleartext_hits.append({
-                                    "scope": scope_label,
-                                    "file": rel,
-                                    "line": ln,
-                                    "host": host.lower(),
-                                    "rule": "cleartext-endpoint",
-                                })
-                                break
-                        if _RE_ONLINE_INSECURE_TLS.search(line):
-                            insecure_tls_hits.append({
-                                "scope": scope_label,
-                                "file": rel,
-                                "line": ln,
-                                "rule": "insecure-tls-bypass",
-                            })
-                        if _RE_ONLINE_ADMIN_KEY.search(line):
-                            authority_hits.append({
-                                "scope": scope_label,
-                                "file": rel,
-                                "line": ln,
-                                "rule": "client-embedded-admin-or-service-credential",
-                            })
+                    scan_file(base_root, scope_label, Path(dirpath) / fn)
 
     scan_tree(project_root, "project", source_roots, excluded)
     if build_dir is not None and build_dir.is_dir():

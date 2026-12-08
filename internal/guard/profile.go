@@ -9,13 +9,17 @@ import (
 	"strings"
 )
 
-// DeploymentProfile represents the explicit game deployment architecture:
-// single-player pure-local ("offline", default) or multiplayer with a server ("online").
+// DeploymentProfile represents the requested or resolved game deployment architecture:
+// automatic signal detection ("auto", default), pure single-player local ("offline"),
+// or multiplayer with a server ("online").
 type DeploymentProfile string
 
 const (
+	ProfileAuto    DeploymentProfile = "auto"
 	ProfileOffline DeploymentProfile = "offline"
 	ProfileOnline  DeploymentProfile = "online"
+
+	MaxDetectedSignals = 8
 )
 
 // ProfileSpec encodes all profile-specific metadata and guidance in one domain table.
@@ -27,8 +31,22 @@ type ProfileSpec struct {
 	Checklist []string          `json:"checklist"`
 }
 
+// ProfileResolution captures the complete domain resolution of requested vs active
+// deployment profile, source ("auto" or "manual"), detected signals, and guidance.
+type ProfileResolution struct {
+	Requested       DeploymentProfile `json:"requested_profile"`
+	Active          DeploymentProfile `json:"deployment_profile"`
+	Source          string            `json:"profile_source"`
+	DetectedSignals []string          `json:"profile_detected_signals"`
+	Guidance        ProfileSpec       `json:"profile_guidance"`
+}
+
 var profileAliases = map[string]DeploymentProfile{
-	"":              ProfileOffline,
+	"":              ProfileAuto,
+	"auto":          ProfileAuto,
+	"detect":        ProfileAuto,
+	"auto-detect":   ProfileAuto,
+	"auto_detect":   ProfileAuto,
 	"offline":       ProfileOffline,
 	"singleplayer":  ProfileOffline,
 	"single-player": ProfileOffline,
@@ -44,7 +62,7 @@ var profileRegistry = map[DeploymentProfile]ProfileSpec{
 		Mode:    ProfileOffline,
 		LabelEN: "Single-Player / Offline (Zero Server)",
 		LabelZH: "单机纯本地游戏（零服务器）",
-		Summary: "Pure single-player local build profile (default, zero game server required). Focuses on stripping debug symbols and source maps, keeping signing keys outside the package, per-build random seeds, targeted obfuscation or container encryption, and driverless OS file locks to protect Demo and launch windows against automated AI reverse engineering.",
+		Summary: "Pure single-player local build profile (zero game server required). Focuses on stripping debug symbols and source maps, keeping signing keys outside the package, per-build random seeds, targeted obfuscation or container encryption, and driverless OS file locks to protect Demo and launch windows against automated AI reverse engineering.",
 		Checklist: []string{
 			"Strip .pdb, .dSYM, .map files, inline source maps, .env files, and private keys from release packages.",
 			"Keep signing and encryption keys strictly outside the game repository and shipped release directory.",
@@ -68,7 +86,7 @@ var profileRegistry = map[DeploymentProfile]ProfileSpec{
 }
 
 // ParseDeploymentProfile parses a user-provided deployment profile string strictly.
-// Empty string defaults to ProfileOffline. Unknown values are rejected with a coded GuardError.
+// Empty string defaults to ProfileAuto. Unknown values are rejected with a coded GuardError.
 func ParseDeploymentProfile(raw string) (DeploymentProfile, error) {
 	norm := strings.ToLower(strings.TrimSpace(raw))
 	if p, ok := profileAliases[norm]; ok {
@@ -76,7 +94,7 @@ func ParseDeploymentProfile(raw string) (DeploymentProfile, error) {
 	}
 	return "", NewCodedError(
 		"INVALID_DEPLOYMENT_PROFILE",
-		fmt.Sprintf("Invalid deployment profile %q: expected 'offline' (single-player local, default) or 'online' (multiplayer with server).", raw),
+		fmt.Sprintf("Invalid deployment profile %q: expected 'auto' (default, one-click auto-detect), 'offline' (single-player local), or 'online' (multiplayer with server).", raw),
 	)
 }
 
@@ -104,7 +122,7 @@ func ResolveProfileFlag(profileVal, modeVal string) (DeploymentProfile, error) {
 	return ParseDeploymentProfile(mRaw)
 }
 
-// ProfileGuidance returns a fresh copy of the domain specification for p.
+// ProfileGuidance returns a fresh copy of the domain specification for a concrete profile (offline or online).
 func ProfileGuidance(p DeploymentProfile) ProfileSpec {
 	spec, ok := profileRegistry[p]
 	if !ok {
@@ -116,47 +134,151 @@ func ProfileGuidance(p DeploymentProfile) ProfileSpec {
 	return spec
 }
 
+type signalRule struct {
+	label string
+	re    *regexp.Regexp
+}
+
 var (
 	reOfflineDevEndpoint = regexp.MustCompile(`(?i)\b(?:https?|wss?)://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:staging|dev|qa|preprod|sandbox)\.[a-z0-9.-]+|[a-z0-9.-]+\.(?:local|internal|lan))(?::\d+)?(?:/[^\s"'<>]*)?`)
 	reOnlineCleartextURL = regexp.MustCompile(`(?i)\b(?:http|ws)://([a-z0-9.-]+)(?::\d+)?(?:/[^\s"'<>]*)?`)
 	reOnlineInsecureTLS  = regexp.MustCompile(`(?i)(?:InsecureSkipVerify\s*[:=]\s*true|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0['"]?|rejectUnauthorized\s*:\s*false|ServerCertificateValidationCallback\s*(?:\+?=)\s*[^;\r\n]*=>\s*true|ValidateCertificate\s*\([^)]*\)\s*=>\s*true|usesCleartextTraffic\s*=\s*["']?true["']?|CURLOPT_SSL_VERIFYPEER\s*,\s*0|TLSOptions\.client_unsafe\s*\(|verify\s*=\s*False\b)`)
 	reOnlineAdminKey     = regexp.MustCompile(`(?i)\b(?:service[_-]?role[_-]?key|supabase[_-]?service[_-]?role|admin[_-]?api[_-]?key|admin[_-]?secret|server[_-]?secret|master[_-]?key|jwt[_-]?secret|database[_-]?url|redis[_-]?url)\b["']?\s*[:=]\s*["'][^"'\r\n]{4,}["']|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s"'<>]+`)
 
+	reAutoEndpointURL  = regexp.MustCompile(`(?i)\b(https?|wss?)://([a-z0-9.-]+)(?::\d+)?(/[^\s"'<>]*)?`)
+	reEndpointHostHint = regexp.MustCompile(`(?i)(?:^|\.)(?:api|auth|login|match|matchmaking|lobby|game|server|gateway|ws|wss|patch|update|hotupdate|hot-update|backend|rpc|multiplayer|realtime|play|cdn|sync|leaderboard|store|shop|pay)\.`)
+	reEndpointPathHint = regexp.MustCompile(`(?i)/(?:api|v[1-9]|login|auth|token|session|match|matchmaking|lobby|room|join|rpc|graphql|ws|socket|update|hotupdate|hot-update|patch|manifest|leaderboard|save|sync|shop|store|pay|purchase|inventory|player|account|telemetry|analytics)(?:/|$|\?)`)
+	reOfflineMPPeer    = regexp.MustCompile(`(?i)\bOfflineMultiplayerPeer\b`)
+
+	multiplayerSignalRules = []signalRule{
+		{"Mirror", regexp.MustCompile(`(?i)(?:\busing\s+Mirror\b|\bMirror\.(?:Network\w*|Transport|Authenticators|SimpleWeb)\b|\bNetworkBehaviour\b|\bcom\.vis2k\.mirror\b|["']Mirror["'])`)},
+		{"FishNet", regexp.MustCompile(`(?i)\bFishNet\b`)},
+		{"Photon", regexp.MustCompile(`(?i)\b(?:Photon\.Pun|Photon\.Realtime|PhotonNetwork|PhotonView|com\.exitgames\.photon|Photon)\b`)},
+		{"Unity.Netcode", regexp.MustCompile(`(?i)\b(?:Unity\.Netcode|com\.unity\.netcode(?:\.gameobjects)?)\b`)},
+		{"Nakama", regexp.MustCompile(`(?i)\bNakama\b`)},
+		{"PlayFab", regexp.MustCompile(`(?i)\bPlayFab\b`)},
+		{"SteamNetworkingSockets", regexp.MustCompile(`(?i)\b(?:SteamNetworkingSockets|ISteamNetworkingSockets)\b`)},
+		{"EpicOnlineServices", regexp.MustCompile(`(?i)\b(?:EpicOnlineServices|Epic\.OnlineServices)\b`)},
+		{"ENetMultiplayerPeer", regexp.MustCompile(`(?i)\bENetMultiplayerPeer\b`)},
+		{"WebSocketPeer", regexp.MustCompile(`(?i)\bWebSocketPeer\b`)},
+		{"MultiplayerPeer", regexp.MustCompile(`(?i)\b(?:MultiplayerPeer|SceneMultiplayer)\b`)},
+		{"OnlineSubsystem", regexp.MustCompile(`(?i)\bOnlineSubsystem\w*\b`)},
+		{"SocketIO", regexp.MustCompile(`(?i)\b(?:SocketIO|SocketIOClient|socket\.io)\b`)},
+		{"DedicatedServer", regexp.MustCompile(`(?i)\bDedicatedServer\b`)},
+		{"WebSocket", regexp.MustCompile(`(?i)\b(?:ClientWebSocket|WebSocketSharp|WebSocket)\b`)},
+	}
+
 	profileTextExts = map[string]bool{
 		".cs": true, ".cpp": true, ".c": true, ".h": true, ".hpp": true,
 		".py": true, ".lua": true, ".ini": true, ".cfg": true, ".json": true,
 		".yaml": true, ".yml": true, ".xml": true, ".txt": true, ".config": true,
 		".ts": true, ".js": true, ".mjs": true, ".cjs": true, ".gd": true, ".gml": true,
-		".manifest": true, ".properties": true,
+		".manifest": true, ".properties": true, ".uproject": true, ".yyp": true,
+		".csproj": true, ".asmdef": true,
 	}
 
-	benignCleartextHosts = map[string]bool{
-		"localhost":           true,
-		"127.0.0.1":           true,
-		"0.0.0.0":             true,
-		"www.w3.org":          true,
-		"w3.org":              true,
-		"schemas.microsoft.com": true,
-		"schemas.android.com": true,
+	benignReferenceHosts = map[string]bool{
+		"localhost":                  true,
+		"127.0.0.1":                  true,
+		"0.0.0.0":                    true,
+		"::1":                        true,
+		"[::1]":                      true,
+		"www.w3.org":                 true,
+		"w3.org":                     true,
+		"schemas.microsoft.com":      true,
+		"schemas.android.com":        true,
 		"schemas.openxmlformats.org": true,
-		"ns.adobe.com":        true,
-		"purl.org":            true,
-		"xml.org":             true,
-		"example.com":         true,
-		"www.example.com":     true,
-		"unity3d.com":         true,
-		"docs.unity3d.com":    true,
-		"unrealengine.com":    true,
-		"godotengine.org":     true,
+		"schemas.xmlsoap.org":        true,
+		"ns.adobe.com":               true,
+		"purl.org":                   true,
+		"xml.org":                    true,
+		"xmlpull.org":                true,
+		"github.com":                 true,
+		"www.github.com":             true,
+		"raw.githubusercontent.com":  true,
+		"gist.github.com":            true,
+		"gitlab.com":                 true,
+		"bitbucket.org":              true,
+		"unity3d.com":                true,
+		"docs.unity3d.com":           true,
+		"unity.com":                  true,
+		"docs.unity.com":             true,
+		"unrealengine.com":           true,
+		"docs.unrealengine.com":      true,
+		"epicgames.com":              true,
+		"godotengine.org":            true,
+		"docs.godotengine.org":       true,
+		"cocos.com":                  true,
+		"docs.cocos.com":             true,
+		"cocos2d-x.org":              true,
+		"gamemaker.io":               true,
+		"manual.gamemaker.io":        true,
+		"yoyogames.com":              true,
+		"apache.org":                 true,
+		"www.apache.org":             true,
+		"opensource.org":             true,
+		"www.opensource.org":         true,
+		"creativecommons.org":        true,
+		"gnu.org":                    true,
+		"www.gnu.org":                true,
+		"mozilla.org":                true,
+		"www.mozilla.org":            true,
+		"spdx.org":                   true,
+		"mit-license.org":            true,
+		"unlicense.org":              true,
+		"example.com":                true,
+		"www.example.com":            true,
+		"example.org":                true,
+		"www.example.org":            true,
+		"example.net":                true,
+		"www.example.net":            true,
+		"steampowered.com":           true,
+		"store.steampowered.com":     true,
+		"steamcommunity.com":         true,
+		"discord.gg":                 true,
+		"discord.com":                true,
+		"twitter.com":                true,
+		"x.com":                      true,
+		"youtube.com":                true,
+		"youtu.be":                   true,
+		"itch.io":                    true,
+		"reddit.com":                 true,
+		"wikipedia.org":              true,
+	}
+
+	benignReferenceSuffixes = []string{
+		".w3.org",
+		".unity3d.com",
+		".unity.com",
+		".unrealengine.com",
+		".godotengine.org",
+		".cocos.com",
+		".gamemaker.io",
+		".yoyogames.com",
+		".apache.org",
+		".opensource.org",
+		".github.com",
+		".githubusercontent.com",
+		".example.com",
+		".example.org",
+		".example.net",
+		".local",
+		".internal",
+		".lan",
 	}
 )
 
-func isBenignCleartextHost(host string) bool {
+func isBenignReferenceHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
-	if benignCleartextHosts[h] {
+	if benignReferenceHosts[h] {
 		return true
 	}
-	return strings.HasSuffix(h, ".w3.org") || strings.HasSuffix(h, ".example.com") || strings.HasSuffix(h, ".invalid")
+	for _, suf := range benignReferenceSuffixes {
+		if strings.HasSuffix(h, suf) {
+			return true
+		}
+	}
+	return false
 }
 
 func isProfileScanFile(fp string) bool {
@@ -168,18 +290,83 @@ func isProfileScanFile(fp string) bool {
 	return IsEnvLeakName(base) || base == "androidmanifest.xml" || base == "project.godot"
 }
 
-// ScanProfileFindings evaluates DeploymentProfile-specific rules over the given source roots
-// and optional packaged build directory. Values are never echoed; only file, line, rule, and safe host hints.
-func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) ([]Finding, error) {
-	var devEndpoints []map[string]any
-	var cleartextHits []map[string]any
-	var insecureTLSHits []map[string]any
-	var authorityHits []map[string]any
+// DetectMultiplayerSignals scans source roots (files or directories) and optional buildDir
+// read-only for concrete multiplayer SDK or non-localhost server endpoint signals.
+// Returns up to MaxDetectedSignals concise "file: signal" entries without echoing secrets.
+func DetectMultiplayerSignals(projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) ([]string, error) {
+	seen := map[string]bool{}
+	var signals []string
 
-	scanTree := func(baseRoot, scopeLabel string, roots []string, skip map[string]bool) error {
+	record := func(rel, sig string) {
+		entry := rel + ": " + sig
+		if seen[entry] {
+			return
+		}
+		seen[entry] = true
+		signals = append(signals, entry)
+	}
+
+	scanFile := func(baseRoot, fp string) {
+		if !isProfileScanFile(fp) {
+			return
+		}
+		if IsLinked(fp) {
+			return
+		}
+		st, err := os.Stat(fp)
+		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
+			return
+		}
+		raw, err := os.ReadFile(fp)
+		if err != nil {
+			return
+		}
+		rel, err := filepath.Rel(baseRoot, fp)
+		if err != nil {
+			rel = filepath.Base(fp)
+		}
+		rel = filepath.ToSlash(rel)
+		text, _ := DecodeConfig(raw)
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		for _, line := range lines {
+			for _, rule := range multiplayerSignalRules {
+				if rule.re.MatchString(line) {
+					if rule.label == "MultiplayerPeer" && reOfflineMPPeer.MatchString(line) {
+						continue
+					}
+					record(rel, rule.label)
+				}
+			}
+			for _, m := range reAutoEndpointURL.FindAllStringSubmatch(line, -1) {
+				if len(m) < 4 {
+					continue
+				}
+				scheme := strings.ToLower(m[1])
+				host := strings.ToLower(m[2])
+				pathPart := strings.ToLower(m[3])
+				if isBenignReferenceHost(host) {
+					continue
+				}
+				if scheme == "ws" || scheme == "wss" || scheme == "http" {
+					record(rel, "endpoint "+scheme+"://"+host)
+				} else if reEndpointHostHint.MatchString(host) || reEndpointPathHint.MatchString(pathPart) {
+					record(rel, "endpoint https://"+host)
+				}
+			}
+		}
+	}
+
+	scanTree := func(baseRoot string, roots []string, skip map[string]bool) error {
 		for _, r := range roots {
+			if strings.TrimSpace(r) == "" {
+				continue
+			}
 			fi, err := os.Stat(r)
-			if err != nil || !fi.IsDir() {
+			if err != nil {
+				continue
+			}
+			if !fi.IsDir() {
+				scanFile(baseRoot, r)
 				continue
 			}
 			files, err := WalkFiles(r, skip)
@@ -187,73 +374,185 @@ func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRo
 				return err
 			}
 			for _, fp := range files {
-				rel, _ := filepath.Rel(baseRoot, fp)
-				rel = filepath.ToSlash(rel)
-				baseLower := strings.ToLower(filepath.Base(rel))
-				if profile == ProfileOnline && IsEnvLeakName(baseLower) {
-					authorityHits = append(authorityHits, map[string]any{
+				scanFile(baseRoot, fp)
+			}
+		}
+		return nil
+	}
+
+	if err := scanTree(projectRoot, sourceRoots, skipDirs); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(buildDir) != "" {
+		if absBuild, err := AbsolutePath(buildDir); err == nil {
+			if fi, statErr := os.Stat(absBuild); statErr == nil && fi.IsDir() {
+				if err := scanTree(absBuild, []string{absBuild}, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
+	sort.Strings(signals)
+	if len(signals) > MaxDetectedSignals {
+		signals = signals[:MaxDetectedSignals]
+	}
+	if signals == nil {
+		signals = []string{}
+	}
+	return signals, nil
+}
+
+// ResolveEffectiveProfile resolves requested profile ("auto", "offline", or "online")
+// into a concrete ProfileResolution with active profile ("offline" or "online"),
+// source ("auto" or "manual"), detected signals, and guidance.
+func ResolveEffectiveProfile(requested DeploymentProfile, projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) (ProfileResolution, error) {
+	norm, err := ParseDeploymentProfile(string(requested))
+	if err != nil {
+		return ProfileResolution{}, err
+	}
+	if norm == ProfileOffline || norm == ProfileOnline {
+		return ProfileResolution{
+			Requested:       norm,
+			Active:          norm,
+			Source:          "manual",
+			DetectedSignals: []string{},
+			Guidance:        ProfileGuidance(norm),
+		}, nil
+	}
+	signals, err := DetectMultiplayerSignals(projectRoot, sourceRoots, buildDir, skipDirs)
+	if err != nil {
+		return ProfileResolution{}, err
+	}
+	active := ProfileOffline
+	if len(signals) > 0 {
+		active = ProfileOnline
+	}
+	return ProfileResolution{
+		Requested:       ProfileAuto,
+		Active:          active,
+		Source:          "auto",
+		DetectedSignals: signals,
+		Guidance:        ProfileGuidance(active),
+	}, nil
+}
+
+// ProjectScanRoots returns the read-only source roots and skip dirs used for Unity/Unreal
+// auto-detection and profile scanning.
+func ProjectScanRoots(p *Project) ([]string, map[string]bool) {
+	skipDirs := map[string]bool{".git": true, StateDir: true, "Library": true, "Intermediate": true, "Binaries": true, "Editor": true, "node_modules": true}
+	if p.Engine == "unity" {
+		return []string{
+			filepath.Join(p.Root, "Assets"),
+			filepath.Join(p.Root, "Packages", "manifest.json"),
+		}, skipDirs
+	}
+	return []string{
+		filepath.Join(p.Root, "Source"),
+		filepath.Join(p.Root, "Plugins"),
+		filepath.Join(p.Root, "Config"),
+		p.Descriptor,
+	}, skipDirs
+}
+
+// ScanProfileFindings evaluates concrete DeploymentProfile rules ("offline" or "online")
+// over the given source roots and optional packaged build directory.
+// Values are never echoed; only file, line, rule, and safe host hints.
+func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool) ([]Finding, error) {
+	var devEndpoints []map[string]any
+	var cleartextHits []map[string]any
+	var insecureTLSHits []map[string]any
+	var authorityHits []map[string]any
+
+	scanFile := func(baseRoot, scopeLabel, fp string) {
+		rel, _ := filepath.Rel(baseRoot, fp)
+		rel = filepath.ToSlash(rel)
+		baseLower := strings.ToLower(filepath.Base(rel))
+		if profile == ProfileOnline && IsEnvLeakName(baseLower) {
+			authorityHits = append(authorityHits, map[string]any{
+				"scope": scopeLabel,
+				"file":  rel,
+				"line":  0,
+				"rule":  "server-env-file-in-client",
+			})
+		}
+		if !isProfileScanFile(fp) {
+			return
+		}
+		st, err := os.Stat(fp)
+		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
+			return
+		}
+		raw, err := os.ReadFile(fp)
+		if err != nil {
+			return
+		}
+		text, _ := DecodeConfig(raw)
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		for idx, line := range lines {
+			ln := idx + 1
+			if profile == ProfileOffline {
+				if reOfflineDevEndpoint.MatchString(line) {
+					devEndpoints = append(devEndpoints, map[string]any{
 						"scope": scopeLabel,
 						"file":  rel,
-						"line":  0,
-						"rule":  "server-env-file-in-client",
+						"line":  ln,
+						"rule":  "leftover-dev-endpoint",
 					})
 				}
-				if !isProfileScanFile(fp) {
-					continue
+				continue
+			}
+			// Online profile checks
+			for _, m := range reOnlineCleartextURL.FindAllStringSubmatch(line, -1) {
+				if len(m) >= 2 && !isBenignReferenceHost(m[1]) {
+					cleartextHits = append(cleartextHits, map[string]any{
+						"scope": scopeLabel,
+						"file":  rel,
+						"line":  ln,
+						"host":  strings.ToLower(m[1]),
+						"rule":  "cleartext-endpoint",
+					})
+					break
 				}
-				st, err := os.Stat(fp)
-				if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
-					continue
-				}
-				raw, err := os.ReadFile(fp)
-				if err != nil {
-					continue
-				}
-				text, _ := DecodeConfig(raw)
-				lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-				for idx, line := range lines {
-					ln := idx + 1
-					if profile == ProfileOffline {
-						if reOfflineDevEndpoint.MatchString(line) {
-							devEndpoints = append(devEndpoints, map[string]any{
-								"scope": scopeLabel,
-								"file":  rel,
-								"line":  ln,
-								"rule":  "leftover-dev-endpoint",
-							})
-						}
-						continue
-					}
-					// Online profile checks
-					for _, m := range reOnlineCleartextURL.FindAllStringSubmatch(line, -1) {
-						if len(m) >= 2 && !isBenignCleartextHost(m[1]) {
-							cleartextHits = append(cleartextHits, map[string]any{
-								"scope": scopeLabel,
-								"file":  rel,
-								"line":  ln,
-								"host":  strings.ToLower(m[1]),
-								"rule":  "cleartext-endpoint",
-							})
-							break
-						}
-					}
-					if reOnlineInsecureTLS.MatchString(line) {
-						insecureTLSHits = append(insecureTLSHits, map[string]any{
-							"scope": scopeLabel,
-							"file":  rel,
-							"line":  ln,
-							"rule":  "insecure-tls-bypass",
-						})
-					}
-					if reOnlineAdminKey.MatchString(line) {
-						authorityHits = append(authorityHits, map[string]any{
-							"scope": scopeLabel,
-							"file":  rel,
-							"line":  ln,
-							"rule":  "client-embedded-admin-or-service-credential",
-						})
-					}
-				}
+			}
+			if reOnlineInsecureTLS.MatchString(line) {
+				insecureTLSHits = append(insecureTLSHits, map[string]any{
+					"scope": scopeLabel,
+					"file":  rel,
+					"line":  ln,
+					"rule":  "insecure-tls-bypass",
+				})
+			}
+			if reOnlineAdminKey.MatchString(line) {
+				authorityHits = append(authorityHits, map[string]any{
+					"scope": scopeLabel,
+					"file":  rel,
+					"line":  ln,
+					"rule":  "client-embedded-admin-or-service-credential",
+				})
+			}
+		}
+	}
+
+	scanTree := func(baseRoot, scopeLabel string, roots []string, skip map[string]bool) error {
+		for _, r := range roots {
+			if strings.TrimSpace(r) == "" {
+				continue
+			}
+			fi, err := os.Stat(r)
+			if err != nil {
+				continue
+			}
+			if !fi.IsDir() {
+				scanFile(baseRoot, scopeLabel, r)
+				continue
+			}
+			files, err := WalkFiles(r, skip)
+			if err != nil {
+				return err
+			}
+			for _, fp := range files {
+				scanFile(baseRoot, scopeLabel, fp)
 			}
 		}
 		return nil

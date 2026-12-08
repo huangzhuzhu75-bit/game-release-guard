@@ -31,20 +31,23 @@
 **Usa cualquier línea por separado o combinada.** El AI Skill y el binario único `grg` (CLI / Web UI offline / MCP) no requieren Python; el toolkit Python heredado compatible requiere Python 3.10+.
 
 <a id="deployment-profiles"></a>
-## Un Jugador Offline (`--profile offline`, predeterminado) vs Multijugador Con Servidor (`--profile online`)
+## Nuevo en v0.8.3: Detección Automática en un Clic (`--profile auto`, por defecto) + Modo Offline (`--profile offline`) y Online (`--profile online`)
 
-Game Release Guard distingue de forma nativa entre **juegos locales para un solo jugador** y **juegos multijugador con servidor** en Go CLI, Python CLI, la Web UI offline (`grg ui`) y el MCP local offline por stdio (parámetro `profile`):
+Game Release Guard activa por defecto **`--profile auto`** en Go CLI, Python CLI, Web UI offline (`grg ui`, barra de 3 modos) y el servidor local offline stdio MCP de 13 herramientas, con anulación manual en cualquier momento:
 
-| Perfil de despliegue | Opción (alias `--mode`) | Arquitectura del juego | Enfoque de auditoría y guía |
+| Perfil de despliegue | Flag (alias `--mode`) | Resolución y arquitectura | Enfoque de auditoría y guía |
 |---|---|---|---|
-| **Un Jugador / Offline** *(Predeterminado)* | `--profile offline` | Juego local 100% offline (sin servidor requerido) | Endurecimiento local completo: elimina `.pdb`/`.map`/source maps en línea, revisa secretos de alta entropía, mantiene claves de firma fuera del paquete, usa semillas aleatorias por compilación, ofuscación/cifrado selectivo y bloqueos de archivos del SO sin controladores; marca URLs residuales de `localhost`/`127.0.0.1`/staging (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Nunca pide mover lógica a un servidor en juegos de un jugador. |
-| **Multijugador / Con Servidor** | `--profile online` | Juegos en línea, cooperativos o con backend | Ejecuta todas las comprobaciones locales y **además** bloquea endpoints `http://`/`ws://` en texto claro fuera de localhost (`ONLINE_CLEARTEXT_ENDPOINT`) y omisiones de verificación TLS (`ONLINE_INSECURE_TLS`), marca claves de administrador o archivos `.env` en el cliente (`ONLINE_CLIENT_AUTHORITY_RISK`) y emite una **Lista de Límites Cliente vs Servidor**. |
+| **Detección automática** *(Por defecto)* | `--profile auto` | Escaneo rápido de solo lectura en busca de SDKs de red (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) y endpoints API/login/matchmaking no locales (ignorando URLs de documentación/esquemas como `w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org`). | **0 señales -> `offline`** (un jugador sin servidor); **>= 1 señal -> `online`** (multijugador con servidor) listando exactamente `profile_detected_signals`. |
+| **Un jugador / Offline** *(Manual)* | `--profile offline` | Juego local 100% para un jugador (sin servidor) | Endurecimiento local completo: elimina `.pdb`/`.map`/source maps inline, mantiene claves fuera del paquete, usa bloqueos de archivo del SO sin drivers y detecta URLs `localhost`/staging residuales (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Nunca pide mover lógica a un servidor. |
+| **Multijugador / Con servidor** *(Manual)* | `--profile online` | Juego online, cooperativo o conectado a backend | Ejecuta todas las pruebas locales y bloquea endpoints en texto claro `http://`/`ws://` (`ONLINE_CLEARTEXT_ENDPOINT`) y omisiones de TLS (`ONLINE_INSECURE_TLS`), señala claves admin o `.env` en el cliente (`ONLINE_CLIENT_AUTHORITY_RISK`) y genera la **lista de límites Cliente vs Servidor**. |
 
 ```shell
-# Auditoría offline predeterminada para un jugador (sin servidor):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# Detección automática en un clic (por defecto --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# Auditoría explícita para multijugador con servidor (TLS, texto claro y límites cliente-servidor):
+# Anulación manual en cualquier momento:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

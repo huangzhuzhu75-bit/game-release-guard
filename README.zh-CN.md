@@ -6,7 +6,7 @@
 
 **在游戏上架前，拦住 10 秒一键解包与自动化反逆向。**
 
-面向 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的 7-8 MB 零 Python 离线 CLI、离线网页控制台、五引擎 AI Skill 及 13 工具本地离线 stdio MCP。默认面向 **100% 纯单机离线构建（无需游戏服务器）**，并支持按需切换 `--profile online` 联机/含服务端边界检查。零运行时注入，零游戏体积膨胀。
+面向 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的 7-8 MB 零 Python 离线 CLI、离线网页控制台、五引擎 AI Skill 及 13 工具本地离线 stdio MCP。内置 **v0.8.3 一键自动识别（`--profile auto`，默认）**，自动区分 **纯单机离线构建（零服务器要求）** 与 **联机 / 含服务端构建**，并随时支持 `--profile offline` / `--profile online` 手动覆盖。零运行时注入，零游戏体积膨胀。
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Binary Size](https://img.shields.io/badge/体积-7--8%20MB%20纯离线-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
@@ -24,7 +24,7 @@
 
 </div>
 
-[30 秒看懂](#30-秒看懂为什么用它) · [单机与联机模式](#deployment-profiles) · [对抗逆向防线](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地离线 stdio MCP](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [路线图与社区](#路线图与开源社区)
+[30 秒看懂](#30-秒看懂为什么用它) · [一键识别单机与联机](#deployment-profiles) · [对抗逆向防线](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地离线 stdio MCP](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [路线图与社区](#路线图与开源社区)
 
 ---
 
@@ -51,37 +51,40 @@
 - **零游戏体积膨胀**：不往你的游戏成品里塞入笨重的第三方运行时 SDK。
 - **诚实的安全边界**：没有任何客户端方案能保证绝对防住顶级人工 reverse engineering。`grg` 的核心目标，是在发版前堵死低级源码泄漏，让 10 秒一键解包器和批量自动化工具直接失效。
 
+<a id="deployment-profiles"></a>
+## v0.8.3 新特性：一键自动识别（`--profile auto`，默认）+ 单机/联机手动覆盖
+
+不用每次手动选择架构。Game Release Guard 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg ui` 顶部三态模式栏）以及 13 工具本地离线 stdio MCP 全链路默认启用 **`--profile auto` 一键自动识别**，同时保留一键手动覆盖能力：
+
+| 部署模式 | 参数（别名 `--mode`） | 判定与工作方式 | 检查项与防护指引重点 |
+|---|---|---|---|
+| **一键自动识别** *（默认）* | `--profile auto` | 只读快速探测工程与打包目录中的联机 SDK（`Mirror`、`FishNet`、`Photon`、`Unity.Netcode`、`Nakama`、`PlayFab`、`SteamNetworkingSockets`、`EpicOnlineServices`、`ENetMultiplayerPeer`、`WebSocketPeer`、`MultiplayerPeer`、`OnlineSubsystem`、`SocketIO`、`DedicatedServer`、`WebSocket`）及非本机 API/登录/匹配/热更新地址（自动忽略 `w3.org`、`schemas.microsoft.com`、`github.com`、`unity3d.com`、`godotengine.org`、`cocos.com`、`apache.org`、`opensource.org` 等文档与协议 URL）。 | **0 个信号 -> `offline`**（单机纯本地，零服务器要求）；**>= 1 个信号 -> `online`**（联机 / 含服务端），并列出精确的 `profile_detected_signals`（最多 8 条 `文件: 信号`）。 |
+| **单机纯本地** *（手动覆盖）* | `--profile offline` | 强制走纯单机本地模式（`profile_source: manual`） | 完整本地构建加固：剥离 `.pdb`/`.map`/内联源码映射与调试符号、高熵密钥排查、签名密钥包外独立保存、每次构建随机种子、定向混淆/加密与免驱动 OS 文件锁，并标记单机包遗留的 `localhost`/`127.0.0.1`/staging 开发地址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。绝不向单机开发者输出“把逻辑放到服务端”的建议。 |
+| **联机 / 含服务端** *（手动覆盖）* | `--profile online` | 强制走联机 / 含服务端模式（`profile_source: manual`） | 执行全部本地构建检查，并**额外**阻断非本机明文 `http://`/`ws://` 接口（`ONLINE_CLEARTEXT_ENDPOINT`）与 TLS 证书校验绕过（`ONLINE_INSECURE_TLS`），标记客户端误带管理/服务端密钥或 `.env` 文件（`ONLINE_CLIENT_AUTHORITY_RISK`），并输出**客户端与服务端权威边界清单**。 |
+
+```shell
+# 一键自动识别（默认 --profile auto：0 个联机信号判为 offline，检出信号自动切入 online）：
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
+
+# 随时手动覆盖任意引擎的部署模式：
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
+./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
+./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative" --profile auto
+./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin" --profile auto
+./grg godot scan "D:/Games/MyGodotGame" --profile auto
+```
+
 ## 核心功能（三条交付线）
 
 | 交付线 / 功能 | 能做什么 |
 |---|---|
 | **① 引擎发布工具链（零 Python 单文件 `grg` + 兼容 Python CLI/GUI）** | Unity 6 / Unreal 5 备份恢复、配置适配、符号分离、发布检查与回滚；**Godot 4.6.3 / 4.7.2 原生保护**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符号混淆、PCK v3/v4、外部固定版本号 Ed25519 签验与句柄锁定逐次签验后启动；旧 Python 模块继续保留自定义 3D AES-256 模板编译与 57 KB C 启动器）。 |
 | **② 五引擎中英双语 AI Skill** | 单目录 [Skill ZIP](downloads/game-release-guard-skill.zip)（17 文件，零 Python，含 `SKILL.md` / `SKILL.en.md` 与五大引擎中英双语文档），覆盖 Unity、Unreal、Godot、Cocos Creator、GameMaker 的多语言安全开发、只读检查与授权加固。 |
-| **③ 零依赖本地离线 stdio MCP（13 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）与兼容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 均对齐 13 工具与 `0.8.3`，仅通过本机标准输入输出（stdio）纯离线通信（绝非远程服务），默认中英双语工具描述，提供 11 个只读审查与分页工具（支持可选 `profile: "offline"\|"online"`、内置 32 KiB 内联交付预算与 `grg_read_chunk` LRU 会话缓存分页）及 2 个双门控（`dry_run=false` + `confirm=true`）写入工具。 |
+| **③ 零依赖本地离线 stdio MCP（13 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）与兼容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 均对齐 13 工具与 `0.8.3`，仅通过本机标准输入输出（stdio）纯离线通信（绝非远程服务），默认中英双语工具描述，提供 11 个只读审查与分页工具（支持可选 `profile: "auto"\|"offline"\|"online"`，默认 `"auto"`；内置 32 KiB 内联交付预算与 `grg_read_chunk` LRU 会话缓存分页）及 2 个双门控（`dry_run=false` + `confirm=true`）写入工具。 |
 | **Cocos Creator & GameMaker 原生只读审计 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 与 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（只读识别版本、`cc/env`、`script-backup` 泄露、Native JSC/Web 边界、`.yyp`、`Included Files` 与 `data.win` IFF VM/YYC 指标）+ AI Skill 指引；不提供本地自动化加密器。 |
 
 **三条线可按需单用或组合。** AI Skill 与单文件原生版 `grg`（CLI / 离线控制台 / 本地离线 stdio MCP）均无需 Python；兼容 Python 工具链需要已有 Python 3.10+。
-
-<a id="deployment-profiles"></a>
-## 单机纯本地模式（`--profile offline`，默认）与联机含服务端模式（`--profile online`）
-
-Game Release Guard 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg ui` 顶部模式切换器）以及本地离线 stdio MCP（`profile` 参数）全链路明确区分 **纯单机本地游戏** 与 **联机 / 含服务端游戏**：
-
-| 部署模式 | 参数（别名 `--mode`） | 适用游戏架构 | 检查项与防护指引重点 |
-|---|---|---|---|
-| **单机纯本地游戏** *（默认）* | `--profile offline` | 100% 纯本地单机游戏（零服务器要求） | 完整本地构建加固：剥离 `.pdb`/`.map`/内联源码映射与调试符号、高熵密钥排查、签名密钥包外独立保存、每次构建随机种子、定向混淆/加密与免驱动 OS 文件锁，并标记单机包遗留的 `localhost`/`127.0.0.1`/staging 开发地址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。绝不向单机开发者输出“把逻辑放到服务端”的建议。 |
-| **联机 / 含服务端游戏** | `--profile online` | 联机、合作、长线运营或依赖后端服务的游戏 | 执行全部本地构建检查，并**额外**阻断非本机明文 `http://`/`ws://` 接口（`ONLINE_CLEARTEXT_ENDPOINT`）与 TLS 证书校验绕过（`ONLINE_INSECURE_TLS`），标记客户端误带管理/服务端密钥或 `.env` 文件（`ONLINE_CLIENT_AUTHORITY_RISK`），并输出**客户端与服务端权威边界清单**。 |
-
-```shell
-# 默认纯单机本地审计（无需服务器）：
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
-
-# 显式开启联机 / 含服务端审计（额外检查 TLS、明文接口与客户端-服务端边界）：
-./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
-./grg cocos scan "D:/Games/MyCocosGame" --build "D:/Builds/MyCocosNative" --profile online
-./grg gamemaker scan "D:/Games/MyGMGame" --build "D:/Builds/MyGMWin" --profile online
-./grg godot scan "D:/Games/MyGodotGame" --profile online
-```
 
 <a id="anti-re"></a>
 ## 我们如何对抗逆向工程
@@ -230,7 +233,7 @@ grg mcp
 ```
 
 - **传输协议**：标准 JSON-RPC 2.0 本地离线 stdio（支持换行分隔 `jsonl` 与 `Content-Length` 帧格式，支持 MCP `2024-11-05` / `2025-03-26`、`2025-03-26` JSON-RPC 批量请求与未知工具顶层 JSON-RPC 协议错误 `-32602`）。
-- **13 个本地工具**：11 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_backup_verify`、`grg_read_chunk`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。只读审查工具（`grg_plan`、`grg_audit`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`）均支持可选参数 `profile: "offline"|"online"`（默认 `"offline"`）。
+- **13 个本地工具**：11 个只读工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_backup_verify`、`grg_read_chunk`）+ 2 个双门控写入工具（`grg_backup`、`grg_stage`，默认 `dry_run=true`，必须显式同时传入 `dry_run=false` 与 `confirm=true` 才允许写盘）。只读审查工具（`grg_plan`、`grg_audit`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`）均支持可选参数 `profile: "auto"|"offline"|"online"`（默认 `"auto"`）。
 - **分页防爆上下文与只读宿主锁边界**：11 个只读工具均不修改受检工程/发布包，也不生成 HTML/JSON 报告文件；单次只读响应超过 32 KiB 时自动通过 `grg_read_chunk` 分页读取完整结果，防止大工程扫描撑爆模型上下文。`grg_audit` 为防止并发写入造成脏读，会在宿主锁目录 `SRG_LOCK_DIRECTORY`（默认 `<temp>/steam-release-guard-locks`）首次调用时创建并持有 0 字节协作锁文件 `writer.lock`。
 - **安全约束**：100% 本地离线 stdio 通信，不监听网络端口、不触发引擎构建、不读取/回显密钥；用户自行决定是否加入客户端配置。
 
@@ -295,7 +298,7 @@ Cocos Creator（`3.8.8` 真机 IDE 正/反打包对照）与 GameMaker（`2024.1
 
 **配置 ≠ 构建产物 ≠ 真实运行。** 退出码 0、扩展名、Shipping、IL2CPP、压缩或索引加密都不是防破解证明。`REVIEW` / `NOT_VERIFIED` 不升级为 PASS；`RECORDED_PASS` 只表示声明与证据文件匹配，不是独立实机验收。
 
-- **默认单机纯离线与联机服务端边界**：`grg` 默认面向 **100% 纯离线单机游戏构建（无需游戏服务器）**，专注本地包体卫生清理、包外独立签名密钥、定向混淆/加密与免驱动 OS 文件锁，不会要求单机开发者自建服务器。仅当你为联机或含服务端游戏显式传入 `--profile online` 时，才额外启用客户端-服务端边界与传输 TLS 检查（联机场景的重要交易、奖励、权限与结算应交由可信服务端验证）。本工具不是反作弊系统、资源加密壳或防盗版保证。
+- **一键自动识别与单机/联机边界**：`grg` 默认采用 `--profile auto` 一键自动识别，无联机信号的工程自动归入 **100% 纯离线单机游戏构建（无需游戏服务器）**，专注本地包体卫生清理、包外独立签名密钥、定向混淆/加密与免驱动 OS 文件锁，绝不要求单机开发者自建服务器。当自动检出联机/服务端信号，或手动指定 `--profile online` 时，额外启用客户端-服务端边界与传输 TLS 检查（联机场景的重要交易、奖励、权限与结算应交由可信服务端验证），随时可用 `--profile offline` 或 `--profile online` 手动覆盖。本工具不是反作弊系统、资源加密壳或防盗版保证。
 - 本地工具不上传工程；云端 AI 的数据使用和第三方引擎/插件行为需另行确认。Skill 不是离线隔离或权限沙箱。
 - **Steam DRM 是明确例外**：独立的 `scripts/Invoke-SteamDrm.ps1` 会上传 EXE 给 Valve，必须明确授权并使用 `-AcknowledgeExecutableUpload`。保留原 EXE，不上传 depot、不自动发行；在线/离线和测试分支重新安装仍需实测。
 - 备份、日志、报告、映射、符号、Crypto.json 保持私有并放在 depot 外；备份未做静态加密。报告不复制密钥值，但路径也可能保密。

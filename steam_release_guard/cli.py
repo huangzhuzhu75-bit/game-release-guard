@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__, profile as deployment_profile
 from .core import (STATE, GuardError, apply, audit, atomic_write, build_script, detect_project,
-                   plan, rollback, save_report, stage_release, validate_report_directory)
+                   plan, project_scan_roots, rollback, save_report, stage_release, validate_report_directory)
 from .operations import Cancelled, Operation, safe_error, writer
 from .staging import cleanup_preview, cleanup_stage, preview as stage_preview
 from .transactions import rollback_preview
@@ -32,8 +32,8 @@ def parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name)
         command.add_argument("project", type=Path, help="Project root or .uproject")
         if name in {"plan", "audit"}:
-            command.add_argument("--profile", default="", help="Deployment profile: offline (default, pure single-player) or online (multiplayer with server)")
-            command.add_argument("--mode", default="", help="Alias for --profile (offline|online)")
+            command.add_argument("--profile", default="", help="Deployment profile: auto (default, one-click auto-detect), offline (pure single-player), or online (multiplayer with server)")
+            command.add_argument("--mode", default="", help="Alias for --profile (auto|offline|online)")
         if name in {"plan", "apply"}:
             command.add_argument("--encrypt-pak-index", action="store_true", help="UE only; requires an existing valid key")
         if name in {"audit", "apply"}:
@@ -73,10 +73,11 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-def plan_result(project, changes, dep_profile: deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.OFFLINE):
+def plan_result(project, changes, dep_profile: deployment_profile.DeploymentProfile = deployment_profile.DeploymentProfile.AUTO):
+    scan_roots, skip_dirs = project_scan_roots(project)
+    prof_res = deployment_profile.resolve_effective_profile(dep_profile, project.root, scan_roots, None, skip_dirs)
     return {"engine": project.engine, "version": project.version,
-            "deployment_profile": dep_profile.value,
-            "profile_guidance": deployment_profile.profile_guidance(dep_profile),
+            **prof_res.fields(),
             "changes": [{"path": c.path, "purpose": c.purpose, "before_sha256": c.before_sha256} for c in changes]}
 
 

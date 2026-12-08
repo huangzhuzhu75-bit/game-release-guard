@@ -169,23 +169,29 @@ func DetectProject(raw string) (*ProjectInfo, error) {
 }
 
 // Scan performs read-only Cocos Creator project analysis and optional packaged build audit
-// under the default pure single-player offline deployment profile.
+// under the default one-click automatic deployment profile detection (auto).
 func Scan(rawProject, rawBuild string) (map[string]any, error) {
-	return ScanWithProfile(rawProject, rawBuild, guard.ProfileOffline)
+	return ScanWithProfile(rawProject, rawBuild, guard.ProfileAuto)
 }
 
 // ScanWithProfile performs read-only Cocos Creator project analysis and optional packaged
-// build audit under the requested DeploymentProfile (offline default vs online).
+// build audit under the requested DeploymentProfile (auto default, offline, or online).
 func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfile) (map[string]any, error) {
 	normProfile, err := guard.ParseDeploymentProfile(string(profile))
 	if err != nil {
 		return nil, err
 	}
-	profile = normProfile
 	info, err := DetectProject(rawProject)
 	if err != nil {
 		return nil, err
 	}
+	assetsRoot := filepath.Join(info.Root, "assets")
+	detectRoots := []string{assetsRoot, filepath.Join(info.Root, "package.json")}
+	profRes, err := guard.ResolveEffectiveProfile(normProfile, info.Root, detectRoots, rawBuild, skipDirs)
+	if err != nil {
+		return nil, err
+	}
+	profile = profRes.Active
 
 	findings := []Finding{}
 	scripts := []string{}
@@ -210,7 +216,6 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 	}
 
 	// Scan project source scripts and hot-update manifests under assets/
-	assetsRoot := filepath.Join(info.Root, "assets")
 	if walkErr := filepath.WalkDir(assetsRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -447,10 +452,13 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 	}
 
 	out := map[string]any{
-		"status":               status,
-		"automated_gate":       gate,
-		"deployment_profile":   string(profile),
-		"profile_guidance":     guard.ProfileGuidance(profile),
+		"status":                   status,
+		"automated_gate":           gate,
+		"requested_profile":        string(profRes.Requested),
+		"deployment_profile":       string(profRes.Active),
+		"profile_source":           profRes.Source,
+		"profile_detected_signals": profRes.DetectedSignals,
+		"profile_guidance":         profRes.Guidance,
 		"engine":               "cocos-creator",
 		"creator_version":      info.CreatorVersion,
 		"version_line":         info.VersionLine,

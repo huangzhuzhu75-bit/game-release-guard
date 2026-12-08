@@ -369,20 +369,36 @@ func TestMCPProfileSupportAcrossFiveReadOnlyTools(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
 
+	// Pure single-player Unity project -> auto resolves to offline
+	uPure := filepath.Join(tmp, "u6_sp")
+	_ = os.MkdirAll(filepath.Join(uPure, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uPure, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uPure, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(uPure, "Assets", "Player.cs"), []byte("public class Player { public int hp = 10; }\n"), 0o644)
+
+	pureAuto, isErr := ExecuteTool("grg_audit", map[string]any{"project": uPure})
+	if isErr || pureAuto["deployment_profile"] != "offline" || pureAuto["profile_source"] != "auto" || pureAuto["status"] == "BLOCKED" {
+		t.Fatalf("expected auto->offline grg_audit on single-player, got err=%v payload=%#v", isErr, pureAuto)
+	}
+
+	// Multiplayer Unity project -> auto resolves to online and blocks; manual offline overrides cleanly
 	uproj := filepath.Join(tmp, "u6")
 	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
 	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
 	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(uproj, "Assets", "Api.cs"), []byte("const string U = \"http://api.game-online.test/v1\";\n"), 0o644)
 
-	// Default offline vs explicit online on grg_audit
-	offAudit, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj})
-	if isErr || offAudit["deployment_profile"] != "offline" || offAudit["status"] == "BLOCKED" {
-		t.Fatalf("expected offline grg_audit non-blocked, got err=%v payload=%#v", isErr, offAudit)
+	autoOnline, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj})
+	if isErr || autoOnline["deployment_profile"] != "online" || autoOnline["profile_source"] != "auto" || autoOnline["status"] != "BLOCKED" {
+		t.Fatalf("expected auto->online grg_audit BLOCKED, got err=%v payload=%#v", isErr, autoOnline)
+	}
+	offAudit, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj, "profile": "offline"})
+	if isErr || offAudit["deployment_profile"] != "offline" || offAudit["profile_source"] != "manual" || offAudit["status"] == "BLOCKED" {
+		t.Fatalf("expected manual offline grg_audit non-blocked, got err=%v payload=%#v", isErr, offAudit)
 	}
 	onAudit, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj, "profile": "online"})
-	if isErr || onAudit["deployment_profile"] != "online" || onAudit["status"] != "BLOCKED" {
-		t.Fatalf("expected online grg_audit BLOCKED, got err=%v payload=%#v", isErr, onAudit)
+	if isErr || onAudit["deployment_profile"] != "online" || onAudit["profile_source"] != "manual" || onAudit["status"] != "BLOCKED" {
+		t.Fatalf("expected manual online grg_audit BLOCKED, got err=%v payload=%#v", isErr, onAudit)
 	}
 
 	// Invalid profile rejected cleanly
@@ -391,13 +407,13 @@ func TestMCPProfileSupportAcrossFiveReadOnlyTools(t *testing.T) {
 		t.Fatalf("expected INVALID_DEPLOYMENT_PROFILE error, got err=%v payload=%#v", badErr, badRes)
 	}
 
-	// grg_plan with explicit online
-	onPlan, pErr := ExecuteTool("grg_plan", map[string]any{"project": uproj, "profile": "online"})
-	if pErr || onPlan["deployment_profile"] != "online" {
-		t.Fatalf("expected online grg_plan, got err=%v payload=%#v", pErr, onPlan)
+	// grg_plan with auto detects online
+	onPlan, pErr := ExecuteTool("grg_plan", map[string]any{"project": uproj})
+	if pErr || onPlan["deployment_profile"] != "online" || onPlan["profile_source"] != "auto" {
+		t.Fatalf("expected auto online grg_plan, got err=%v payload=%#v", pErr, onPlan)
 	}
 
-	// grg_godot_scan with online
+	// grg_godot_scan with explicit online
 	gdproj := filepath.Join(tmp, "gd")
 	_ = os.MkdirAll(gdproj, 0o755)
 	_ = os.WriteFile(filepath.Join(gdproj, "project.godot"), []byte("config_version=5\n"), 0o644)

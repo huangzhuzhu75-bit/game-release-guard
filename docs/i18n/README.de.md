@@ -31,20 +31,23 @@
 **Jede Linie lässt sich einzeln oder kombiniert nutzen.** Der AI-Skill und das Einzelbinary `grg` (CLI / Offline-Web-UI / MCP) benötigen kein Python; das kompatible Legacy-Python-Toolkit benötigt Python 3.10+.
 
 <a id="deployment-profiles"></a>
-## Einzelspieler Offline (`--profile offline`, Standard) vs Mehrspieler Mit Server (`--profile online`)
+## Neu in v0.8.3: Ein-Klick-Auto-Erkennung (`--profile auto`, Standard) + Offline (`--profile offline`) / Online (`--profile online`)
 
-Game Release Guard trennt **reine lokale Einzelspieler-Spiele** und **Mehrspieler-/Server-Spiele** durchgehend in der Go-CLI, Python-CLI, der Offline-Web-UI (`grg ui`) und im lokalen Offline-stdio-MCP (`profile`-Parameter):
+Game Release Guard nutzt ab v0.8.3 standardmäßig **`--profile auto`** in der Go-CLI, Python-CLI, Offline-Web-UI (`grg ui`, 3-Wege-Schalter) und im lokalen Offline-stdio-MCP-Server (13 Tools), jederzeit manuell überschreibbar:
 
-| Bereitstellungsprofil | Option (Alias `--mode`) | Zielarchitektur | Prüfungen & Leitlinien |
+| Deployment-Profil | Flag (Alias `--mode`) | Auflösung & Zielarchitektur | Prüf- und Leitfaden-Fokus |
 |---|---|---|---|
-| **Einzelspieler / Offline** *(Standard)* | `--profile offline` | 100% lokales Einzelspieler-Spiel (kein Server nötig) | Lokale Build-Härtung: entfernt `.pdb`/`.map`/Inline-Source-Maps, prüft High-Entropy-Geheimnisse, hält Signaturschlüssel außerhalb des Pakets, nutzt zufällige Build-Seeds, gezielte Verschleierung/Verschlüsselung und treiberlose OS-Dateisperren; meldet vergessene `localhost`/`127.0.0.1`/Staging-URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Empfiehlt niemals, Einzelspieler-Logik auf einen Server auszulagern. |
-| **Mehrspieler / Mit Server** | `--profile online` | Online-, Koop-, Live-Service- oder Backend-Spiele | Führt alle lokalen Prüfungen aus **plus** blockiert unverschlüsselte Nicht-Localhost-`http://`/`ws://`-Endpunkte (`ONLINE_CLEARTEXT_ENDPOINT`) sowie TLS-Prüfungsumgehungen (`ONLINE_INSECURE_TLS`), meldet Admin-/Service-Schlüssel oder `.env`-Dateien im Client (`ONLINE_CLIENT_AUTHORITY_RISK`) und liefert eine **Client-vs-Server-Grenzcheckliste**. |
+| **Auto-Erkennung** *(Standard)* | `--profile auto` | Schneller Nur-Lese-Scan nach Netzwerk-SDKs (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) und Nicht-Localhost-API/Login/Matchmaking-Endpunkten (ignoriert harmlose Schema-/Doku-URLs wie `w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org`). | **0 Signale -> `offline`** (Singleplayer ohne Server); **>= 1 Signal -> `online`** (Multiplayer mit Server) inkl. konkreter `profile_detected_signals`. |
+| **Singleplayer / Offline** *(Manuell)* | `--profile offline` | 100 % lokales Singleplayer-Spiel (kein Server nötig) | Lokale Build-Härtung: entfernt `.pdb`/`.map`/Inline-Source-Maps, hält Signaturschlüssel außerhalb des Pakets, nutzt treiberlose OS-Dateisperren und meldet verbliebene `localhost`/Staging-URLs (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Fordert niemals einen Server für Singleplayer-Spiele. |
+| **Multiplayer / Mit Server** *(Manuell)* | `--profile online` | Online-, Koop- oder Backend-verbundenes Spiel | Alle lokalen Prüfungen plus Blockade von Klartext-`http://`/`ws://`-Endpunkten (`ONLINE_CLEARTEXT_ENDPOINT`) und TLS-Umgehungen (`ONLINE_INSECURE_TLS`), Prüfung auf Admin-Keys/`.env` im Client (`ONLINE_CLIENT_AUTHORITY_RISK`) und **Client-vs-Server-Autoritäts-Checkliste**. |
 
 ```shell
-# Standard-Audit für reine Einzelspieler-Builds (kein Server nötig):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# Ein-Klick-Auto-Erkennung (Standard --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# Explizites Mehrspieler-/Server-Audit (TLS, Klartext und Client-Server-Grenze):
+# Jederzeit manuell überschreibbar:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

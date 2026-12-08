@@ -433,13 +433,13 @@ func Plan(p *Project, encryptIndex bool) ([]Change, error) {
 }
 
 // Audit inspects a Unity 6 or UE 5.x project and optional packaged build directory
-// using the default pure single-player offline deployment profile.
+// using the default one-click automatic deployment profile detection (auto).
 func Audit(p *Project, buildDir string) (map[string]any, error) {
-	return AuditWithProfile(p, buildDir, ProfileOffline)
+	return AuditWithProfile(p, buildDir, ProfileAuto)
 }
 
 // AuditWithProfile inspects a Unity 6 or UE 5.x project and optional packaged build
-// directory under the requested DeploymentProfile (offline default vs online).
+// directory under the requested DeploymentProfile (auto default, offline, or online).
 // It never modifies the project/build or writes report files, and acquires the host
 // cooperative writer.lock to prevent reading mid-write state.
 func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (map[string]any, error) {
@@ -447,7 +447,6 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 	if err != nil {
 		return nil, err
 	}
-	profile = normProfile
 	var report map[string]any
 	err = WithWriterLock("", func() error {
 		var findings []Finding
@@ -766,7 +765,15 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 
 		add("STEAM_DRM", "review", "steam", "Optional Steam DRM wrapper",
 			"Wrapping uploads the executable to Valve; use only with explicit authorization.", nil)
-		if profile == ProfileOnline {
+
+		detectRoots, profSkipDirs := ProjectScanRoots(p)
+		profRes, err := ResolveEffectiveProfile(normProfile, p.Root, detectRoots, buildDir, profSkipDirs)
+		if err != nil {
+			return err
+		}
+		activeProfile := profRes.Active
+
+		if activeProfile == ProfileOnline {
 			add("PLAYER_COMPATIBILITY", "review", "runtime", "Compatibility and paying-player checks",
 				"Retest plugins, saves, multiplayer networking, TLS endpoints, reconnects, and loading times using the distributed build.", nil)
 		} else {
@@ -774,7 +781,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				"Retest plugins, local saves, offline startup, controllers, and loading times using the distributed single-player build.", nil)
 		}
 
-		profFindings, err := ScanProfileFindings(profile, p.Root, scanRoots, buildDir, skipDirs)
+		profFindings, err := ScanProfileFindings(activeProfile, p.Root, detectRoots, buildDir, profSkipDirs)
 		if err != nil {
 			return err
 		}
@@ -793,11 +800,14 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			relStatus = "BLOCKED"
 		}
 		report = map[string]any{
-			"schema":             1,
-			"tool_version":       Version,
-			"created_utc":        UTCNow(),
-			"deployment_profile": string(profile),
-			"profile_guidance":   ProfileGuidance(profile),
+			"schema":                   1,
+			"tool_version":             Version,
+			"created_utc":              UTCNow(),
+			"requested_profile":        string(profRes.Requested),
+			"deployment_profile":       string(profRes.Active),
+			"profile_source":           profRes.Source,
+			"profile_detected_signals": profRes.DetectedSignals,
+			"profile_guidance":         profRes.Guidance,
 			"engine":             p.Engine,
 			"engine_version":     p.Version,
 			"project_name":       filepath.Base(p.Root),

@@ -31,20 +31,23 @@
 **Каждую линию можно использовать отдельно или вместе.** AI Skill и единый бинарник `grg` (CLI / офлайн Web UI / MCP) не требуют Python; совместимому Python-инструментарию нужен Python 3.10+.
 
 <a id="deployment-profiles"></a>
-## Одиночный Офлайн (`--profile offline`, по умолчанию) vs Мультиплеер С Сервером (`--profile online`)
+## Новое в v0.8.3: Автоопределение в один клик (`--profile auto`, по умолчанию) + Офлайн (`--profile offline`) и Онлайн (`--profile online`)
 
-Game Release Guard явно разделяет **чисто локальные одиночные игры** и **сетевые игры с сервером** в Go CLI, Python CLI, офлайн Web UI (`grg ui`) и локальном офлайн stdio MCP (параметр `profile`):
+Game Release Guard по умолчанию использует **`--profile auto`** в Go CLI, Python CLI, офлайн Web UI (`grg ui`, 3-позиционная панель) и локальном офлайн stdio MCP-сервере (13 инструментов), сохраняя мгновенное ручное переопределение:
 
-| Профиль развёртывания | Флаг (алиас `--mode`) | Архитектура игры | Фокус проверок и рекомендаций |
+| Профиль развертывания | Флаг (синоним `--mode`) | Как определяется | Фокус проверок и рекомендаций |
 |---|---|---|---|
-| **Одиночная / Офлайн** *(По умолчанию)* | `--profile offline` | 100% локальная одиночная игра (сервер не нужен) | Полная локальная защита сборки: удаление `.pdb`/`.map`/встроенных source maps, поиск высокоэнтропийных секретов, хранение ключей подписи вне пакета, случайные seed на каждую сборку, точечная обфускация/шифрование и файловые блокировки ОС без драйверов; выявляет забытые `localhost`/`127.0.0.1`/staging URL (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Никогда не требует переносить логику на сервер в одиночных играх. |
-| **Мультиплеер / С Сервером** | `--profile online` | Онлайн, кооператив или игры с бэкендом | Выполняет все локальные проверки **плюс** блокирует открытые `http://`/`ws://` адреса вне localhost (`ONLINE_CLEARTEXT_ENDPOINT`) и отключение проверки TLS (`ONLINE_INSECURE_TLS`), выявляет встроенные в клиент админ-ключи или `.env` (`ONLINE_CLIENT_AUTHORITY_RISK`) и выдаёт **Чек-лист границы Клиент vs Сервер**. |
+| **Автоопределение** *(По умолчанию)* | `--profile auto` | Быстрое сканирование только для чтения сетевых SDK (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) и нелокальных API/логин/матчмейкинг эндпоинтов (игнорируя безопасные URL схем и документации вроде `w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org`). | **0 сигналов -> `offline`** (одиночная игра без сервера); **>= 1 сигнала -> `online`** (мультиплеер с сервером) с точным списком `profile_detected_signals`. |
+| **Одиночная / Офлайн** *(Вручную)* | `--profile offline` | 100% локальная одиночная игра (сервер не нужен) | Локальное укрепление сборки: удаление `.pdb`/`.map`/inline source maps, хранение ключей подписи вне пакета, файловые блокировки ОС без драйверов и проверка остаточных URL `localhost`/staging (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Никогда не советует переносить логику на сервер. |
+| **Мультиплеер / С сервером** *(Вручную)* | `--profile online` | Сетевая, кооперативная или серверная игра | Все локальные проверки плюс блокировка открытых `http://`/`ws://` эндпоинтов (`ONLINE_CLEARTEXT_ENDPOINT`) и обхода проверки TLS (`ONLINE_INSECURE_TLS`), выявление админ-ключей и `.env` в клиенте (`ONLINE_CLIENT_AUTHORITY_RISK`) и **чек-лист границ Клиент vs Сервер**. |
 
 ```shell
-# Офлайн-аудит одиночной игры по умолчанию (сервер не требуется):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# Автоопределение в один клик (по умолчанию --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# Явный аудит сетевой игры с сервером (TLS, открытый трафик и граница клиент-сервер):
+# Ручное переопределение в любой момент:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

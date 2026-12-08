@@ -31,20 +31,23 @@
 **يمكن استخدام كل مسار بمفرده أو معاً.** لا يحتاج كل من AI Skill والملف الواحد `grg` (CLI / واجهة الويب المحلية / MCP) إلى Python؛ أما أدوات Python المتوافقة فتتطلب Python 3.10+.
 
 <a id="deployment-profiles"></a>
-## اللعب الفردي دون اتصال (`--profile offline`، افتراضي) مقابل اللعب الجماعي مع خادم (`--profile online`)
+## جديد في v0.8.3: الكشف التلقائي بنقرة واحدة (`--profile auto` افتراضياً) + التجاوز اليدوي (`--profile offline` / `--profile online`)
 
-يفصل Game Release Guard بوضوح بين **ألعاب اللعب الفردي المحلية بالكامل** و**الألعاب الجماعية المرتبطة بخادم** عبر Go CLI وPython CLI وواجهة الويب المحلية (`grg ui`) وMCP المحلي دون اتصال عبر stdio (معامل `profile`):
+يعتمد Game Release Guard افتراضياً وضع **`--profile auto`** عبر Go CLI وPython CLI وواجهة الويب غير المتصلة (`grg ui` شريط الأوضاع الثلاثي) وخادم stdio MCP المحلي غير المتصل (13 أداة)، مع إمكانية التجاوز اليدوي في أي وقت:
 
-| ملف النشر | الخيار (البديل `--mode`) | معمارية اللعبة | تركيز الفحص والإرشادات |
+| وضع النشر | الخيار (البديل `--mode`) | آلية التحديد والبنية | تركيز الفحص والإرشادات |
 |---|---|---|---|
-| **لعب فردي / دون اتصال** *(افتراضي)* | `--profile offline` | لعبة فردية محلية 100% (لا حاجة لخادم) | تحصين محلي كامل: إزالة `.pdb`/`.map`/خرائط المصدر المضمنة، فحص الأسرار عالية الإنتروبيا، حفظ مفاتيح التوقيع خارج الحزمة، بذور عشوائية لكل بناء، تشويش/تشفير انتقائي وأقفال ملفات نظام التشغيل دون تعريفات؛ ينبّه إلى روابط `localhost`/`127.0.0.1`/staging المتبقية (`OFFLINE_LEFTOVER_DEV_ENDPOINT`) ولا يطلب أبداً نقل المنطق إلى خادم في الألعاب الفردية. |
-| **لعب جماعي / مع خادم** | `--profile online` | ألعاب عبر الإنترنت أو تعاونية أو متصلة بخادم خلفي | يشغّل جميع الفحوص المحلية **بالإضافة إلى** حظر روابط `http://`/`ws://` غير المحلية غير المشفرة (`ONLINE_CLEARTEXT_ENDPOINT`) وتجاوز التحقق من شهادات TLS (`ONLINE_INSECURE_TLS`)، ويكشف مفاتيح الإدارة أو ملفات `.env` داخل العميل (`ONLINE_CLIENT_AUTHORITY_RISK`) ويعرض **قائمة حدود العميل مقابل الخادم**. |
+| **الكشف التلقائي** *(افتراضي)* | `--profile auto` | فحص سريع للقراءة فقط لاكتشاف مكتبات الشبكة (`Mirror`، `FishNet`، `Photon`، `Unity.Netcode`، `Nakama`، `PlayFab`، `ENetMultiplayerPeer`، `OnlineSubsystem`، `WebSocket`) ونقاط نهاية API/تسجيل الدخول/المطابقة غير المحلية (مع استبعاد روابط التوثيق والمخططات مثل `w3.org` و`github.com` و`unity3d.com` و`godotengine.org` و`cocos.com` و`apache.org` و`opensource.org`). | **0 إشارات -> `offline`** (لعب فردي محلي بدون خادم)؛ **>= 1 إشارة -> `online`** (متعدد اللاعبين مع خادم) مع إدراج `profile_detected_signals` بدقة. |
+| **لعب فردي / دون اتصال** *(يدوي)* | `--profile offline` | لعبة فردية محلية 100% (لا حاجة لأي خادم) | تحصين كامل للبناء المحلي: إزالة `.pdb`/`.map`/خرائط المصدر المضمّنة، حفظ مفاتيح التوقيع خارج الحزمة، أقفال ملفات نظام التشغيل بدون برامج تشغيل، وتنبيه لعناوين `localhost`/staging المتبقية (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). لا يطلب أبداً نقل المنطق إلى خادم. |
+| **متعدد اللاعبين / مع خادم** *(يدوي)* | `--profile online` | ألعاب عبر الإنترنت أو تعاونية أو متصلة بخادم خلفي | يشغّل جميع الفحوص المحلية بالإضافة إلى حظر نقاط `http://`/`ws://` غير المشفرة (`ONLINE_CLEARTEXT_ENDPOINT`) وتجاوز التحقق من TLS (`ONLINE_INSECURE_TLS`) وكشف مفاتيح الإدارة أو `.env` داخل العميل (`ONLINE_CLIENT_AUTHORITY_RISK`) مع **قائمة حدود العميل مقابل الخادم**. |
 
 ```shell
-# الفحص الافتراضي للعبة فردية محلية (دون الحاجة لخادم):
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# الكشف التلقائي بنقرة واحدة (افتراضي --profile auto):
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# الفحص الصريح للعبة جماعية مع خادم (يضيف فحوص TLS وحدود العميل والخادم):
+# التجاوز اليدوي في أي وقت:
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

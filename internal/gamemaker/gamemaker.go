@@ -149,23 +149,27 @@ func DetectProject(raw string) (*ProjectInfo, error) {
 }
 
 // Scan performs read-only GameMaker project inspection and optional packaged build audit
-// under the default pure single-player offline deployment profile.
+// under the default one-click automatic deployment profile detection (auto).
 func Scan(rawProject, rawBuild string) (map[string]any, error) {
-	return ScanWithProfile(rawProject, rawBuild, guard.ProfileOffline)
+	return ScanWithProfile(rawProject, rawBuild, guard.ProfileAuto)
 }
 
 // ScanWithProfile performs read-only GameMaker project inspection and optional packaged
-// build audit under the requested DeploymentProfile (offline default vs online).
+// build audit under the requested DeploymentProfile (auto default, offline, or online).
 func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfile) (map[string]any, error) {
 	normProfile, err := guard.ParseDeploymentProfile(string(profile))
 	if err != nil {
 		return nil, err
 	}
-	profile = normProfile
 	info, err := DetectProject(rawProject)
 	if err != nil {
 		return nil, err
 	}
+	profRes, err := guard.ResolveEffectiveProfile(normProfile, info.Root, []string{info.Root}, rawBuild, skipDirs)
+	if err != nil {
+		return nil, err
+	}
+	profile = profRes.Active
 
 	findings := []Finding{}
 	gmlFiles := []string{}
@@ -412,10 +416,13 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 	}
 
 	out := map[string]any{
-		"status":              status,
-		"automated_gate":      gate,
-		"deployment_profile":  string(profile),
-		"profile_guidance":    guard.ProfileGuidance(profile),
+		"status":                   status,
+		"automated_gate":           gate,
+		"requested_profile":        string(profRes.Requested),
+		"deployment_profile":       string(profRes.Active),
+		"profile_source":           profRes.Source,
+		"profile_detected_signals": profRes.DetectedSignals,
+		"profile_guidance":         profRes.Guidance,
 		"engine":              "gamemaker",
 		"project_name":        info.ProjectName,
 		"ide_version":         info.IDEVersion,

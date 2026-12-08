@@ -31,20 +31,23 @@
 **三條線可按需求單獨或組合使用。** AI Skill 與單檔原生版 `grg`（CLI / 離線主控台 / MCP）皆無需 Python；相容 Python 工具鏈則需要既有 Python 3.10+。
 
 <a id="deployment-profiles"></a>
-## 單機純本機模式（`--profile offline`，預設）與連線含伺服端模式（`--profile online`）
+## v0.8.3 新特性：一鍵自動識別（`--profile auto`，預設）+ 單機純本地（`--profile offline`）與聯機含服務端（`--profile online`）
 
-Game Release Guard 在 Go 原生 CLI、Python CLI、離線網頁主控台（`grg ui` 頂部模式切換器）與本機離線 stdio MCP（`profile` 參數）全面區分**純單機本機遊戲**與**連線／含伺服端遊戲**：
+Game Release Guard 在 Go CLI、Python CLI、離線網頁控制台（`grg ui` 頂部三態模式切換器）及 13 工具本地離線 stdio MCP 預設啟用 **`--profile auto` 一鍵自動識別**，並支援隨時手動覆蓋：
 
-| 部署模式 | 參數（別名 `--mode`） | 適用遊戲架構 | 檢查與防護重點 |
+| 部署模式 | 參數（別名 `--mode`） | 判定與適用架構 | 檢查與防護指引重點 |
 |---|---|---|---|
-| **單機純本機遊戲** *（預設）* | `--profile offline` | 100% 純本機單機遊戲（零伺服器需求） | 完整本機建置加固：剝離 `.pdb`/`.map`/內嵌原始碼映射與除錯符號、高熵密鑰排查、簽章金鑰置於包外、每次建置隨機隨機種子、定向混淆／加密與免驅動 OS 檔案句柄鎖，並檢查遺留的 `localhost`/`127.0.0.1`/staging 開發位址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。絕不要求單機開發者把邏輯搬到伺服器。 |
-| **連線／含伺服端遊戲** | `--profile online` | 連線、合作、長線營運或含後端服務之遊戲 | 執行全部本機檢查並**額外**阻斷非本機明文 `http://`/`ws://` 端點（`ONLINE_CLEARTEXT_ENDPOINT`）與 TLS 憑證驗證繞過（`ONLINE_INSECURE_TLS`），排查用戶端夾帶管理／伺服端金鑰或 `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`），並輸出**用戶端與伺服端權威邊界清單**。 |
+| **一鍵自動識別** *（預設）* | `--profile auto` | 唯讀快速偵測聯機 SDK（`Mirror`、`FishNet`、`Photon`、`Unity.Netcode`、`Nakama`、`PlayFab`、`ENetMultiplayerPeer`、`OnlineSubsystem`、`WebSocket` 等）及非本機 API/登入/匹配/熱更新位址（自動略過 `w3.org`、`github.com`、`unity3d.com`、`godotengine.org`、`cocos.com`、`apache.org`、`opensource.org` 等文件網址）。 | **0 個聯機訊號 -> `offline`**（單機純本地，零伺服器）；**>= 1 個訊號 -> `online`**（聯機 / 含服務端）並回報精確 `profile_detected_signals`。 |
+| **單機純本地** *（手動覆蓋）* | `--profile offline` | 100% 純本地單機遊戲（零伺服器要求） | 專注本地打包加固：剝離 `.pdb`/`.map`/內聯原始碼映射與高熵金鑰、簽章金鑰置於包外、免驅動 OS 檔案鎖，並標記殘留 `localhost`/`127.0.0.1`/staging 位址（`OFFLINE_LEFTOVER_DEV_ENDPOINT`）。絕不要求單機開發者把邏輯搬到伺服器。 |
+| **聯機 / 含服務端** *（手動覆蓋）* | `--profile online` | 聯機、合作、長線營運或依賴後端的遊戲 | 執行全部本地檢查並**額外**阻斷非本機明文 `http://`/`ws://` 端點（`ONLINE_CLEARTEXT_ENDPOINT`）與 TLS 憑證驗證繞過（`ONLINE_INSECURE_TLS`），排查客戶端誤帶管理/服務端金鑰或 `.env`（`ONLINE_CLIENT_AUTHORITY_RISK`），並輸出**客戶端與服務端權威邊界清單**。 |
 
 ```shell
-# 預設純單機本機稽核（零伺服器需求）：
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# 一鍵自動識別（預設 --profile auto：0 個伺服器訊號判為 offline；>=1 個訊號切入 online）：
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# 明確啟用連線／含伺服端稽核（加入 TLS、明文介面與用戶端-伺服端邊界檢查）：
+# 隨時手動覆蓋單機或聯機模式：
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

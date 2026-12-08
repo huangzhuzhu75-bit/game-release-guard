@@ -31,20 +31,23 @@
 **Utilisez chaque ligne séparément ou ensemble.** L'AI Skill et le binaire unique `grg` (CLI / Web UI hors ligne / MCP) ne nécessitent pas Python ; la boîte à outils Python historique compatible requiert Python 3.10+.
 
 <a id="deployment-profiles"></a>
-## Solo Hors-Ligne (`--profile offline`, par défaut) vs Multijoueur Avec Serveur (`--profile online`)
+## Nouveauté v0.8.3 : Détection Automatique en un Clic (`--profile auto`, par défaut) + Modes Offline (`--profile offline`) et Online (`--profile online`)
 
-Game Release Guard sépare explicitement les **jeux solo purement locaux** des **jeux multijoueurs avec serveur** dans la CLI Go, la CLI Python, la Web UI hors-ligne (`grg ui`) et le MCP local hors-ligne stdio (paramètre `profile`) :
+Game Release Guard utilise désormais **`--profile auto`** par défaut dans le CLI Go, le CLI Python, la Web UI hors ligne (`grg ui`, barre 3 modes) et le serveur local offline stdio MCP à 13 outils, avec forçage manuel à tout moment :
 
-| Profil de déploiement | Option (alias `--mode`) | Architecture cible | Contrôles et recommandations |
+| Profil de déploiement | Option (alias `--mode`) | Résolution et architecture | Focus des vérifications et conseils |
 |---|---|---|---|
-| **Solo / Hors-Ligne** *(Par défaut)* | `--profile offline` | Jeu solo 100% local (aucun serveur requis) | Durcissement local complet : suppression des `.pdb`/`.map`/source maps intégrées, filtrage des secrets à haute entropie, clés de signature hors du paquet, graines aléatoires par build, obfuscation/chiffrement ciblé et verrous de fichiers OS sans pilote ; signale les URLs `localhost`/`127.0.0.1`/staging oubliées (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Ne demande jamais de placer la logique sur un serveur en mode solo. |
-| **Multijoueur / Avec Serveur** | `--profile online` | Jeu en ligne, coopératif ou connecté à un backend | Exécute tous les contrôles locaux **plus** le blocage des URLs `http://`/`ws://` non locales en clair (`ONLINE_CLEARTEXT_ENDPOINT`) et des contournements TLS (`ONLINE_INSECURE_TLS`), signale les clés admin/service ou `.env` embarqués côté client (`ONLINE_CLIENT_AUTHORITY_RISK`) et fournit une **Liste de Frontière Client vs Serveur**. |
+| **Détection auto** *(Par défaut)* | `--profile auto` | Analyse rapide en lecture seule des SDK réseau (`Mirror`, `FishNet`, `Photon`, `Unity.Netcode`, `Nakama`, `PlayFab`, `ENetMultiplayerPeer`, `OnlineSubsystem`, `WebSocket`) et endpoints API/login/matchmaking non locaux (en ignorant les URL de doc/schémas comme `w3.org`, `github.com`, `unity3d.com`, `godotengine.org`, `cocos.com`, `apache.org`, `opensource.org`). | **0 signal -> `offline`** (solo local, zéro serveur) ; **>= 1 signal -> `online`** (multijoueur avec serveur) en listant `profile_detected_signals`. |
+| **Solo / Hors ligne** *(Manuel)* | `--profile offline` | Jeu solo 100 % local (aucun serveur requis) | Durcissement local complet : suppression des `.pdb`/`.map`/source maps inline, clés de signature hors paquet, verrous fichiers OS sans pilote et détection d'URL `localhost`/staging résiduelles (`OFFLINE_LEFTOVER_DEV_ENDPOINT`). Ne demande jamais de déplacer la logique vers un serveur. |
+| **Multijoueur / Avec serveur** *(Manuel)* | `--profile online` | Jeu en ligne, coopératif ou connecté à un backend | Exécute tous les contrôles locaux et bloque les endpoints en clair `http://`/`ws://` (`ONLINE_CLEARTEXT_ENDPOINT`) et contournements TLS (`ONLINE_INSECURE_TLS`), signale clés admin ou `.env` côté client (`ONLINE_CLIENT_AUTHORITY_RISK`) et fournit une **checklist de frontière Client vs Serveur**. |
 
 ```shell
-# Audit solo hors-ligne par défaut (aucun serveur requis) :
-./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64"
+# Détection automatique en un clic (par défaut --profile auto) :
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64"
+./grg audit "D:/Games/MyGame" --build "D:/Builds/MyGame-Win64" --profile auto
 
-# Audit multijoueur explicite avec serveur (ajoute TLS, clair et frontière client-serveur) :
+# Forçage manuel à tout moment :
+./grg audit "D:/Games/MySinglePlayerGame" --build "D:/Builds/MyGame-Win64" --profile offline
 ./grg audit "D:/Games/MyMultiplayerGame" --build "D:/Builds/MyGame-Win64" --profile online
 ```
 

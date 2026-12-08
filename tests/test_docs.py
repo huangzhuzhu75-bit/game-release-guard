@@ -63,6 +63,7 @@ class MarkdownTests(unittest.TestCase):
                 self.assertTrue(path.is_file(), f"Missing README: {rel}")
                 text = path.read_text(encoding="utf-8")
                 self.assertIn("v0.8.3", text)
+                self.assertIn("--profile auto", text)
                 self.assertIn("--profile offline", text)
                 self.assertIn("--profile online", text)
                 self.assertIn("https://discord.gg/u9CmGFhzvc", text)

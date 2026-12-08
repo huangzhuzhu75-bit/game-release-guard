@@ -75,19 +75,22 @@ func itoa(n int) string {
 }
 
 type ScanResult struct {
-	DeploymentProfile string            `json:"deployment_profile"`
-	ProfileGuidance   guard.ProfileSpec `json:"profile_guidance"`
-	Status            string            `json:"status"`
-	AutomatedGate     string            `json:"automated_gate"`
-	ProjectRoot       string            `json:"project_root"`
-	ScriptCount       int               `json:"script_count"`
-	Scripts           []string          `json:"scripts"`
-	Resources         []string          `json:"resources"`
-	WhitelistCount    int               `json:"whitelist_count"`
-	Whitelist         []string          `json:"whitelist"`
-	PendingReview     []string          `json:"pending_review"`
-	Findings          []ScanFinding     `json:"findings"`
-	ProfileFindings   []guard.Finding   `json:"profile_findings"`
+	RequestedProfile       string            `json:"requested_profile"`
+	DeploymentProfile      string            `json:"deployment_profile"`
+	ProfileSource          string            `json:"profile_source"`
+	ProfileDetectedSignals []string          `json:"profile_detected_signals"`
+	ProfileGuidance        guard.ProfileSpec `json:"profile_guidance"`
+	Status                 string            `json:"status"`
+	AutomatedGate          string            `json:"automated_gate"`
+	ProjectRoot            string            `json:"project_root"`
+	ScriptCount            int               `json:"script_count"`
+	Scripts                []string          `json:"scripts"`
+	Resources              []string          `json:"resources"`
+	WhitelistCount         int               `json:"whitelist_count"`
+	Whitelist              []string          `json:"whitelist"`
+	PendingReview          []string          `json:"pending_review"`
+	Findings               []ScanFinding     `json:"findings"`
+	ProfileFindings        []guard.Finding   `json:"profile_findings"`
 }
 
 type token struct {
@@ -421,9 +424,9 @@ func scanProjectGodot(rel, text string) []ScanFinding {
 }
 
 // ScanProject performs read-only Godot 4.6.3 / 4.7.2 project scanning using the
-// default pure single-player offline deployment profile.
+// default one-click automatic deployment profile detection (auto).
 func ScanProject(projectDir string) (*ScanResult, error) {
-	return ScanProjectWithProfile(projectDir, guard.ProfileOffline)
+	return ScanProjectWithProfile(projectDir, guard.ProfileAuto)
 }
 
 // ScanProjectWithProfile performs read-only Godot 4.6.3 / 4.7.2 project scanning and extracts
@@ -433,7 +436,6 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	if err != nil {
 		return nil, err
 	}
-	profile = normProfile
 	root, err := guard.SafePath(projectDir)
 	if err != nil {
 		return nil, err
@@ -564,7 +566,11 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	}
 	sort.Strings(rev)
 
-	profFindings, err := guard.ScanProfileFindings(profile, root, []string{root}, "", skip)
+	profRes, err := guard.ResolveEffectiveProfile(normProfile, root, []string{root}, "", skip)
+	if err != nil {
+		return nil, err
+	}
+	profFindings, err := guard.ScanProfileFindings(profRes.Active, root, []string{root}, "", skip)
 	if err != nil {
 		return nil, err
 	}
@@ -582,18 +588,21 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	}
 
 	return &ScanResult{
-		DeploymentProfile: string(profile),
-		ProfileGuidance:   guard.ProfileGuidance(profile),
-		Status:            status,
-		AutomatedGate:     gate,
-		ProjectRoot:       root,
-		ScriptCount:       len(scripts),
-		Scripts:           scripts,
-		Resources:         resources,
-		WhitelistCount:    len(wl),
-		Whitelist:         wl,
-		PendingReview:     rev,
-		Findings:          findings,
-		ProfileFindings:   profFindings,
+		RequestedProfile:       string(profRes.Requested),
+		DeploymentProfile:      string(profRes.Active),
+		ProfileSource:          profRes.Source,
+		ProfileDetectedSignals: profRes.DetectedSignals,
+		ProfileGuidance:        profRes.Guidance,
+		Status:                 status,
+		AutomatedGate:          gate,
+		ProjectRoot:            root,
+		ScriptCount:            len(scripts),
+		Scripts:                scripts,
+		Resources:              resources,
+		WhitelistCount:         len(wl),
+		Whitelist:              wl,
+		PendingReview:          rev,
+		Findings:               findings,
+		ProfileFindings:        profFindings,
 	}, nil
 }
