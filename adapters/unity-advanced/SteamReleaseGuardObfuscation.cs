@@ -1,4 +1,4 @@
-// Steam Release Guard - MIT. Obfuz 4.0.0, Unity 6000.x. Editor only.
+// Steam Release Guard - MIT + Commons Clause (v0.8.5 and earlier: MIT). Obfuz 4.0.0, Unity 6000.x. Editor only.
 // No engine patches, key creation, metadata encryption or runtime approval.
 #if UNITY_EDITOR && UNITY_6000_0_OR_NEWER
 using System;

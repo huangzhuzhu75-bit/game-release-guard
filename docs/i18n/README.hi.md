@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · सभी पाँच इंजनों के लिए ज़ीरो-Python सिंगल बाइनरी (`grg`) + द्विभाषी ऑफ़लाइन लोकल कंसोल + द्विभाषी पाँच-इंजन AI Skill (17 फ़ाइलें) + 14-टूल द्विभाषी लोकल MCP सर्वर (32 KiB कॉन्टेक्स्ट-सुरक्षित पेजिनेशन, Go और Python पूर्ण समानता)।** एक सिंगल नेटिव बाइनरी डाउनलोड करें (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 MB, बिना Python या बाहरी DLL के) ताकि डार्क ऑफ़लाइन Web UI (`127.0.0.1` केवल लूपबैक, CSRF टोकन सुरक्षा, त्वरित ZH/EN स्विच, सभी पाँच इंजनों के लिए 5 वर्कस्पेस) चलाया जा सके, पूर्ण CLI वर्कफ़्लो निष्पादित किए जा सकें (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, डिफ़ॉल्ट `<project>/build/<target>` समर्थन के साथ **Cocos Creator 3.x/4.x `cocos scan`**, **GameMaker `gamemaker scan`**, `recon_exposure` सारांश के साथ शैनन-एन्ट्रॉपी सीक्रेट व बिल्ड-हाइजीन ऑडिट, `build-script`, `audit --report-dir`, और लेगेसी schema-2 बैकअप रीस्टोर), या 14-टूल द्विभाषी लोकल MCP सर्वर (`grg mcp [--lang bilingual|zh|en]` और संगत `python -m steam_release_guard mcp`, दोनों 14 टूल व `0.8.5` पर, 32 KiB इनलाइन बजट और `grg_read_chunk` पेजिनेशन सहित) से जुड़ा जा सके; कस्टम Godot AES एक्सपोर्ट-टेम्पलेट सोर्स कंपाइलेशन संगत लेगेसी Python पाइपलाइन के माध्यम से उपलब्ध रहता है। प्रीबिल्ट बाइनरी [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) से और सोर्स कोड [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git से प्राप्त करें।
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **या सीधे डाउनलोड करें:** [स्टैंडअलोन Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-इस ZIP में द्विभाषी कोर Skill (`SKILL.md` / `SKILL.en.md`), सभी पाँच इंजनों के द्विभाषी गाइड, MIT लाइसेंस और द्विभाषी इंस्टॉलेशन/उदाहरण दस्तावेज़ शामिल हैं: कुल 17 फ़ाइलें, बिना Python के। पूरा फ़ोल्डर एक साथ रखें। AI प्रोजेक्ट की पहचान कर केवल उसके इंजन का गाइड पढ़ता है। इंटरनेट न होने पर लोकल फ़ोल्डर उपयोग करें और हिन्दी में उत्तर देने का अनुरोध करें।
+इस ZIP में द्विभाषी कोर Skill (`SKILL.md` / `SKILL.en.md`), सभी पाँच इंजनों के द्विभाषी गाइड, MIT + Commons Clause लाइसेंस और द्विभाषी इंस्टॉलेशन/उदाहरण दस्तावेज़ शामिल हैं: कुल 17 फ़ाइलें, बिना Python के। पूरा फ़ोल्डर एक साथ रखें। AI प्रोजेक्ट की पहचान कर केवल उसके इंजन का गाइड पढ़ता है। इंटरनेट न होने पर लोकल फ़ोल्डर उपयोग करें और हिन्दी में उत्तर देने का अनुरोध करें।
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## लाइसेंस
 
-[MIT](../../LICENSE), व्यावसायिक उपयोग सहित। थर्ड-पार्टी इंजन, SDK और प्रोटेक्टर अपने-अपने लाइसेंस नियमों के अधीन रहते हैं। यह रिपॉज़िटरी व्यावसायिक प्रोटेक्टर या इंजन बाइनरी वितरित नहीं करती। [स्रोत रिकॉर्ड](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE). उपयोग, कॉपी और संशोधन के लिए निःशुल्क, जिसमें व्यावसायिक गेम विकास और रिलीज़ पाइपलाइन शामिल हैं; इस टूल से बनाए और प्रकाशित किए गए गेम आप स्वतंत्र रूप से बेच सकते हैं। स्वयं सॉफ़्टवेयर को बेचना (जिसमें इसे सशुल्क होस्टेड या सपोर्ट सेवा के रूप में देना शामिल है) निषिद्ध है। v0.8.5 और उससे पहले की रिलीज़ केवल MIT लाइसेंस के तहत प्रकाशित हुई थीं; Commons Clause शर्त अगली रिलीज़ से लागू होती है। थर्ड-पार्टी इंजन, SDK और प्रोटेक्टर अपने-अपने लाइसेंस नियमों के अधीन रहते हैं। यह रिपॉज़िटरी व्यावसायिक प्रोटेक्टर या इंजन बाइनरी वितरित नहीं करती। [स्रोत रिकॉर्ड](../../docs/SOURCES.md)
 
 Unity, Unreal और Steam अपने-अपने स्वामियों के ट्रेडमार्क हैं। यह प्रोजेक्ट उनसे संबद्ध या उनके द्वारा समर्थित नहीं है।
 

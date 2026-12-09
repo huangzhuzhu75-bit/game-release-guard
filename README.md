@@ -354,7 +354,7 @@ python -m compileall -q steam_release_guard
 
 CI covers **Windows / Linux × Python 3.10 / 3.12**: behavior, backup recovery, transactions, documented commands and module compilation. Windows also parses PowerShell scripts. Headless Linux skips GUI and Windows file-sharing tests; Windows CI runs them. The local Windows 10 environment skips the existing symlink test when permissions are unavailable.
 
-PR #2 and the updated PR #1 passed their matrices. See the live badge and [Actions](https://github.com/huangzhuzhu75-bit/game-release-guard/actions) for the current commit. Synthetic fixtures are not real games; API compilation is not an engine build or game runtime test. No Stable release is published.
+Current test and build status across Windows, Linux, and macOS (Python 3.10/3.12 and Go native) is tracked by the live CI badge above and [Actions](https://github.com/huangzhuzhu75-bit/game-release-guard/actions); prebuilt binaries and versioned release notes are published on [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases). Synthetic fixtures are not real games; API compilation is not an engine build or game runtime test.
 
 [Five-engine Skill validation](docs/MULTI-ENGINE-SKILL-VALIDATION.md) · [P0 evidence](docs/P0-ACCEPTANCE-20261125.md) · [Backup evidence](docs/FULL-BACKUP-VALIDATION-20261125.md) · [P3 evidence](docs/P3-VALIDATION.md) · [Skill evidence](docs/SKILL-VALIDATION-20261125.md)
 
@@ -376,7 +376,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## License
 
-[MIT + Commons Clause](LICENSE). Free to use, copy, and modify — including in commercial game development and release pipelines; games you build and ship with this tool are yours to sell. What you may not do is Sell the Software itself, including offering it as a paid hosted or support service. Releases up to and including v0.8.5 were published under the MIT License alone; the Commons Clause condition applies from the next release onward. Third-party engines, SDKs and protectors retain their own license terms. This repository does not distribute commercial protectors or engine binaries. [Source records](docs/SOURCES.md)
+[MIT + Commons Clause](LICENSE). Free to use, copy, and modify, including in commercial game development and release pipelines; games you build and ship with this tool are yours to sell. What you may not do is Sell the Software itself, including offering it as a paid hosted or support service. Releases up to and including v0.8.5 were published under the MIT License alone; the Commons Clause condition applies from the next release onward. Third-party engines, SDKs and protectors retain their own license terms. This repository does not distribute commercial protectors or engine binaries. [Source records](docs/SOURCES.md)
 
 Unity, Unreal and Steam are trademarks of their respective owners. This project is not affiliated with or endorsed by them.
 
@@ -384,13 +384,13 @@ Unity, Unreal and Steam are trademarks of their respective owners. This project 
 
 `game-release-guard` stays focused on fast, reliable pre-release protection for **Unity 6, Unreal 5, Godot 4, Cocos Creator, and GameMaker** games.
 
-Looking ahead, we are building our next-generation, full-stack open-source protection suite: **ShipArmor (SA)**. It extends the same offline-first, low-overhead philosophy beyond game engines to cover:
+Looking ahead, we are building **ShipArmor (SA)**, a broader full-stack release hardening and anti-AI reverse engineering suite evolving directly from `game-release-guard`. It extends the same engineering foundation across the full software delivery stack:
 
-- **Web, Electron, and WASM** applications
-- **Native desktop** binaries and **Mobile** builds
-- **AI models** and **MCP** workflows
+- **Full-stack coverage**: Beyond the five game engines, ShipArmor (SA) expands to **Web / JS / TS**, **Electron / ASAR**, **WASM**, native **PE / ELF / Mach-O** binaries, **.NET / Go / Rust / Python** builds, mobile **APK / DEX** packages, plus **AI models and MCP configurations**.
+- **Core engineering principles**: 100% local and offline by default, zero runtime dependencies and zero bundle bloat, driverless with zero OS drivers and zero antivirus false positives, and built on **Kerckhoffs's principle** (public source code holds up even when AI inspects every line).
+- **Same practical licensing**: Published under **`MIT + Commons Clause`** (free, source-available; commercial software and games you build and ship with it remain completely free to use and sell).
 
-Want to share your engine setup, request a format, or follow ShipArmor (SA) as it takes shape? Join our open-source developer community:
+Want to share your engine setup, request a target format, or follow ShipArmor (SA) as it takes shape? Join our source-available developer community:
 
 - **Discord**: [BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 

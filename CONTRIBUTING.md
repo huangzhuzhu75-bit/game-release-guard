@@ -10,7 +10,7 @@ Start with the [README](README.md), [security boundaries](SECURITY.md) and the r
 - Run the existing suite and add meaningful regression coverage when behavior changes. Engine-specific claims need the exact engine/tool version and actual build/runtime evidence; otherwise use NOT_VERIFIED.
 - Keep README.md / README.zh-CN.md / README.en.md / docs/i18n/README.*.md and INSTALL.md / INSTALL.en.md consistent. Maintain one core SKILL.md with engine-specific knowledge under engines/, loaded only as needed. Preserve third-party attributions and license obligations.
 - After changing the Skill or its guides, run `python scripts/package_skill.py` and commit the refreshed standalone ZIP. CI uses `python scripts/package_skill.py --check` to compare its eleven allowed files against the canonical sources.
-- In a pull request, explain the problem, resulting behavior, test scope and unresolved limits. Include no private artifacts. Contributions are distributed under the repository's MIT license; only submit material you are authorized to share.
+- In a pull request, explain the problem, resulting behavior, test scope and unresolved limits. Include no private artifacts. Contributions are distributed under the repository's MIT + Commons Clause license (v0.8.5 and earlier remain MIT-only); only submit material you are authorized to share.
 
 ```shell
 python -m unittest discover -s tests -v
@@ -27,4 +27,4 @@ python -m compileall -q steam_release_guard
 - 运行上方测试；行为变化补充有意义的回归测试。引擎结论需要精确工具版本和真实构建/运行证据，否则标 NOT_VERIFIED。
 - 中英文 README 和安装说明保持一致；只维护一个核心 SKILL.md，引擎知识放在 engines/ 并按需读取，保留第三方署名与许可义务。
 - 修改 Skill 或使用说明后运行 `python scripts/package_skill.py`，同时提交更新的独立 ZIP。CI 通过 `python scripts/package_skill.py --check` 检查包内十一个允许文件是否与源文件一致。
-- PR 说明问题、最终行为、验证范围及限制，不含私有产物。贡献按 MIT 分发，只提交有权分享的内容。
+- PR 说明问题、最终行为、验证范围及限制，不含私有产物。贡献按本仓库 MIT + Commons Clause 许可证分发（v0.8.5 及更早版本保持纯 MIT），只提交有权分享的内容。

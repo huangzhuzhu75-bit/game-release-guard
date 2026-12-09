@@ -24,7 +24,7 @@
 
 </div>
 
-[30 秒看懂](#30-秒看懂为什么用它) · [一键接入 AI](#setup-ai) · [一键识别单机与联机](#deployment-profiles) · [对抗逆向防线](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地离线 stdio MCP](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [路线图与社区](#路线图与开源社区)
+[30 秒看懂](#30-秒看懂为什么用它) · [一键接入 AI](#setup-ai) · [一键识别单机与联机](#deployment-profiles) · [对抗逆向防线](#anti-re) · [快速开始](#quick-start) · [安装 Skill](#ai-skill) · [本地离线 stdio MCP](#local-mcp) · [能力与状态](#advanced) · [安全边界](#boundaries) · [路线图与社区](#路线图与社区)
 
 ---
 
@@ -354,7 +354,7 @@ python -m compileall -q steam_release_guard
 
 CI 覆盖 **Windows / Linux × Python 3.10 / 3.12**：行为、备份恢复、事务、文档命令、模块编译；Windows 另检查 PowerShell 语法。Linux 无桌面显示时跳过 GUI 和 Windows 文件占用测试；Windows CI 执行这些项目。本机 Windows 10 的旧 symlink 测试受权限限制跳过。
 
-PR #2 和更新后的 PR #1 矩阵均通过；当前提交看顶部实时 CI 徽章与 [Actions](https://github.com/huangzhuzhu75-bit/game-release-guard/actions)。合成夹具不是实际游戏，API 编译不是引擎构建或游戏运行。当前未发布 Stable 版本。
+Windows、Linux 与 macOS（Python 3.10/3.12 与 Go 原生二进制）的实时构建与测试状态见顶部 CI 徽章与 [Actions](https://github.com/huangzhuzhu75-bit/game-release-guard/actions)；各版本预编译二进制与发布说明见 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)。合成夹具不是实际游戏，API 编译不是引擎构建或游戏运行。
 
 [五引擎 Skill 验证](docs/MULTI-ENGINE-SKILL-VALIDATION.md) · [P0 验证](docs/P0-ACCEPTANCE-20261125.md) · [备份验证](docs/FULL-BACKUP-VALIDATION-20261125.md) · [P3 验证](docs/P3-VALIDATION.md) · [Skill 验证](docs/SKILL-VALIDATION-20261125.md)
 
@@ -380,17 +380,17 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或背书关系。
 
-## 路线图与开源社区
+## 路线图与社区
 
 `game-release-guard` 将持续深耕 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的游戏发版前防护，把单引擎实测与零负担体验做到极致。
 
-面向更广泛的交付场景，我们正在推进下一代全软件栈开源护甲：**ShipArmor (SA)**。它会把同样的纯离线、低开销工程理念延伸至游戏之外，逐步覆盖：
+面向更广泛的软件交付场景，我们正在推进从 `game-release-guard` 演进而来的全软件栈发布加固与抗 AI 逆向套件：**ShipArmor (SA)**。它在五大游戏引擎的基础上，进一步把防护能力扩展到全栈产物：
 
-- **Web、Electron 与 WASM** 应用
-- **原生桌面端（Native）** 与 **移动端（Mobile）** 构建产物
-- **AI 模型（AI Models）** 与 **MCP** 工具链
+- **全软件产物覆盖**：除五大游戏引擎外，扩展覆盖 **Web / JS / TS**、**Electron / ASAR**、**WASM**、原生 **PE / ELF / Mach-O**、**.NET / Go / Rust / Python**、移动端 **APK / DEX**，以及 **AI 模型与 MCP 配置**。
+- **核心工程原则**：延续纯本地离线、零依赖零膨胀、零内核驱动、零杀软误报，并坚持**柯克霍夫原则**（源码公开也不怕 AI 翻底朝天）。
+- **同样友好的许可口径**：采用 **`MIT + Commons Clause`**（免费源码公开，商业软件与游戏均可自由使用和销售）。
 
-欢迎加入我们的开源开发者社区，交流发版防逆向经验、提交引擎适配需求，或第一时间跟进 ShipArmor (SA) 的进展：
+欢迎加入我们的免费源码公开开发者社区，交流发版防逆向经验、提交目标格式与引擎适配需求，或第一时间跟进 ShipArmor (SA) 的进展：
 
 - **Discord 社区**：[BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 

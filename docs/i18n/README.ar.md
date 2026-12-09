@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · ملف تنفيذي أصيل واحد بلا Python لجميع المحركات الخمسة (`grg`) + لوحة تحكم محلية داكنة بلا إنترنت ثنائية اللغة + AI Skill ثنائي اللغة لخمسة محركات (17 ملفاً) + خادم MCP محلي ثنائي اللغة بـ 14 أداة (تقسيم صفحات آمن للسياق بحد 32 KiB، وتطابق كامل بين Go وPython).** نزّل ملفاً تنفيذياً أصيلاً واحداً (Windows / macOS Apple Silicon وIntel / Linux، بحجم ~7–8 ميغابايت، دون حاجة إلى Python أو مكتبات DLL خارجية) لتشغيل واجهة الويب المحلية بلا إنترنت (`127.0.0.1` فقط، حماية برمز CSRF، تبديل فوري بين ZH/EN، و5 مساحات عمل تغطي المحركات الخمسة)، أو تنفيذ مسارات CLI الكاملة (Unity 6، وUnreal 5، وGodot 4.x عبر `scan/plan/build/verify/launch/pck-inspect`، و**Cocos Creator 3.x/4.x `cocos scan`** مع دعم `<project>/build/<target>`، و**GameMaker `gamemaker scan`**، وفحوص الأسرار بإنتروبيا شانون ونظافة البناء مع ملخصات `recon_exposure`، و`build-script`، و`audit --report-dir`، واستعادة النسخ الاحتياطية بنمط schema-2)، أو ربط خادم MCP المحلي ثنائي اللغة ذي 14 أداة (`grg mcp [--lang bilingual|zh|en]` والنسخة المتوافقة `python -m steam_release_guard mcp`، كلاهما بـ 14 أداة وإصدار `0.8.5` مع ميزانية 32 KiB وتقسيم صفحات `grg_read_chunk`)؛ بينما يبقى بناء قوالب تصدير Godot AES المخصصة من المصدر متوفراً عبر مسار Python المتوافق. احصل على الملفات الجاهزة من [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)، أو الشيفرة المصدرية من [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **أو نزّله مباشرة:** [حزمة Skill ZIP المستقلة](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-يحتوي ملف ZIP على الـ Skill الأساسي ثنائي اللغة (`SKILL.md` / `SKILL.en.md`)، وأدلة ثنائية اللغة لجميع المحركات الخمسة، ورخصة MIT، ووثائق التثبيت والأمثلة: 17 ملفاً دون الحاجة إلى Python. احتفظ بالمجلد كاملاً. يتعرف الذكاء الاصطناعي على المشروع ويقرأ دليل محركه فقط. عند غياب الإنترنت استخدم المجلد المحلي واطلب الرد باللغة العربية.
+يحتوي ملف ZIP على الـ Skill الأساسي ثنائي اللغة (`SKILL.md` / `SKILL.en.md`)، وأدلة ثنائية اللغة لجميع المحركات الخمسة، ورخصة MIT + Commons Clause، ووثائق التثبيت والأمثلة: 17 ملفاً دون الحاجة إلى Python. احتفظ بالمجلد كاملاً. يتعرف الذكاء الاصطناعي على المشروع ويقرأ دليل محركه فقط. عند غياب الإنترنت استخدم المجلد المحلي واطلب الرد باللغة العربية.
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## الرخصة
 
-[MIT](../../LICENSE)، وتشمل الاستخدام التجاري. تحتفظ المحركات وحزم SDK وأدوات الحماية التابعة لأطراف ثالثة بشروط تراخيصها الخاصة. ولا يوزّع هذا المستودع أدوات حماية تجارية أو ملفات تنفيذية للمحركات. [سجل المصادر](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE). مجاني للاستخدام والنسخ والتعديل، بما في ذلك في تطوير الألعاب التجارية وخطوط النشر؛ الألعاب التي تبنيها وتنشرها بهذه الأداة ملكك لبيعها بحرية. الممنوع هو بيع البرنامج نفسه، بما في ذلك تقديمه كخدمة مستضافة مدفوعة أو خدمة دعم مدفوعة. الإصدارات حتى v0.8.5 ضمناً نُشرت بموجب رخصة MIT وحدها؛ ويُطبّق شرط Commons Clause بدءاً من الإصدار القادم. تحتفظ المحركات وحزم SDK وأدوات الحماية التابعة لأطراف ثالثة بشروط تراخيصها الخاصة. ولا يوزّع هذا المستودع أدوات حماية تجارية أو ملفات تنفيذية للمحركات. [سجل المصادر](../../docs/SOURCES.md)
 
 Unity وUnreal وSteam علامات تجارية لمالكيها المعنيين، ولا يرتبط هذا المشروع بهم ولا يحظى بتأييدهم.
 

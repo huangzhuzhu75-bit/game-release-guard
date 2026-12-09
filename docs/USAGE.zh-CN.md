@@ -234,4 +234,4 @@ GitHub Actions 覆盖 Windows / Linux、Python 3.10 / 3.12 的工具测试，不
 
 更多：[P0 实施前审查](../docs/V2-P0-REVIEW.md) · [P0 验证记录](../docs/V2-P0-VALIDATION.md) · [发布人工验收表](../docs/RELEASE-CHECKLIST.md) · [来源与复用评估](../docs/SOURCES.md) · [v0.1 验证记录](../docs/VALIDATION.md) · [安全边界](../SECURITY.md)
 
-MIT License。Unity、Unreal、Steam 为各自权利人的商标，本项目与其无隶属关系。
+MIT + Commons Clause（v0.8.5 及更早版本保持纯 MIT）。Unity、Unreal、Steam 为各自权利人的商标，本项目与其无隶属关系。

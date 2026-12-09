@@ -1,7 +1,7 @@
 ---
 name: game-release-guard
 description: Protect, audit, obfuscate, strip .pdb/.map, and seal Unity, Unreal, Godot, Cocos Creator, and GameMaker builds before Steam or itch launch (anti-reverse-engineering, read-only default, always reply in user language). Triggers in 9 languages; (EN) harden/protect/obfuscate/anti-unpack/strip .pdb .map/seal game build; (中文) 游戏发版加固/防反编译/防解包/混淆/清pdb与map/Steam上架前检查; (日本語) ゲーム保護/難読化/逆コンパイル対策/デバッグ除去/Steam公開前チェック; (한국어) 게임 보안 강화/난독화/디컴파일 방지/pdb·map 제거/Steam 출시 전 점검; (ES) proteger/ofuscar/limpiar .pdb .map/sellar build antes de Steam o itch; (FR) protéger/obfusquer/nettoyer .pdb .map/durcir build avant Steam ou itch; (DE) Spiel-Build härten/obfuskieren/.pdb .map entfernen/schützen vor Steam-Release; (PT) proteger/ofuscar/remover .pdb .map/blindar build antes de Steam ou itch; (RU) защита/обфускация/очистка .pdb .map/проверка билда игры перед релизом Steam или itch.
-license: MIT
+license: MIT + Commons Clause
 ---
 
 [简体中文](SKILL.md) | [English](SKILL.en.md)

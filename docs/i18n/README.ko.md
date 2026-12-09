@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · 5대 엔진 전체 지원 제로 Python 단일 바이너리 (`grg`) + 이중 언어 오프라인 로컬 콘솔 + 이중 언어 5대 엔진 AI Skill(17개 파일) + 14개 도구 이중 언어 로컬 MCP(32 KiB 컨텍스트 보호 페이지네이션, Go / Python 완전 일치).** 네이티브 단일 바이너리(Windows / macOS Apple Silicon & Intel / Linux, 약 7–8 MB, Python 및 외부 DLL 불필요) 하나만 다운로드하면 다크 테마 오프라인 Web UI(`127.0.0.1` 루프백 전용, CSRF 토큰 보호, ZH/EN 즉시 전환, 5대 엔진 전체 워크스페이스)를 바로 실행하고, 전체 CLI 워크플로(Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** 기본 `<project>/build/<target>` 지원, **GameMaker `gamemaker scan`**, 섀넌 엔트로피 시크릿·빌드 위생 감사 및 `recon_exposure` 요약, `build-script`, `audit --report-dir`, 레거시 schema-2 백업 복구)를 구동하거나 14개 도구 이중 언어 로컬 MCP 서버(`grg mcp [--lang bilingual|zh|en]` 및 호환 `python -m steam_release_guard mcp` 모두 14개 도구 & `0.8.5`, 32 KiB 인라인 전달 예산 및 `grg_read_chunk` 페이지네이션 내장)에 연결할 수 있습니다. 커스텀 Godot AES 내보내기 템플릿 소스 빌드는 호환 유지된 레거시 Python 파이프라인을 통해 계속 제공됩니다. 사전 빌드 바이너리는 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)에서, 소스는 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) 또는 Git으로 받을 수 있습니다.
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **또는 직접 다운로드:** [독립 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-ZIP에는 이중 언어 핵심 Skill(`SKILL.md` / `SKILL.en.md`), 5대 엔진 이중 언어 가이드, MIT 라이선스, 설치/예시 문서 총 17개 파일이 포함되며 Python이 필요 없습니다. 전체 폴더를 그대로 유지하세요. AI가 프로젝트를 식별한 뒤 해당 엔진 문서만 읽습니다. 인터넷이 없는 환경에서는 로컬 폴더를 제공하고 한국어로 답변하도록 요청하세요.
+ZIP에는 이중 언어 핵심 Skill(`SKILL.md` / `SKILL.en.md`), 5대 엔진 이중 언어 가이드, MIT + Commons Clause 라이선스, 설치/예시 문서 총 17개 파일이 포함되며 Python이 필요 없습니다. 전체 폴더를 그대로 유지하세요. AI가 프로젝트를 식별한 뒤 해당 엔진 문서만 읽습니다. 인터넷이 없는 환경에서는 로컬 폴더를 제공하고 한국어로 답변하도록 요청하세요.
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## 라이선스
 
-[MIT](../../LICENSE) (상업적 이용 포함). 서드파티 엔진, SDK, 프로텍터에는 각자의 라이선스 조건이 적용됩니다. 이 저장소는 상용 프로텍터나 엔진 바이너리를 배포하지 않습니다. [출처 기록](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE). 상업용 게임 개발 및 배포 파이프라인을 포함해 무료로 사용, 복사, 수정할 수 있으며, 이 도구로 제작해 출시한 게임은 자유롭게 판매할 수 있습니다. 소프트웨어 자체를 판매하는 행위(유료 호스팅 또는 유료 지원 서비스 제공 포함)는 허용되지 않습니다. v0.8.5 및 이전 릴리스는 MIT 라이선스 단독으로 배포되었으며, Commons Clause 조건은 다음 릴리스부터 적용됩니다. 서드파티 엔진, SDK, 프로텍터에는 각자의 라이선스 조건이 적용됩니다. 이 저장소는 상용 프로텍터나 엔진 바이너리를 배포하지 않습니다. [출처 기록](../../docs/SOURCES.md)
 
 Unity, Unreal, Steam은 각 소유자의 상표이며 본 프로젝트와 제휴하거나 보증 관계에 있지 않습니다.
 

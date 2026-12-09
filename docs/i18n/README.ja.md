@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · 5エンジン対応ゼロ Python 単一バイナリ (`grg`) + バイリンガル・オフラインローカルコンソール + バイリンガル 5エンジン AI Skill（17 ファイル）+ 14ツール搭載バイリンガル・ローカル MCP（32 KiB コンテキスト保護ページング、Go / Python 完全同期）。** ネイティブ単一バイナリ（Windows / macOS Apple Silicon & Intel / Linux、約 7–8 MB、Python や外部 DLL 不要）を1つダウンロードするだけで、ダークテーマのオフライン Web UI（`127.0.0.1` ループバック限定、CSRF トークン保護、ZH/EN 即時切替、5エンジン全対応ワークスペース）を起動でき、フル CLI ワークフロー（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** の既定 `<project>/build/<target>` 対応、**GameMaker `gamemaker scan`**、シャノンエントロピー機密・ビルド衛生監査および `recon_exposure` サマリー、`build-script`、`audit --report-dir`、レガシー schema 2 バックアップ復元）や 14ツール対応ローカル MCP サーバー（`grg mcp [--lang bilingual|zh|en]` および互換の `python -m steam_release_guard mcp` は共に 14ツール・`0.8.5`、32 KiB インライン配信予算と `grg_read_chunk` ページングを搭載）を利用できます。カスタム Godot AES エクスポートテンプレートのソースビルドは、互換維持されたレガシー Python パイプライン経由で提供されます。プリビルドバイナリは [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) から、ソースは [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) または Git から取得してください。
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **直接ダウンロード：** [独立 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-ZIP にはバイリンガルの中核 Skill（`SKILL.md` / `SKILL.en.md`）、5エンジンすべてのバイリンガルガイド、MIT ライセンス、導入・プロンプト例（全 17 ファイル、Python 不要）が含まれます。フォルダ構成をそのまま保ってください。AI はプロジェクトを識別した後、該当エンジンのガイドのみを読み込みます。オフライン時はローカルフォルダを渡し、日本語での応答を指示してください。
+ZIP にはバイリンガルの中核 Skill（`SKILL.md` / `SKILL.en.md`）、5エンジンすべてのバイリンガルガイド、MIT + Commons Clause ライセンス、導入・プロンプト例（全 17 ファイル、Python 不要）が含まれます。フォルダ構成をそのまま保ってください。AI はプロジェクトを識別した後、該当エンジンのガイドのみを読み込みます。オフライン時はローカルフォルダを渡し、日本語での応答を指示してください。
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## ライセンス
 
-[MIT](../../LICENSE)（商用利用可）。サードパーティ製エンジン、SDK、プロテクターにはそれぞれのライセンス条件が適用されます。本リポジトリは商用プロテクターやエンジンバイナリを配布しません。[出典記録](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE)。商用ゲーム開発・リリースパイプラインでの利用を含め、無料で使用・複製・改変できます。本ツールで構築・出荷したゲームは自由に販売できます。本ソフトウェア自体の販売（有料ホスティングや有料サポートサービスとしての提供を含む）は禁止されています。v0.8.5 以前のリリースは MIT ライセンス単独で公開されており、Commons Clause 条項は次期リリースから適用されます。サードパーティ製エンジン、SDK、プロテクターにはそれぞれのライセンス条件が適用されます。本リポジトリは商用プロテクターやエンジンバイナリを配布しません。[出典記録](../../docs/SOURCES.md)
 
 Unity、Unreal、Steam は各権利者の商標であり、本プロジェクトとは提携・推奨関係にありません。
 

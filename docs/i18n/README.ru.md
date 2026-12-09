@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · Единый нативный бинарник без Python для всех пяти движков (`grg`) + двуязычная офлайн-консоль + двуязычный AI Skill для пяти движков (17 файлов) + двуязычный локальный MCP-сервер на 14 инструментов (пагинация с бюджетом 32 KiB против переполнения контекста, полный паритет Go и Python).** Скачайте один нативный исполняемый файл (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 МБ, без Python и внешних DLL), чтобы открыть тёмный офлайн Web UI (только loopback `127.0.0.1`, защита CSRF-токеном, мгновенное переключение ZH/EN, 5 рабочих областей для всех пяти движков), запускать полные CLI-сценарии (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** с поддержкой пути `<project>/build/<target>`, **GameMaker `gamemaker scan`**, аудит секретов по энтропии Шеннона и гигиены сборок со сводкой `recon_exposure`, `build-script`, `audit --report-dir` и восстановление резервных копий schema-2) или подключить двуязычный локальный MCP-сервер на 14 инструментов (`grg mcp [--lang bilingual|zh|en]` и совместимый `python -m steam_release_guard mcp`, оба на 13 инструментах и `0.8.5` с бюджетом 32 KiB и пагинацией `grg_read_chunk`); сборка кастомных шаблонов экспорта Godot с AES из исходников по-прежнему доступна через совместимый Python-конвейер. Готовые бинарники доступны в [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), исходный код доступен в [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) или Git.
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **Или скачайте напрямую:** [Автономный Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-Архив ZIP включает двуязычный базовый Skill (`SKILL.md` / `SKILL.en.md`), двуязычные руководства по всем пяти движкам, лицензию MIT и инструкции по установке/примерам: 17 файлов, без Python. Сохраняйте папку целиком. ИИ определит проект и прочитает только руководство нужного движка. Без интернета передайте локальную папку и попросите отвечать на русском языке.
+Архив ZIP включает двуязычный базовый Skill (`SKILL.md` / `SKILL.en.md`), двуязычные руководства по всем пяти движкам, лицензию MIT + Commons Clause и инструкции по установке/примерам: 17 файлов, без Python. Сохраняйте папку целиком. ИИ определит проект и прочитает только руководство нужного движка. Без интернета передайте локальную папку и попросите отвечать на русском языке.
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## Лицензия
 
-[MIT](../../LICENSE), включая коммерческое использование. Сторонние движки, SDK и протекторы регулируются собственными лицензиями. Этот репозиторий не распространяет коммерческие протекторы или бинарники движков. [Реестр источников](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE). Бесплатно для использования, копирования и изменения, включая коммерческую разработку и релизные пайплайны игр; игры, созданные и выпущенные с помощью этого инструмента, можно свободно продавать. Запрещено продавать само Программное обеспечение, включая предоставление его в качестве платного хостинга или платной поддержки. Версии до v0.8.5 включительно публиковались только под лицензией MIT; условие Commons Clause применяется со следующего релиза. Сторонние движки, SDK и протекторы регулируются собственными лицензиями. Этот репозиторий не распространяет коммерческие протекторы или бинарники движков. [Реестр источников](../../docs/SOURCES.md)
 
 Unity, Unreal и Steam являются товарными знаками своих правообладателей. Проект не связан с ними и не одобрен ими.
 

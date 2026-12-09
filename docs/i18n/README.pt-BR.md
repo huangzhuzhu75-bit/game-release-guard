@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · Binário único nativo sem Python para todos os cinco motores (`grg`) + Console local offline bilíngue + AI Skill bilíngue para cinco motores (17 arquivos) + Servidor MCP local bilíngue com 14 ferramentas (paginação segura de contexto de 32 KiB, paridade Go e Python).** Baixe um único binário nativo (Windows / macOS Apple Silicon e Intel / Linux, ~7–8 MB, sem Python nem DLLs externas) para abrir a Web UI offline escura (apenas loopback `127.0.0.1`, proteção por token CSRF, alternância instantânea ZH/EN e 5 workspaces cobrindo todos os cinco motores), executar fluxos completos de CLI (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** com suporte ao padrão `<project>/build/<target>`, **GameMaker `gamemaker scan`**, auditorias de segredos por entropia de Shannon e higiene de build com resumos `recon_exposure`, `build-script`, `audit --report-dir` e restauração de backups schema-2) ou conectar o servidor MCP local bilíngue de 14 ferramentas (`grg mcp [--lang bilingual|zh|en]` e o compatível `python -m steam_release_guard mcp`, ambos em 14 ferramentas e `0.8.5`, com orçamento inline de 32 KiB e paginação `grg_read_chunk`); a compilação customizada de templates AES de exportação do Godot continua disponível pelo pipeline Python legado compatível. Obtenha binários pré-compilados em [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), ou o código-fonte em [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
 
@@ -185,7 +185,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **Ou baixe diretamente:** [Skill ZIP independente](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-O ZIP contém o Skill principal bilíngue (`SKILL.md` / `SKILL.en.md`), guias bilíngues para todos os cinco motores, a licença MIT e documentos bilíngues de instalação e exemplos: 17 arquivos, sem Python. Mantenha a pasta completa. A IA identifica o projeto e lê somente o guia do motor correspondente. Sem acesso à internet, use a pasta local e peça respostas em português do Brasil.
+O ZIP contém o Skill principal bilíngue (`SKILL.md` / `SKILL.en.md`), guias bilíngues para todos os cinco motores, a licença MIT + Commons Clause e documentos bilíngues de instalação e exemplos: 17 arquivos, sem Python. Mantenha a pasta completa. A IA identifica o projeto e lê somente o guia do motor correspondente. Sem acesso à internet, use a pasta local e peça respostas em português do Brasil.
 
 [中文使用说明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [Example prompts](../../skills/game-release-guard/EXAMPLES.en.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## Licença
 
-[MIT](../../LICENSE), incluindo uso comercial. Motores, SDKs e protetores de terceiros mantêm seus próprios termos de licença. Este repositório não distribui protetores comerciais nem binários de motores. [Registro de fontes](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE). Livre para usar, copiar e modificar, inclusive no desenvolvimento comercial de jogos e pipelines de lançamento; jogos criados e publicados com esta ferramenta podem ser vendidos livremente. Não é permitido vender o próprio Software, incluindo oferecê-lo como serviço hospedado ou de suporte pago. Versões até v0.8.5 inclusive foram publicadas apenas sob a Licença MIT; a condição Commons Clause aplica-se a partir da próxima versão. Motores, SDKs e protetores de terceiros mantêm seus próprios termos de licença. Este repositório não distribui protetores comerciais nem binários de motores. [Registro de fontes](../../docs/SOURCES.md)
 
 Unity, Unreal e Steam são marcas registradas de seus respectivos proprietários. Este projeto não é afiliado nem endossado por eles.
 

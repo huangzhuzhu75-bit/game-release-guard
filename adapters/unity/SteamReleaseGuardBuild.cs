@@ -1,4 +1,4 @@
-// Steam Release Guard - MIT. Unity 6 (6000.x), Windows x64 platform profile.
+// Steam Release Guard - MIT + Commons Clause (v0.8.5 and earlier: MIT). Unity 6 (6000.x), Windows x64 platform profile.
 // This adapter is Editor-only. IL2CPP does not encrypt assets or prevent reverse engineering.
 #if UNITY_EDITOR && UNITY_6000_0_OR_NEWER
 using System;

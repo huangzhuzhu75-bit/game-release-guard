@@ -13,7 +13,7 @@
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b)](../../LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
 **v0.8.5 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 14 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 14 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 14 工具與 `0.8.5`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
 
@@ -185,7 +185,7 @@ python -m steam_release_guard advanced --help
 
 **也可直接下載：** [獨立 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.md](../../skills/game-release-guard/SKILL.md) · [SKILL.en.md](../../skills/game-release-guard/SKILL.en.md) · [LICENSE](../../skills/game-release-guard/LICENSE)
 
-ZIP 包含中英雙語核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引擎中英雙語知識、MIT 授權條款及安裝／範例說明，共 17 個檔案，無需 Python。請保留完整資料夾；AI 識別專案後只讀對應引擎文件。無法連網時提供本機資料夾，並可要求使用繁體中文回覆。
+ZIP 包含中英雙語核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引擎中英雙語知識、MIT + Commons Clause 授權條款及安裝／範例說明，共 17 個檔案，無需 Python。請保留完整資料夾；AI 識別專案後只讀對應引擎文件。無法連網時提供本機資料夾，並可要求使用繁體中文回覆。
 
 [中文使用說明](../../skills/game-release-guard/INSTALL.md) · [English guide](../../skills/game-release-guard/INSTALL.en.md) · [提示詞範例](../../skills/game-release-guard/EXAMPLES.md)
 
@@ -308,7 +308,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## 授權條款
 
-[MIT](../../LICENSE)，可用於商業專案；第三方引擎、SDK 與保護器仍適用各自授權條款。本儲存庫不分發商業保護器或引擎二進位檔。[來源紀錄](../../docs/SOURCES.md)
+[MIT + Commons Clause](../../LICENSE)。可免費使用、複製與修改，包括用於商業遊戲開發與發布流程；使用本工具製作並發布的遊戲可自由銷售。禁止的是出售本軟體本身，包括將其作為付費託管或付費支援服務提供。v0.8.5 及更早版本僅以 MIT 授權發布；Commons Clause 條款自下一版本起適用。第三方引擎、SDK 與保護器仍適用各自授權條款。本儲存庫不分發商業保護器或引擎二進位檔。[來源紀錄](../../docs/SOURCES.md)
 
 Unity、Unreal 與 Steam 為各自權利人的商標，本專案與其無隸屬或背書關係。
 
