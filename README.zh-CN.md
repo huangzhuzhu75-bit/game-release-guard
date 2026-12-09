@@ -14,7 +14,7 @@
 [![Release](https://img.shields.io/badge/版本-v0.8.5-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Engines](https://img.shields.io/badge/引擎-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#30-秒看懂为什么用它)
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b?style=flat-square)](LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b?style=flat-square)](LICENSE)
 
 <br />
 
@@ -236,7 +236,7 @@ python -m steam_release_guard advanced --help
 
 **也可以直接下载：** [独立 Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.md](skills/game-release-guard/SKILL.md) · [SKILL.en.md](skills/game-release-guard/SKILL.en.md) · [LICENSE](skills/game-release-guard/LICENSE)
 
-ZIP 包含中英双语核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引擎中英双语知识、MIT 许可及安装/示例说明，共 17 个文件，无需 Python。保留整个目录；AI 识别项目后只读对应引擎文档。无法联网时提供本地目录，可要求用你的语言回复。
+ZIP 包含中英双语核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引擎中英双语知识、MIT + Commons Clause 许可及安装/示例说明，共 17 个文件，无需 Python。保留整个目录；AI 识别项目后只读对应引擎文档。无法联网时提供本地目录，可要求用你的语言回复。
 
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [提示词示例](skills/game-release-guard/EXAMPLES.md)
 
@@ -376,7 +376,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## License
 
-[MIT](LICENSE)，可用于商业项目；第三方引擎、SDK、保护器仍适用各自许可证。本仓库不分发商业保护器或引擎二进制。[来源记录](docs/SOURCES.md)
+[MIT + Commons Clause](LICENSE)。可免费使用、复制和修改，包括用于商业游戏开发与发布流水线；用本工具制作并发布的游戏可自由销售。禁止的是出售本软件本身，包括将其作为付费托管或付费支持服务提供。v0.8.5 及以前的版本仅以 MIT 许可证发布；Commons Clause 条款自下一版本起适用。第三方引擎、SDK、保护器仍适用各自许可证。本仓库不分发商业保护器或引擎二进制。[来源记录](docs/SOURCES.md)
 
 Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或背书关系。
 

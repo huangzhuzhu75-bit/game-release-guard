@@ -14,7 +14,7 @@ A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 14-t
 [![Release](https://img.shields.io/badge/Version-v0.8.5-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Engines](https://img.shields.io/badge/Engines-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#why-game-release-guard-in-30-seconds)
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
-[![MIT](https://img.shields.io/badge/license-MIT-71869b?style=flat-square)](LICENSE)
+[![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b?style=flat-square)](LICENSE)
 
 <br />
 
@@ -236,7 +236,7 @@ State the actual path and wait for my task: review means read-only; an explicit 
 
 **Or download it directly:** [Standalone Skill ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/raw/refs/heads/main/downloads/game-release-guard-skill.zip) · [SKILL.en.md](skills/game-release-guard/SKILL.en.md) · [SKILL.md](skills/game-release-guard/SKILL.md) · [LICENSE](skills/game-release-guard/LICENSE)
 
-The ZIP contains the bilingual core Skill (`SKILL.md` / `SKILL.en.md`), bilingual guides for all five engines, the MIT license, and bilingual installation/example docs: 17 files, with no Python required. Keep the whole folder. The AI identifies the project and reads only its engine guide. Without internet access, use the local folder, and request replies in your preferred language.
+The ZIP contains the bilingual core Skill (`SKILL.md` / `SKILL.en.md`), bilingual guides for all five engines, the MIT + Commons Clause license, and bilingual installation/example docs: 17 files, with no Python required. Keep the whole folder. The AI identifies the project and reads only its engine guide. Without internet access, use the local folder, and request replies in your preferred language.
 
 [中文使用说明](skills/game-release-guard/INSTALL.md) · [English guide](skills/game-release-guard/INSTALL.en.md) · [Example prompts](skills/game-release-guard/EXAMPLES.en.md)
 
@@ -376,7 +376,7 @@ tests/                      Behavioral, MCP, Godot, recovery and documentation t
 
 ## License
 
-[MIT](LICENSE), including commercial use. Third-party engines, SDKs and protectors retain their own license terms. This repository does not distribute commercial protectors or engine binaries. [Source records](docs/SOURCES.md)
+[MIT + Commons Clause](LICENSE). Free to use, copy, and modify — including in commercial game development and release pipelines; games you build and ship with this tool are yours to sell. What you may not do is Sell the Software itself, including offering it as a paid hosted or support service. Releases up to and including v0.8.5 were published under the MIT License alone; the Commons Clause condition applies from the next release onward. Third-party engines, SDKs and protectors retain their own license terms. This repository does not distribute commercial protectors or engine binaries. [Source records](docs/SOURCES.md)
 
 Unity, Unreal and Steam are trademarks of their respective owners. This project is not affiliated with or endorsed by them.
 
