@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/backup"
@@ -31,15 +32,17 @@ const (
 	DefaultProtocolVersion = "2024-11-05"
 	InlineBudgetBytes      = 32768
 	MaxCachedChunks        = 16
-	DefaultChunkLimit      = 16384
+	DefaultChunkLimit      = 8192
 	MaxChunkLimit          = 28672
 	PreviewBytes           = 4096
+	defaultBudgetReqID     = "00000000-0000-0000-0000-000000000000"
 )
 
 type cachedChunk struct {
-	id   string
-	tool string
-	data []byte
+	id     string
+	tool   string
+	data   []byte
+	sha256 string
 }
 
 type chunkLRU struct {
@@ -63,7 +66,7 @@ func (c *chunkLRU) Put(tool string, data []byte) string {
 	id := "chk-" + guard.RandomHex(8)
 	cp := make([]byte, len(data))
 	copy(cp, data)
-	el := c.order.PushFront(&cachedChunk{id: id, tool: tool, data: cp})
+	el := c.order.PushFront(&cachedChunk{id: id, tool: tool, data: cp, sha256: guard.DigestBytes(cp)})
 	c.items[id] = el
 	for c.order.Len() > c.maxSize {
 		oldest := c.order.Back()
@@ -101,13 +104,19 @@ func ResetChunkCache() {
 	sessionChunks.Reset()
 }
 
-func utf8SafeSlice(data []byte, offset, limit int) ([]byte, int) {
+func utf8SafeSliceStrict(data []byte, offset, limit int) ([]byte, int, error) {
 	total := len(data)
 	if offset < 0 {
-		offset = 0
+		return nil, 0, guard.NewError("Argument 'offset' must be >= 0.")
 	}
 	if offset >= total {
-		return nil, total
+		return nil, total, nil
+	}
+	if (data[offset] & 0xC0) == 0x80 {
+		return nil, offset, guard.NewCodedError("INVALID_UTF8_OFFSET", "Offset falls inside a multi-byte UTF-8 character; pass a valid UTF-8 character boundary offset (such as 0 or a previous next_offset).")
+	}
+	if limit < 1 {
+		return nil, offset, guard.NewError("Argument 'limit' must be >= 1.")
 	}
 	end := offset + limit
 	if end > total {
@@ -118,48 +127,105 @@ func utf8SafeSlice(data []byte, offset, limit int) ([]byte, int) {
 			end--
 		}
 		if end == offset {
-			// Single multibyte rune larger than limit; advance to next rune boundary.
-			end = offset + 1
-			for end < total && (data[end]&0xC0) == 0x80 {
-				end++
-			}
+			return nil, offset, guard.NewCodedError("LIMIT_TOO_SMALL_FOR_UTF8_CHAR", "Requested limit is smaller than the UTF-8 byte length of the character at offset; increase limit (at least 4 bytes for any UTF-8 character).")
 		}
 	}
-	return data[offset:end], end
+	slice := data[offset:end]
+	if !utf8.Valid(slice) {
+		return nil, offset, guard.NewCodedError("INVALID_UTF8_OFFSET", "Selected byte range is not valid UTF-8; pass a valid UTF-8 character boundary offset.")
+	}
+	return slice, end, nil
 }
 
-func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool) map[string]any {
-	if isErr || toolName == "grg_read_chunk" {
+func buildToolCallResponse(reqID any, payload map[string]any, isErr bool) map[string]any {
+	compact, _ := json.Marshal(payload)
+	return map[string]any{
+		"jsonrpc": "2.0",
+		"id":      reqID,
+		"result": map[string]any{
+			"content":           []map[string]any{{"type": "text", "text": string(compact)}},
+			"structuredContent": payload,
+			"isError":           isErr,
+		},
+	}
+}
+
+func serializedWireBytes(resp any) int {
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		return InlineBudgetBytes + 1
+	}
+	return len(raw)
+}
+
+func budgetID(reqID any) any {
+	if reqID == nil {
+		return defaultBudgetReqID
+	}
+	return reqID
+}
+
+func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool, reqID any) map[string]any {
+	if toolName == "grg_read_chunk" {
 		return payload
 	}
-	td, ok := toolIndex[toolName]
-	if !ok {
+	if _, ok := toolIndex[toolName]; !ok {
 		return payload
 	}
-	ro, _ := td.Annotations["readOnlyHint"].(bool)
-	if !ro {
+	bID := budgetID(reqID)
+	if serializedWireBytes(buildToolCallResponse(bID, payload, isErr)) <= InlineBudgetBytes {
 		return payload
 	}
-	raw, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil || len(raw) <= InlineBudgetBytes {
+	raw, err := json.Marshal(payload)
+	if err != nil {
 		return payload
 	}
 	chunkID := sessionChunks.Put(toolName, raw)
-	previewBytes, nextOff := utf8SafeSlice(raw, 0, PreviewBytes)
-	out := map[string]any{
-		"truncated":    true,
-		"tool":         toolName,
-		"total_bytes":  len(raw),
-		"budget_bytes": InlineBudgetBytes,
-		"chunk_id":     chunkID,
-		"next_offset":  nextOff,
-		"preview":      string(previewBytes),
-		"hint":         "Full read-only payload exceeded 32 KiB inline budget and is retained in this MCP session cache. Do NOT re-run the scan; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+	digest := guard.DigestBytes(raw)
+	previewLimit := PreviewBytes
+	for {
+		var previewBytes []byte
+		nextOff := 0
+		if previewLimit > 0 {
+			pb, no, sErr := utf8SafeSliceStrict(raw, 0, previewLimit)
+			if sErr == nil {
+				previewBytes = pb
+				nextOff = no
+			}
+		}
+		hasMore := nextOff < len(raw)
+		var nextField any = nextOff
+		if !hasMore {
+			nextField = nil
+		}
+		out := map[string]any{
+			"truncated":      true,
+			"tool":           toolName,
+			"chunk_id":       chunkID,
+			"offset":         0,
+			"returned_bytes": len(previewBytes),
+			"total_bytes":    len(raw),
+			"budget_bytes":   InlineBudgetBytes,
+			"next_offset":    nextField,
+			"has_more":       hasMore,
+			"sha256":         digest,
+			"preview":        string(previewBytes),
+			"hint":           "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+		}
+		if st, ok := payload["status"]; ok {
+			out["status"] = st
+		}
+		if isErr {
+			out["is_error"] = true
+		}
+		if serializedWireBytes(buildToolCallResponse(bID, out, isErr)) <= InlineBudgetBytes || previewLimit == 0 {
+			return out
+		}
+		previewLimit /= 2
+		if previewLimit < 4 {
+			previewLimit = 0
+		}
 	}
-	if st, ok := payload["status"]; ok {
-		out["status"] = st
-	}
-	return out
 }
 
 var supportedVersions = map[string]bool{
@@ -369,7 +435,7 @@ func ToolsForLang(lang string) []ToolDef {
 				"properties": map[string]any{
 					"chunk_id": map[string]any{"type": "string", "description": loc(lang, "Chunk identifier returned by a truncated read-only MCP tool response.", "被截断的只读 MCP 工具响应返回的 chunk_id。")},
 					"offset":   map[string]any{"type": "integer", "default": 0, "minimum": 0, "description": loc(lang, "UTF-8 byte offset to start reading from (default 0).", "起始 UTF-8 字节偏移量（默认 0）。")},
-					"limit":    map[string]any{"type": "integer", "default": DefaultChunkLimit, "minimum": 1, "maximum": MaxChunkLimit, "description": loc(lang, "Maximum UTF-8 bytes to return (default 16384, capped at 28672).", "单次最大返回 UTF-8 字节数（默认 16384，上限 28672）。")},
+					"limit":    map[string]any{"type": "integer", "default": DefaultChunkLimit, "minimum": 1, "maximum": MaxChunkLimit, "description": loc(lang, "Maximum UTF-8 bytes to return (default 8192, capped at 28672; dynamically trimmed to keep the complete JSON-RPC line <= 32768 B).", "单次最大返回 UTF-8 字节数（默认 8192，上限 28672；自动裁剪以确保完整 JSON-RPC 响应行 <= 32768 B）。")},
 				},
 				"required":             []string{"chunk_id"},
 				"additionalProperties": false,
@@ -495,11 +561,15 @@ func checkAllowedArgs(name string, args map[string]any) error {
 
 // ExecuteTool executes one registered MCP tool and returns (payload, isError).
 func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
-	payload, isErr := executeToolRaw(name, args)
-	return applyDeliveryBudget(name, payload, isErr), isErr
+	return executeToolWithBudget(name, args, nil)
 }
 
-func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
+func executeToolWithBudget(name string, args map[string]any, reqID any) (map[string]any, bool) {
+	payload, isErr := executeToolRaw(name, args, reqID)
+	return applyDeliveryBudget(name, payload, isErr, reqID), isErr
+}
+
+func executeToolRaw(name string, args map[string]any, reqID any) (map[string]any, bool) {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -836,23 +906,44 @@ func executeToolRaw(name string, args map[string]any) (map[string]any, bool) {
 		if !ok {
 			return errPayload(guard.NewCodedError("CHUNK_NOT_FOUND", "Chunk ID not found or evicted from session cache.")), true
 		}
-		sliceBytes, nextOff := utf8SafeSlice(entry.data, offset, limit)
-		eof := nextOff >= len(entry.data)
-		var nextField any = nextOff
-		if eof {
-			nextField = nil
+		bID := budgetID(reqID)
+		effLimit := limit
+		for {
+			sliceBytes, nextOff, sErr := utf8SafeSliceStrict(entry.data, offset, effLimit)
+			if sErr != nil {
+				return errPayload(sErr), true
+			}
+			eof := nextOff >= len(entry.data)
+			var nextField any = nextOff
+			if eof {
+				nextField = nil
+			}
+			page := map[string]any{
+				"status":         "CHUNK",
+				"chunk_id":       chunkID,
+				"tool":           entry.tool,
+				"offset":         offset,
+				"returned_bytes": len(sliceBytes),
+				"total_bytes":    len(entry.data),
+				"next_offset":    nextField,
+				"has_more":       !eof,
+				"eof":            eof,
+				"sha256":         entry.sha256,
+				"content":        string(sliceBytes),
+			}
+			wireLen := serializedWireBytes(buildToolCallResponse(bID, page, false))
+			if wireLen <= InlineBudgetBytes || len(sliceBytes) == 0 {
+				return page, false
+			}
+			nextLimit := (len(sliceBytes) * (InlineBudgetBytes - 1024)) / wireLen
+			if nextLimit >= len(sliceBytes) {
+				nextLimit = len(sliceBytes) - 1
+			}
+			if nextLimit < 1 {
+				return errPayload(guard.NewCodedError("RESPONSE_BUDGET_EXCEEDED", "Chunk cannot fit within the 32 KiB serialized JSON-RPC response budget.")), true
+			}
+			effLimit = nextLimit
 		}
-		return map[string]any{
-			"status":         "CHUNK",
-			"chunk_id":       chunkID,
-			"tool":           entry.tool,
-			"offset":         offset,
-			"returned_bytes": len(sliceBytes),
-			"total_bytes":    len(entry.data),
-			"next_offset":    nextField,
-			"eof":            eof,
-			"content":        string(sliceBytes),
-		}, false
 
 	case "grg_backup_verify":
 		bkpPath, err := reqStr(args, "backup")
@@ -1013,17 +1104,8 @@ func handleOne(msg any, lang string) map[string]any {
 				return map[string]any{"jsonrpc": "2.0", "id": reqID, "error": map[string]any{"code": -32602, "message": "Tool arguments must be a JSON object."}}
 			}
 		}
-		payload, isErr := ExecuteTool(toolName, args)
-		pretty, _ := json.MarshalIndent(payload, "", "  ")
-		return map[string]any{
-			"jsonrpc": "2.0",
-			"id":      reqID,
-			"result": map[string]any{
-				"content":           []map[string]any{{"type": "text", "text": string(pretty)}},
-				"structuredContent": payload,
-				"isError":           isErr,
-			},
-		}
+		payload, isErr := executeToolWithBudget(toolName, args, reqID)
+		return buildToolCallResponse(reqID, payload, isErr)
 	default:
 		return map[string]any{"jsonrpc": "2.0", "id": reqID, "error": map[string]any{"code": -32601, "message": "Method not found: " + method}}
 	}

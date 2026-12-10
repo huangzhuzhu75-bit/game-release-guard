@@ -7,13 +7,13 @@ Load only for Unreal projects; core rules and backup discipline come from `SKILL
 | Area / Technology | Capabilities, Limits & Verification |
 | --- | --- |
 | Shipping | Release compilation target that strips many dev tools, **not** an anti-reverse-engineering guarantee or custom backdoor remover. Verify Packaging settings, platform INIs, Target rules, UAT logs, and runtime entries. |
-| Pak | `.pak` containers are not secret by default. `Encrypt Pak Index` protects the index only—not audio/mesh/texture payloads. Requires an existing valid key and real build evidence. |
+| Pak | `.pak` containers are not secret by default. `Encrypt Pak Index` protects the index only, not audio/mesh/texture payloads. Requires an existing valid key and real build evidence. |
 | IoStore | `.utoc`/`.ucas` container layout; `bUseIoStore=True` only records config intent. Pak index flags do not prove IoStore encryption; verify actual container flags, signing, and runtime loading. |
 | UAsset / Cook | Cooking converts editor data for target platforms; `Encrypt UAsset Files` does not imply all `.ubulk` / IoStore payloads are encrypted. |
-| INI Encryption | `Encrypt Pak Ini Files` covers INIs inside Pak only—not loose configs, source folders, logs, or client memory. |
+| INI Encryption | `Encrypt Pak Ini Files` covers INIs inside Pak only, not loose configs, source folders, logs, or client memory. |
 | Pak Signing | Detects tampering and verifies publisher origin (integrity, not secrecy). Keep signing private keys strictly off clients; verify runtime actually rejects bad signatures. |
-| Crypto Keys / Full Encryption | Never auto-generate, rotate, or expose `DefaultCrypto.ini` or signing keys. `Encrypt All Asset Files` impacts I/O, patch sizes, and upgrades—measure on real builds. |
-| Debug Symbols | Shipping can still emit symbols; disable `IncludeDebugFiles` (exact `UProjectPackagingSettings` property name—do not invent `bIncludeDebugFiles`) in shipping packages while archiving private PDBs externally. |
+| Crypto Keys / Full Encryption | Never auto-generate, rotate, or expose `DefaultCrypto.ini` or signing keys. `Encrypt All Asset Files` impacts I/O, patch sizes, and upgrades; measure on real builds. |
+| Debug Symbols | Shipping can still emit symbols; disable `IncludeDebugFiles` (exact `UProjectPackagingSettings` property name; do not invent `bIncludeDebugFiles`) in shipping packages while archiving private PDBs externally. |
 | **Anti-REA Exposure (Reflection / Symbols / Pak)** | UHT/UObject reflection names (`UCLASS`/`UFUNCTION`/`UPROPERTY`), Blueprint asset names, leaked `.pdb`/`.dSYM`, and unencrypted Pak indexes are primary entry points for automated reverse engineering. Never inject fake PE sections or break binary signatures; prioritize Shipping symbol stripping, removing unnecessary `Exec`/console reflection hooks, scrubbing high-entropy secrets and verbose client logs, and verifying Pak/IoStore encryption and signing on real builds. |
 
 ## Inspection, Hardening & Local Tools

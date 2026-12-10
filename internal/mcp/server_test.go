@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/advanced"
 	"github.com/huangzhuzhu75-bit/game-release-guard/internal/guard"
@@ -453,5 +454,251 @@ func TestMCPPatchCheckOfflineTool(t *testing.T) {
 	resClean, isErr := ExecuteTool("grg_patch_check", map[string]any{"target": b2, "baseline": b1})
 	if isErr || resClean["status"] != "PATCH_DETECTED" || resClean["blocking"] != 0 {
 		t.Fatalf("unexpected grg_patch_check clean result: err=%v %#v", isErr, resClean)
+	}
+}
+
+func sendJSONLRaw(t *testing.T, msgs []any) [][]byte {
+	t.Helper()
+	var in bytes.Buffer
+	for _, m := range msgs {
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Write(b)
+		in.WriteByte('\n')
+	}
+	var out bytes.Buffer
+	if err := ServeStdio(&in, &out); err != nil {
+		t.Fatalf("ServeStdio failed: %v", err)
+	}
+	var lines [][]byte
+	for _, rawLine := range bytes.Split(bytes.TrimRight(out.Bytes(), "\n"), []byte("\n")) {
+		if len(bytes.TrimSpace(rawLine)) == 0 {
+			continue
+		}
+		lines = append(lines, rawLine)
+	}
+	return lines
+}
+
+func TestMCPIntegrity460DiffPaginatesUnder32KiBAndPreservesError(t *testing.T) {
+	ResetChunkCache()
+	tmp := t.TempDir()
+	buildDir := filepath.Join(tmp, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 460; i++ {
+		rel := filepath.Join(buildDir, fmt.Sprintf("assets/sector_%02d/item_data_%04d_payload_entry.bin", i%10, i))
+		if err := os.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(rel, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Point verify at a build dir with only Game.exe so all 460 asset files are missing!
+	_ = os.WriteFile(filepath.Join(buildDir, "Game.exe"), []byte("MZ"), 0o644)
+	manPath := filepath.Join(tmp, "manifest.json")
+	created, err := advanced.IntegrityCreate(buildDir, "rel-460", manPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manSha := created["manifest_sha256"].(string)
+
+	emptyBuild := filepath.Join(tmp, "empty_build")
+	if err := os.MkdirAll(emptyBuild, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(emptyBuild, "Game.exe"), []byte("MZ"), 0o644)
+
+	rawLines := sendJSONLRaw(t, []any{
+		map[string]any{
+			"jsonrpc": "2.0",
+			"id":      701,
+			"method":  "tools/call",
+			"params": map[string]any{
+				"name": "grg_integrity_verify",
+				"arguments": map[string]any{
+					"build":                    emptyBuild,
+					"manifest":                 manPath,
+					"build_id":                 "rel-460",
+					"expected_manifest_sha256": manSha,
+				},
+			},
+		},
+	})
+	if len(rawLines) != 1 {
+		t.Fatalf("expected 1 JSONL line, got %d", len(rawLines))
+	}
+	if len(rawLines[0]) > InlineBudgetBytes {
+		t.Fatalf("460-item integrity diff JSONL line exceeded 32 KiB: %d B > %d B", len(rawLines[0]), InlineBudgetBytes)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rawLines[0], &resp); err != nil {
+		t.Fatal(err)
+	}
+	res := resp["result"].(map[string]any)
+	if res["isError"] != true {
+		t.Fatalf("expected isError=true on 460-item integrity mismatch, got %#v", res["isError"])
+	}
+	sc := res["structuredContent"].(map[string]any)
+	if sc["truncated"] != true || sc["status"] != "INTEGRITY_MISMATCH" || sc["has_more"] != true {
+		t.Fatalf("expected truncated error wrapper, got %#v", sc)
+	}
+	chunkID := sc["chunk_id"].(string)
+	wantSHA := sc["sha256"].(string)
+	totalBytes := int(sc["total_bytes"].(float64))
+	if len(wantSHA) != 64 {
+		t.Fatalf("expected 64-hex sha256, got %q", wantSHA)
+	}
+
+	// Reassemble using default grg_read_chunk calls (no limit arg) over JSONL wire, verifying EVERY line <= 32768 B
+	var assembled bytes.Buffer
+	offset := 0
+	for {
+		pageLines := sendJSONLRaw(t, []any{
+			map[string]any{
+				"jsonrpc": "2.0",
+				"id":      702,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name":      "grg_read_chunk",
+					"arguments": map[string]any{"chunk_id": chunkID, "offset": offset},
+				},
+			},
+		})
+		if len(pageLines) != 1 {
+			t.Fatalf("expected 1 page line, got %d", len(pageLines))
+		}
+		if len(pageLines[0]) > InlineBudgetBytes {
+			t.Fatalf("default grg_read_chunk JSONL line exceeded 32 KiB: %d B > %d B", len(pageLines[0]), InlineBudgetBytes)
+		}
+		var pResp map[string]any
+		if err := json.Unmarshal(pageLines[0], &pResp); err != nil {
+			t.Fatal(err)
+		}
+		pRes := pResp["result"].(map[string]any)
+		if pRes["isError"] != false {
+			t.Fatalf("grg_read_chunk failed: %#v", pRes)
+		}
+		pSC := pRes["structuredContent"].(map[string]any)
+		chunkStr := pSC["content"].(string)
+		retBytes := int(pSC["returned_bytes"].(float64))
+		if len([]byte(chunkStr)) != retBytes {
+			t.Fatalf("utf8 byte len %d != returned_bytes %d", len([]byte(chunkStr)), retBytes)
+		}
+		if strings.ContainsRune(chunkStr, utf8.RuneError) {
+			t.Fatalf("unexpected U+FFFD replacement char in chunk")
+		}
+		assembled.WriteString(chunkStr)
+		if pSC["has_more"] == false {
+			break
+		}
+		offset = int(pSC["next_offset"].(float64))
+	}
+	if assembled.Len() != totalBytes {
+		t.Fatalf("reassembled len %d != total_bytes %d", assembled.Len(), totalBytes)
+	}
+	if gotSHA := guard.DigestBytes(assembled.Bytes()); gotSHA != wantSHA {
+		t.Fatalf("reassembled sha256 %s != expected %s", gotSHA, wantSHA)
+	}
+	var full map[string]any
+	if err := json.Unmarshal(assembled.Bytes(), &full); err != nil {
+		t.Fatalf("invalid reassembled JSON: %v", err)
+	}
+	missing := full["result"].(map[string]any)["missing"].([]any)
+	if len(missing) != 460 {
+		t.Fatalf("expected 460 missing files after reassembly, got %d", len(missing))
+	}
+
+	// Also verify max limit=28672 stays strictly <= 32768 B on the complete serialized JSONL line
+	maxLines := sendJSONLRaw(t, []any{
+		map[string]any{
+			"jsonrpc": "2.0",
+			"id":      703,
+			"method":  "tools/call",
+			"params": map[string]any{
+				"name":      "grg_read_chunk",
+				"arguments": map[string]any{"chunk_id": chunkID, "offset": 0, "limit": MaxChunkLimit},
+			},
+		},
+	})
+	if len(maxLines[0]) > InlineBudgetBytes {
+		t.Fatalf("grg_read_chunk limit=%d exceeded 32 KiB wire line: %d B", MaxChunkLimit, len(maxLines[0]))
+	}
+}
+
+func TestMCPBoundaryInlineWireBudgetAndUTF8StrictChunkSlicing(t *testing.T) {
+	ResetChunkCache()
+
+	// 1) Boundary inline success vs truncated: build payloads right below and above 32 KiB wire line
+	for _, n := range []int{1000, 12000, 15000, 18000, 33000} {
+		payload := map[string]any{"status": "OK", "blob": strings.Repeat("a", n)}
+		out := applyDeliveryBudget("grg_plan", payload, false, 901)
+		wire := serializedWireBytes(buildToolCallResponse(901, out, false))
+		if wire > InlineBudgetBytes {
+			t.Fatalf("n=%d produced wire line %d B > %d B", n, wire, InlineBudgetBytes)
+		}
+		if n == 1000 && out["truncated"] == true {
+			t.Fatalf("small payload n=%d should stay inline", n)
+		}
+		if n >= 18000 && out["truncated"] != true {
+			t.Fatalf("large payload n=%d should paginate to keep wire line <= 32 KiB", n)
+		}
+	}
+
+	// 2) Exact 4-byte UTF-8 rune boundary tests (😀 = 4 UTF-8 bytes)
+	raw := []byte(`{"status":"OK","file":"prefix_😀_suffix_𠀀_end"}`)
+	wantSHA := guard.DigestBytes(raw)
+	chunkID := sessionChunks.Put("grg_audit", raw)
+	emojiIdx := bytes.Index(raw, []byte("😀"))
+	if emojiIdx < 0 {
+		t.Fatal("missing 4-byte utf8 rune in fixture")
+	}
+
+	// 2a) limit=1 at start of 4-byte UTF-8 char -> LIMIT_TOO_SMALL_FOR_UTF8_CHAR
+	pSmall, isErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID, "offset": emojiIdx, "limit": 1})
+	if !isErr || pSmall["code"] != "LIMIT_TOO_SMALL_FOR_UTF8_CHAR" {
+		t.Fatalf("expected LIMIT_TOO_SMALL_FOR_UTF8_CHAR for limit=1 on 4-byte char, got err=%v payload=%#v", isErr, pSmall)
+	}
+
+	// 2b) mid-character offset (continuation byte) -> INVALID_UTF8_OFFSET
+	pMid, isErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID, "offset": emojiIdx + 1, "limit": 3})
+	if !isErr || pMid["code"] != "INVALID_UTF8_OFFSET" {
+		t.Fatalf("expected INVALID_UTF8_OFFSET for mid-rune offset, got err=%v payload=%#v", isErr, pMid)
+	}
+
+	// 2c) limit=4 at start of 4-byte UTF-8 char -> exact 4 bytes, zero U+FFFD
+	pExact, isErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID, "offset": emojiIdx, "limit": 4})
+	if isErr {
+		t.Fatalf("limit=4 on 4-byte char failed: %#v", pExact)
+	}
+	if pExact["returned_bytes"] != 4 || pExact["content"] != "😀" || pExact["next_offset"] != emojiIdx+4 {
+		t.Fatalf("unexpected exact 4-byte slice: %#v", pExact)
+	}
+
+	// 2d) Full cursor reassembly with small limit=5 across 4-byte UTF-8 chars matches exact SHA-256
+	var buf bytes.Buffer
+	off := 0
+	for {
+		pg, pgErr := ExecuteTool("grg_read_chunk", map[string]any{"chunk_id": chunkID, "offset": off, "limit": 5})
+		if pgErr {
+			t.Fatalf("cursor page failed at offset=%d: %#v", off, pg)
+		}
+		txt := pg["content"].(string)
+		rb := pg["returned_bytes"].(int)
+		if len([]byte(txt)) != rb || rb > 5 || strings.ContainsRune(txt, utf8.RuneError) {
+			t.Fatalf("invariant violation at offset=%d: rb=%d len=%d txt=%q", off, rb, len([]byte(txt)), txt)
+		}
+		buf.WriteString(txt)
+		if pg["eof"] == true {
+			break
+		}
+		off = pg["next_offset"].(int)
+	}
+	if got := guard.DigestBytes(buf.Bytes()); got != wantSHA {
+		t.Fatalf("full UTF-8 cursor reassembly sha256 %s != %s", got, wantSHA)
 	}
 }

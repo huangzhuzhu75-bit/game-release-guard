@@ -421,7 +421,9 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 			reconContainer = rh
 			reconMetaExposed = (rh == "vm_bytecode_present")
 		}
-		if n, ok := buildAudit["symbol_count"].(int); ok {
+		if n, ok := buildAudit["symbol_and_sourcemap_count"].(int); ok {
+			reconSymMaps = n
+		} else if n, ok := buildAudit["symbol_count"].(int); ok {
 			reconSymMaps += n
 		}
 		if n, ok := buildAudit["hygiene_leak_count"].(int); ok {
@@ -557,8 +559,11 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	}
 
 	symbols := []string{}
+	inlineSourceMaps := []string{}
 	sourceLeaks := []string{}
 	hygieneLeaks := []string{}
+	uniqueRiskFiles := map[string]struct{}{}
+	uniqueSymMapFiles := map[string]struct{}{}
 	dataFiles := []dataWinSummary{}
 	executables := []string{}
 
@@ -568,6 +573,7 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
+		normKey := strings.ToLower(strings.TrimPrefix(relSlash, "./"))
 		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
 			return guard.NewError("Refusing symlink or junction inside GameMaker build directory: " + relSlash)
 		}
@@ -580,13 +586,25 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		isSym := symbolExts[ext] || strings.Contains("/"+strings.ToLower(relSlash)+"/", ".dsym/") || strings.HasSuffix(lowerName, ".dsym") || ext == ".dwp"
 		if isSym {
 			symbols = append(symbols, relSlash)
+			uniqueRiskFiles[normKey] = struct{}{}
+			uniqueSymMapFiles[normKey] = struct{}{}
 		}
-		isSrcLeak := ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext]
+		isSrcLeak := !isSym && (ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext])
 		if isSrcLeak {
 			sourceLeaks = append(sourceLeaks, relSlash)
+			uniqueRiskFiles[normKey] = struct{}{}
 		}
-		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" && !isSym && !isSrcLeak {
-			hygieneLeaks = append(hygieneLeaks, relSlash)
+		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" {
+			uniqueRiskFiles[normKey] = struct{}{}
+			if hKind == "inline_sourcemap" {
+				inlineSourceMaps = append(inlineSourceMaps, relSlash)
+				uniqueSymMapFiles[normKey] = struct{}{}
+			} else if hKind == "sourcemap" || hKind == "debug_symbol" {
+				uniqueSymMapFiles[normKey] = struct{}{}
+			}
+			if !isSym && !isSrcLeak {
+				hygieneLeaks = append(hygieneLeaks, relSlash)
+			}
 		}
 		if lowerName == "data.win" || lowerName == "game.unx" || lowerName == "game.ios" || lowerName == "game.droid" {
 			dataFiles = append(dataFiles, inspectDataWin(path, relSlash))
@@ -600,6 +618,7 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	}
 
 	sort.Strings(symbols)
+	sort.Strings(inlineSourceMaps)
 	sort.Strings(sourceLeaks)
 	sort.Strings(hygieneLeaks)
 	sort.Strings(executables)
@@ -656,15 +675,18 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 	}
 
 	return map[string]any{
-		"build_root":         buildRoot,
-		"executables":        executables,
-		"data_containers":    dataFiles,
-		"runtime_hint":       runtimeSummary,
-		"symbol_count":       len(symbols),
-		"hygiene_leak_count": len(hygieneLeaks) + len(symbols) + len(sourceLeaks),
-		"symbols":            symbols,
-		"source_leaks":       sourceLeaks,
-		"hygiene_leaks":      hygieneLeaks,
+		"build_root":                 buildRoot,
+		"executables":                executables,
+		"data_containers":            dataFiles,
+		"runtime_hint":               runtimeSummary,
+		"symbol_count":               len(symbols),
+		"inline_source_map_count":    len(inlineSourceMaps),
+		"symbol_and_sourcemap_count": len(uniqueSymMapFiles),
+		"hygiene_leak_count":         len(uniqueRiskFiles),
+		"symbols":                    symbols,
+		"inline_source_maps":         inlineSourceMaps,
+		"source_leaks":               sourceLeaks,
+		"hygiene_leaks":              hygieneLeaks,
 	}, nil
 }
 

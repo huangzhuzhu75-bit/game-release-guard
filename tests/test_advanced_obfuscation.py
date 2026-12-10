@@ -193,5 +193,369 @@ class ObfuscationTests(fixtures.GuardTests.__bases__[0]):
         write_idx = finally_block.index("File.WriteAllBytes(settingsPath, settingsBytes);")
         guard_idx = finally_block.index("var current = settings ? settings : ObfuzSettings.Instance;")
         overwrite_idx = finally_block.index("EditorJsonUtility.FromJsonOverwrite(saved, current);")
+        refresh_idx = finally_block.index("AssetDatabase.Refresh();")
         self.assertLess(write_idx, guard_idx)
         self.assertLess(guard_idx, overwrite_idx)
+        self.assertLess(overwrite_idx, refresh_idx)
+        self.assertIn("new AggregateException(", source)
+        self.assertIn("settings_bytes_restored=", source)
+        self.assertIn("ExceptionDispatchInfo.Capture(buildException).Throw();", source)
+
+    def test_unity_obfuscation_adapter_dual_exception_and_restore_five_scenarios(self):
+        import subprocess
+        csc = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+        if not csc.is_file():
+            self.skipTest("Windows .NET csc.exe not available on this platform")
+        adapter_path = Path(__file__).resolve().parents[1] / "adapters" / "unity-advanced" / "SteamReleaseGuardObfuscation.cs"
+        harness_dir = self.root / "cs_harness"
+        harness_dir.mkdir(parents=True, exist_ok=True)
+
+        # Minimal stubs matching Unity 6 / Obfuz 4.0.0 / dnlib APIs used by SteamReleaseGuardObfuscation.cs
+        stubs_cs = harness_dir / "Harness.cs"
+        stubs_cs.write_text(r'''
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace dnlib.DotNet
+{
+    public class AssemblyStub { public string Name = "Game.Core"; }
+    public class TypeStub { public string FullName; }
+    public class ModuleDefMD : IDisposable
+    {
+        public AssemblyStub Assembly = new AssemblyStub();
+        private readonly List<TypeStub> _types;
+        private ModuleDefMD(List<TypeStub> types) { _types = types; }
+        public static ModuleDefMD Load(string path)
+        {
+            var lines = File.ReadAllLines(path);
+            return new ModuleDefMD(lines.Select(l => new TypeStub { FullName = l.Trim() }).Where(t => t.FullName.Length > 0).ToList());
+        }
+        public IEnumerable<TypeStub> GetTypes() { return _types; }
+        public void Dispose() { }
+    }
+}
+
+namespace Obfuz.ObfusPasses
+{
+    public enum ObfuscationPassType { None = 0, SymbolObfus = 1 }
+}
+
+namespace Obfuz.Settings
+{
+    public class BuildPipelineSettings { public bool enable; }
+    public class AssemblySettings
+    {
+        public string[] assembliesToObfuscate;
+        public string[] nonObfuscatedButReferencingObfuscatedAssemblies;
+        public bool obfuscateObfuzRuntime;
+    }
+    public class ObfuscationPassSettings
+    {
+        public Obfuz.ObfusPasses.ObfuscationPassType enabledPasses;
+        public string[] ruleFiles;
+    }
+    public class SymbolObfusSettings
+    {
+        public bool debug;
+        public bool detectReflectionCompatibility;
+        public string[] customRenamePolicyTypes;
+        public string[] ruleFiles;
+        public string symbolMappingFile;
+    }
+    public class EncryptionVMSettings { public string codeOutputPath; }
+    public class ObfuzSettings
+    {
+        public static ObfuzSettings Instance;
+        public bool Destroyed;
+        public BuildPipelineSettings buildPipelineSettings = new BuildPipelineSettings();
+        public AssemblySettings assemblySettings = new AssemblySettings();
+        public ObfuscationPassSettings obfuscationPassSettings = new ObfuscationPassSettings();
+        public SymbolObfusSettings symbolObfusSettings = new SymbolObfusSettings();
+        public EncryptionVMSettings encryptionVMSettings = new EncryptionVMSettings();
+        public static implicit operator bool(ObfuzSettings o) { return o != null && !o.Destroyed; }
+    }
+}
+
+namespace Obfuz.Unity
+{
+    public class ObfuscationEndEventArgs
+    {
+        public bool success;
+        public string originalScriptAssembliesPath;
+        public string obfuscatedScriptAssembliesPath;
+    }
+    public static class ObfuscationProcess
+    {
+        public static event Action<ObfuscationEndEventArgs> OnObfuscationEnd;
+        public static void Raise(ObfuscationEndEventArgs args)
+        {
+            var h = OnObfuscationEnd;
+            if (h != null) h(args);
+        }
+    }
+}
+
+namespace UnityEngine
+{
+    public static class Application { public static string unityVersion = "6000.6.6f1"; }
+    public static class Debug
+    {
+        public static readonly List<string> Logs = new List<string>();
+        public static readonly List<string> Errors = new List<string>();
+        public static void Log(object msg) { Logs.Add(msg == null ? "" : msg.ToString()); }
+        public static void LogError(object msg) { Errors.Add(msg == null ? "" : msg.ToString()); }
+    }
+    public static class JsonUtility
+    {
+        public static T FromJson<T>(string json)
+        {
+            if (typeof(T) == typeof(SteamReleaseGuard.Advanced.ObfuscatedBuild.Configuration))
+            {
+                object cfg = new SteamReleaseGuard.Advanced.ObfuscatedBuild.Configuration
+                {
+                    schema = 1,
+                    engine_version = "6000.6.6f1",
+                    adapter = "obfuz",
+                    tool_version = "4.0.0",
+                    strings = false,
+                    control_flow = false,
+                    reference_assemblies = new[] { "Assembly-CSharp" },
+                    assemblies = new[] {
+                        new SteamReleaseGuard.Advanced.ObfuscatedBuild.AssemblySelection {
+                            name = "Game.Core",
+                            include_types = new[] { "Game.Core.Rules" },
+                            exclude_types = new[] { "Game.Core.Save*" },
+                            rename_fields = false
+                        }
+                    }
+                };
+                return (T)cfg;
+            }
+            return default(T);
+        }
+        public static string ToJson(object obj, bool pretty) { return "{\"ok\":true}"; }
+    }
+}
+
+namespace UnityEditor
+{
+    namespace PackageManager
+    {
+        public class PackageInfo
+        {
+            public string name;
+            public string version;
+            public static PackageInfo FindForAssembly(System.Reflection.Assembly a)
+            {
+                return new PackageInfo { name = "com.code-philosophy.obfuz", version = "4.0.0" };
+            }
+        }
+    }
+    namespace Build
+    {
+        public class BuildFailedException : Exception
+        {
+            public BuildFailedException(string msg) : base(msg) { }
+        }
+    }
+    public static class EditorJsonUtility
+    {
+        public static string ToJson(object obj) { return "{\"saved\":true}"; }
+        public static void FromJsonOverwrite(string json, object target) { }
+    }
+    public static class AssetDatabase
+    {
+        public static Action OnRefresh;
+        public static void Refresh() { if (OnRefresh != null) OnRefresh(); }
+    }
+}
+
+namespace SteamReleaseGuard.Editor
+{
+    public static class ReleaseBuilder
+    {
+        public static Action OnBuild;
+        public static void BuildWindows() { if (OnBuild != null) OnBuild(); }
+    }
+}
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        var workRoot = args[0];
+        var scenario = args[1];
+        Directory.SetCurrentDirectory(workRoot);
+        Directory.CreateDirectory("ProjectSettings");
+        Directory.CreateDirectory("Assets");
+        File.WriteAllText("ProjectSettings/SteamReleaseGuardObfuscation.json", "{}");
+        File.WriteAllText("ProjectSettings/Obfuz.asset", "original");
+        File.WriteAllText("Assets/VM.cs", "// vm");
+        var origAsm = Path.Combine(workRoot, "orig_asm");
+        var obfAsm = Path.Combine(workRoot, "obf_asm");
+        Directory.CreateDirectory(origAsm);
+        Directory.CreateDirectory(obfAsm);
+        File.WriteAllText(Path.Combine(origAsm, "Game.Core.dll"), "Game.Core.Rules\nGame.Core.SaveData\n");
+        File.WriteAllText(Path.Combine(obfAsm, "Game.Core.dll"), "Obf_001\nGame.Core.SaveData\n");
+
+        var settings = new Obfuz.Settings.ObfuzSettings();
+        settings.encryptionVMSettings.codeOutputPath = "Assets/VM.cs";
+        Obfuz.Settings.ObfuzSettings.Instance = settings;
+        UnityEngine.Debug.Logs.Clear();
+        UnityEngine.Debug.Errors.Clear();
+        UnityEditor.AssetDatabase.OnRefresh = null;
+
+        FileStream lockStream = null;
+        string outputExe = null;
+        for (int i = 0; i < args.Length - 1; i++)
+            if (args[i] == "-srgOutput") outputExe = args[i + 1];
+
+        SteamReleaseGuard.Editor.ReleaseBuilder.OnBuild = () =>
+        {
+            // Simulate Unity writing temporary mutated settings during build
+            File.WriteAllText("ProjectSettings/Obfuz.asset", "temporary");
+            if (scenario == "normal")
+            {
+                File.WriteAllText(outputExe, "MZ");
+                Obfuz.Unity.ObfuscationProcess.Raise(new Obfuz.Unity.ObfuscationEndEventArgs
+                {
+                    success = true,
+                    originalScriptAssembliesPath = origAsm,
+                    obfuscatedScriptAssembliesPath = obfAsm
+                });
+                return;
+            }
+            if (scenario == "build_failure_with_no_live_settings")
+            {
+                settings.Destroyed = true;
+                Obfuz.Settings.ObfuzSettings.Instance = null;
+                throw new ApplicationException("synthetic build failure");
+            }
+            if (scenario == "build_and_refresh_failure")
+            {
+                UnityEditor.AssetDatabase.OnRefresh = () => { throw new InvalidOperationException("synthetic refresh failure"); };
+                throw new ApplicationException("synthetic build failure");
+            }
+            if (scenario == "build_and_restore_write_failure")
+            {
+                lockStream = new FileStream("ProjectSettings/Obfuz.asset", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                throw new ApplicationException("synthetic build failure");
+            }
+            throw new ApplicationException("synthetic build failure");
+        };
+
+        string exType = "ok";
+        string exMsg = "";
+        var innerTypes = new List<string>();
+        try
+        {
+            SteamReleaseGuard.Advanced.ObfuscatedBuild.BuildWindows();
+        }
+        catch (AggregateException agg)
+        {
+            exType = "AggregateException";
+            exMsg = agg.Message;
+            foreach (var inner in agg.InnerExceptions)
+                innerTypes.Add(inner.GetType().Name + ":" + inner.Message);
+        }
+        catch (Exception ex)
+        {
+            exType = ex.GetType().Name;
+            exMsg = ex.Message;
+        }
+        finally
+        {
+            if (lockStream != null) lockStream.Dispose();
+        }
+
+        string fileAfter = File.ReadAllText("ProjectSettings/Obfuz.asset");
+        Console.WriteLine("EX_TYPE=" + exType);
+        Console.WriteLine("EX_MSG=" + exMsg);
+        Console.WriteLine("INNER=" + string.Join("|", innerTypes));
+        Console.WriteLine("FILE=" + fileAfter);
+        Console.WriteLine("LOGS=" + string.Join("|", UnityEngine.Debug.Logs));
+        Console.WriteLine("ERRORS=" + string.Join("|", UnityEngine.Debug.Errors));
+        return 0;
+    }
+}
+''', encoding="utf-8")
+
+        exe_path = harness_dir / "Harness.exe"
+        compile_proc = subprocess.run(
+            [
+                str(csc), "/nologo", "/target:exe",
+                "/define:UNITY_EDITOR;UNITY_6000_0_OR_NEWER",
+                f"/out:{exe_path}",
+                str(adapter_path), str(stubs_cs),
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(compile_proc.returncode, 0, compile_proc.stdout + compile_proc.stderr)
+
+        def run_case(name: str) -> dict[str, str]:
+            wdir = harness_dir / f"case_{name}"
+            ev = wdir / "evidence"
+            out_exe = wdir / "out" / "Game.exe"
+            ev.mkdir(parents=True, exist_ok=True)
+            out_exe.parent.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.run(
+                [str(exe_path), str(wdir), name, "-srgEvidence", str(ev), "-srgOutput", str(out_exe)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            parsed: dict[str, str] = {}
+            for line in proc.stdout.splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    parsed[k] = v
+            return parsed
+
+        # 1) Normal exit
+        r1 = run_case("normal")
+        self.assertEqual(r1["EX_TYPE"], "ok")
+        self.assertEqual(r1["FILE"], "original")
+        self.assertIn("settings_bytes_restored=true", r1["LOGS"])
+
+        # 2) Build fails + clean restore
+        r2 = run_case("build_failure_only")
+        self.assertEqual(r2["EX_TYPE"], "ApplicationException")
+        self.assertEqual(r2["EX_MSG"], "synthetic build failure")
+        self.assertEqual(r2["FILE"], "original")
+        self.assertIn("settings_bytes_restored=true", r2["LOGS"])
+
+        # 3) Build fails + null/destroyed live settings object
+        r3 = run_case("build_failure_with_no_live_settings")
+        self.assertEqual(r3["EX_TYPE"], "ApplicationException")
+        self.assertEqual(r3["EX_MSG"], "synthetic build failure")
+        self.assertEqual(r3["FILE"], "original")
+        self.assertIn("settings_bytes_restored=true", r3["LOGS"])
+
+        # 4) Build fails + AssetDatabase.Refresh fails -> BOTH preserved + settings_bytes_restored=true
+        r4 = run_case("build_and_refresh_failure")
+        self.assertEqual(r4["EX_TYPE"], "AggregateException")
+        self.assertIn("settings_bytes_restored=true", r4["EX_MSG"])
+        self.assertIn("ApplicationException:synthetic build failure", r4["INNER"])
+        self.assertIn("InvalidOperationException:synthetic refresh failure", r4["INNER"])
+        self.assertEqual(r4["FILE"], "original")
+        self.assertIn("settings_bytes_restored=true", r4["ERRORS"])
+
+        # 5) Build fails + ProjectSettings/Obfuz.asset write locked -> BOTH preserved + settings_bytes_restored=false
+        r5 = run_case("build_and_restore_write_failure")
+        self.assertEqual(r5["EX_TYPE"], "AggregateException")
+        self.assertIn("settings_bytes_restored=false", r5["EX_MSG"])
+        self.assertIn("ApplicationException:synthetic build failure", r5["INNER"])
+        self.assertIn("IOException:", r5["INNER"])
+        self.assertEqual(r5["FILE"], "temporary")
+        self.assertIn("settings_bytes_restored=false", r5["ERRORS"])
+
+        # Release freshly-compiled Harness.exe cleanly even if Windows AV scans it briefly on exit
+        import time
+        for _ in range(20):
+            try:
+                if exe_path.exists():
+                    exe_path.unlink()
+                break
+            except PermissionError:
+                time.sleep(0.15)

@@ -435,14 +435,21 @@ func ScanWithProfile(rawProject, rawBuild string, profile guard.DeploymentProfil
 		if n, ok := buildAudit["js_count"].(int); ok {
 			reconScripts = n
 		}
-		if n, ok := buildAudit["source_map_count"].(int); ok {
-			reconSymMaps += n
-		}
-		if n, ok := buildAudit["inline_source_map_count"].(int); ok {
-			reconSymMaps += n
-		}
-		if n, ok := buildAudit["script_backup_count"].(int); ok {
-			reconSymMaps += n
+		if n, ok := buildAudit["symbol_and_sourcemap_count"].(int); ok {
+			reconSymMaps = n
+		} else {
+			if n, ok := buildAudit["source_map_count"].(int); ok {
+				reconSymMaps += n
+			}
+			if n, ok := buildAudit["inline_source_map_count"].(int); ok {
+				reconSymMaps += n
+			}
+			if n, ok := buildAudit["debug_symbol_count"].(int); ok {
+				reconSymMaps += n
+			}
+			if n, ok := buildAudit["script_backup_count"].(int); ok {
+				reconSymMaps += n
+			}
 		}
 		if n, ok := buildAudit["hygiene_leak_count"].(int); ok {
 			reconHygiene = n
@@ -596,8 +603,11 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 	jsFiles := []string{}
 	sourceMaps := []string{}
 	inlineSourceMaps := []string{}
+	debugSymbols := []string{}
 	hygieneLeaks := []string{}
 	scriptBackupEntries := []string{}
+	uniqueRiskFiles := map[string]struct{}{}
+	uniqueSymMapFiles := map[string]struct{}{}
 	rawAssets := 0
 	hasIndexHTML := false
 	hasNativeBinary := false
@@ -609,6 +619,7 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
+		normKey := strings.ToLower(strings.TrimPrefix(relSlash, "./"))
 		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
 			return guard.NewError("Refusing symlink or junction inside Cocos Creator build directory: " + relSlash)
 		}
@@ -619,6 +630,8 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 			if part == "script-backup" {
 				if !d.IsDir() || lowerName == "script-backup" {
 					scriptBackupEntries = append(scriptBackupEntries, relSlash)
+					uniqueRiskFiles[normKey] = struct{}{}
+					uniqueSymMapFiles[normKey] = struct{}{}
 				}
 				return nil
 			}
@@ -639,12 +652,20 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 			jsFiles = append(jsFiles, relSlash)
 		case strings.HasSuffix(lowerName, ".js.map") || strings.HasSuffix(lowerName, ".ts.map") || ext == ".map":
 			sourceMaps = append(sourceMaps, relSlash)
+			uniqueRiskFiles[normKey] = struct{}{}
+			uniqueSymMapFiles[normKey] = struct{}{}
 		case ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".dylib" || ext == ".apk" || ext == ".aab" || ext == ".ipa":
 			hasNativeBinary = true
 		}
 		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" {
+			uniqueRiskFiles[normKey] = struct{}{}
 			if hKind == "inline_sourcemap" {
 				inlineSourceMaps = append(inlineSourceMaps, relSlash)
+				uniqueSymMapFiles[normKey] = struct{}{}
+			} else if hKind == "debug_symbol" {
+				debugSymbols = append(debugSymbols, relSlash)
+				hygieneLeaks = append(hygieneLeaks, relSlash)
+				uniqueSymMapFiles[normKey] = struct{}{}
 			} else if hKind != "sourcemap" {
 				hygieneLeaks = append(hygieneLeaks, relSlash)
 			}
@@ -661,6 +682,7 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 	sort.Strings(jsFiles)
 	sort.Strings(sourceMaps)
 	sort.Strings(inlineSourceMaps)
+	sort.Strings(debugSymbols)
 	sort.Strings(hygieneLeaks)
 	sort.Strings(scriptBackupEntries)
 	sort.Strings(settingsFiles)
@@ -758,20 +780,23 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 	}
 
 	return map[string]any{
-		"build_root":              buildRoot,
-		"platform_kind":           platformKind,
-		"jsc_count":               len(jscFiles),
-		"js_count":                len(jsFiles),
-		"source_map_count":        len(sourceMaps),
-		"inline_source_map_count": len(inlineSourceMaps),
-		"hygiene_leak_count":      len(hygieneLeaks) + len(sourceMaps) + len(inlineSourceMaps) + len(scriptBackupEntries),
-		"script_backup_count":     len(scriptBackupEntries),
-		"raw_asset_count":         rawAssets,
-		"settings_files":          settingsFiles,
-		"script_backup_leaks":     scriptBackupEntries,
-		"source_maps":             sourceMaps,
-		"inline_source_maps":      inlineSourceMaps,
-		"hygiene_leaks":           hygieneLeaks,
+		"build_root":                 buildRoot,
+		"platform_kind":              platformKind,
+		"jsc_count":                  len(jscFiles),
+		"js_count":                   len(jsFiles),
+		"source_map_count":           len(sourceMaps),
+		"inline_source_map_count":    len(inlineSourceMaps),
+		"debug_symbol_count":         len(debugSymbols),
+		"symbol_and_sourcemap_count": len(uniqueSymMapFiles),
+		"hygiene_leak_count":         len(uniqueRiskFiles),
+		"script_backup_count":        len(scriptBackupEntries),
+		"raw_asset_count":            rawAssets,
+		"settings_files":             settingsFiles,
+		"script_backup_leaks":        scriptBackupEntries,
+		"source_maps":                sourceMaps,
+		"inline_source_maps":         inlineSourceMaps,
+		"debug_symbols":              debugSymbols,
+		"hygiene_leaks":              hygieneLeaks,
 	}, nil
 }
 

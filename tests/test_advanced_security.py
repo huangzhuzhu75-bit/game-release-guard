@@ -93,3 +93,80 @@ void EnableCheats();
         self.assertNotIn(secret_tok, json.dumps(report))
         self.assertIn("recon_exposure", report)
         self.assertGreaterEqual(report["recon_exposure"]["secret_and_entropy_hits"], 1)
+
+    def test_high_entropy_parity_across_cs_gd_gml_and_extensions(self):
+        from steam_release_guard.advanced import security as sec
+        project = self.unity()
+        synth_high = "grg_sample_9xK2mP7qR4tV8wZ1bN5cF3hJ6yL0dS"
+        synth_low = "aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        self.put("Assets/Scripts/Auth.cs", f'public class Auth {{\n  string a = "{synth_high}";\n  string b = "{synth_low}";\n}}\n', project.root)
+        self.put("Assets/Scripts/auth.gd", f'extends Node\nvar a = "{synth_high}"\nvar b = "{synth_low}"\n', project.root)
+        self.put("Assets/Scripts/auth.gml", f'// gml sample\nvar a = "{synth_high}";\nvar b = "{synth_low}";\n', project.root)
+
+        report = audit(project)
+        self.assertNotIn(synth_high, json.dumps(report))
+        locs = sorted(
+            (f["evidence"][0]["path"], f["evidence"][0]["line"])
+            for f in report["findings"] if f["id"] == "HIGH_ENTROPY_LITERAL"
+        )
+        self.assertEqual(locs, [
+            ("Assets/Scripts/Auth.cs", 2),
+            ("Assets/Scripts/auth.gd", 2),
+            ("Assets/Scripts/auth.gml", 2),
+        ])
+        self.assertEqual(report["recon_exposure"]["secret_and_entropy_hits"], 3)
+        required_exts = {
+            ".cs", ".gd", ".gml", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+            ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".env",
+            ".py", ".lua", ".cpp", ".h", ".hpp", ".txt", ".gdshader", ".shader",
+        }
+        self.assertTrue(required_exts.issubset(sec.TEXT))
+
+    def test_unique_risk_file_counting_and_symbol_parity_across_unity_cocos_gamemaker(self):
+        from steam_release_guard import engines_scan
+        uproj = self.unity()
+        cproj = self.root / "cocos_proj"
+        (cproj / "assets").mkdir(parents=True)
+        (cproj / "package.json").write_text('{"name":"parity","version":"1.0.0","creator":{"version":"3.8.8"}}', encoding="utf-8")
+        (cproj / "assets" / "boot.ts").write_text("export const ok = 1;\n", encoding="utf-8")
+
+        gmproj = self.root / "gm_proj"
+        (gmproj / "scripts").mkdir(parents=True)
+        (gmproj / "Parity.yyp").write_text('{"name":"Parity","MetaData":{"IDEVersion":"2024.11.0",},}', encoding="utf-8")
+        (gmproj / "scripts" / "ok.gml").write_text("var a = 1;\n", encoding="utf-8")
+
+        controls = [
+            ("pdb", "game.pdb", "PDB", 1, 1),
+            ("dsym", "Game.app.dSYM/Contents/Resources/DWARF/Game", "DSYM", 1, 1),
+            ("inline_map", "bundle.js", "console.log(1);\n//# sourceMappingURL=data:application/json;base64,e30=\n", 1, 1),
+            ("external_map", "bundle.js.map", "{}", 1, 1),
+            ("dotenv", ".env", "KEY=123\n", 1, 0),
+            ("private_key", "signing.pem", "PEM", 1, 0),
+            ("git", ".git/config", "[core]\n", 1, 0),
+        ]
+        for name, rel, content, want_risk, want_sym in controls:
+            bdir = self.root / f"ctrl_{name}"
+            target = bdir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            u_rec = core.audit(uproj, build=bdir)["recon_exposure"]
+            c_rec = engines_scan.scan_cocos(str(cproj), str(bdir))["recon_exposure"]
+            g_rec = engines_scan.scan_gamemaker(str(gmproj), str(bdir))["recon_exposure"]
+            for eng, rec in (("unity", u_rec), ("cocos", c_rec), ("gamemaker", g_rec)):
+                with self.subTest(engine=eng, control=name):
+                    self.assertEqual(rec["hygiene_leaks"], want_risk)
+                    self.assertEqual(rec["symbol_and_sourcemap_leaks"], want_sym)
+
+        mixed = self.root / "mixed_6"
+        for _, rel, content, _, _ in controls[:6]:
+            target = mixed / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        for eng, rec in (
+            ("unity", core.audit(uproj, build=mixed)["recon_exposure"]),
+            ("cocos", engines_scan.scan_cocos(str(cproj), str(mixed))["recon_exposure"]),
+            ("gamemaker", engines_scan.scan_gamemaker(str(gmproj), str(mixed))["recon_exposure"]),
+        ):
+            with self.subTest(engine=eng, fixture="mixed_6"):
+                self.assertEqual(rec["hygiene_leaks"], 6)
+                self.assertEqual(rec["symbol_and_sourcemap_leaks"], 4)

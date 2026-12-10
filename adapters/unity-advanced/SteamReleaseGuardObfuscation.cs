@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using dnlib.DotNet;
 using Obfuz.ObfusPasses;
@@ -128,6 +129,9 @@ namespace SteamReleaseGuard.Advanced
                 }
                 completed = true;
             };
+            Exception buildException = null;
+            var cleanupExceptions = new List<Exception>();
+            bool settingsBytesRestored = false;
             try
             {
                 settings.buildPipelineSettings.enable = true;
@@ -149,13 +153,67 @@ namespace SteamReleaseGuard.Advanced
                     executable_sha256 = Hash(output), assemblies = rows.ToArray() };
                 File.WriteAllText(Path.Combine(evidence, "obfuscation.json"), JsonUtility.ToJson(receipt, true));
             }
+            catch (Exception ex)
+            {
+                buildException = ex;
+            }
             finally
             {
-                ObfuscationProcess.OnObfuscationEnd -= onEnd;
-                File.WriteAllBytes(settingsPath, settingsBytes);
-                var current = settings ? settings : ObfuzSettings.Instance;
-                if (current != null && !string.IsNullOrEmpty(saved))
-                    EditorJsonUtility.FromJsonOverwrite(saved, current);
+                try
+                {
+                    ObfuscationProcess.OnObfuscationEnd -= onEnd;
+                }
+                catch (Exception ex)
+                {
+                    cleanupExceptions.Add(ex);
+                }
+                try
+                {
+                    File.WriteAllBytes(settingsPath, settingsBytes);
+                    settingsBytesRestored = true;
+                }
+                catch (Exception ex)
+                {
+                    settingsBytesRestored = false;
+                    cleanupExceptions.Add(ex);
+                }
+                try
+                {
+                    var current = settings ? settings : ObfuzSettings.Instance;
+                    if (current != null && !string.IsNullOrEmpty(saved))
+                        EditorJsonUtility.FromJsonOverwrite(saved, current);
+                    AssetDatabase.Refresh();
+                }
+                catch (Exception ex)
+                {
+                    cleanupExceptions.Add(ex);
+                }
+                var statusMsg = "[SteamReleaseGuard] Obfuz cleanup completed (settings_bytes_restored=" +
+                    (settingsBytesRestored ? "true" : "false") + ", cleanup_errors=" + cleanupExceptions.Count + ").";
+                if (cleanupExceptions.Count > 0 || !settingsBytesRestored)
+                    UnityEngine.Debug.LogError(statusMsg);
+                else
+                    UnityEngine.Debug.Log(statusMsg);
+            }
+            if (buildException != null && cleanupExceptions.Count > 0)
+            {
+                var allExceptions = new List<Exception> { buildException };
+                allExceptions.AddRange(cleanupExceptions);
+                throw new AggregateException(
+                    "Unity build failed and cleanup also failed (settings_bytes_restored=" +
+                    (settingsBytesRestored ? "true" : "false") + ")",
+                    allExceptions);
+            }
+            if (cleanupExceptions.Count > 0)
+            {
+                throw new AggregateException(
+                    "Unity build cleanup failed (settings_bytes_restored=" +
+                    (settingsBytesRestored ? "true" : "false") + ")",
+                    cleanupExceptions);
+            }
+            if (buildException != null)
+            {
+                ExceptionDispatchInfo.Capture(buildException).Throw();
             }
         }
     }

@@ -263,15 +263,20 @@ def scan_cocos(
         if not broot.is_dir():
             raise GuardError("Select an existing Cocos Creator packaged build directory.")
         _validate_cocos_build_path(root, broot)
-        jsc, js, smaps, inline_smaps, hygiene_leaks, backups, settings_files = [], [], [], [], [], [], []
+        jsc, js, smaps, inline_smaps, debug_symbols, hygiene_leaks, backups, settings_files = [], [], [], [], [], [], [], []
+        unique_risk_files: set[str] = set()
+        unique_sym_map_files: set[str] = set()
         raw_assets = 0
         has_html = False
         has_native = False
         for full in _walk_checked(broot, set(), "Cocos Creator build directory"):
             rel = full.relative_to(broot).as_posix()
+            norm_key = rel.lower().lstrip("./")
             parts = rel.lower().split("/")
             if "script-backup" in parts:
                 backups.append(rel)
+                unique_risk_files.add(norm_key)
+                unique_sym_map_files.add(norm_key)
                 continue
             lname = full.name.lower()
             ext = full.suffix.lower()
@@ -285,13 +290,22 @@ def scan_cocos(
                 js.append(rel)
             elif lname.endswith(".js.map") or lname.endswith(".ts.map") or ext == ".map":
                 smaps.append(rel)
+                unique_risk_files.add(norm_key)
+                unique_sym_map_files.add(norm_key)
             elif ext in (".exe", ".dll", ".so", ".dylib", ".apk", ".aab", ".ipa"):
                 has_native = True
             h_kind = hygiene.classify_build_hygiene(rel, full)
-            if h_kind == "inline_sourcemap":
-                inline_smaps.append(rel)
-            elif h_kind and h_kind != "sourcemap":
-                hygiene_leaks.append(rel)
+            if h_kind:
+                unique_risk_files.add(norm_key)
+                if h_kind == "inline_sourcemap":
+                    inline_smaps.append(rel)
+                    unique_sym_map_files.add(norm_key)
+                elif h_kind == "debug_symbol":
+                    debug_symbols.append(rel)
+                    hygiene_leaks.append(rel)
+                    unique_sym_map_files.add(norm_key)
+                elif h_kind != "sourcemap":
+                    hygiene_leaks.append(rel)
             if ext in _RAW_ASSET_EXTS:
                 raw_assets += 1
         platform_kind = "native" if (jsc or has_native) else ("web" if has_html else "unknown")
@@ -331,10 +345,13 @@ def scan_cocos(
         build_audit = {
             "build_root": str(broot), "platform_kind": platform_kind, "jsc_count": len(jsc),
             "js_count": len(js), "source_map_count": len(smaps), "inline_source_map_count": len(inline_smaps),
-            "hygiene_leak_count": len(hygiene_leaks) + len(smaps) + len(inline_smaps) + len(backups),
+            "debug_symbol_count": len(debug_symbols),
+            "symbol_and_sourcemap_count": len(unique_sym_map_files),
+            "hygiene_leak_count": len(unique_risk_files),
             "script_backup_count": len(backups), "raw_asset_count": raw_assets,
             "settings_files": settings_files, "script_backup_leaks": backups,
-            "source_maps": smaps, "inline_source_maps": inline_smaps, "hygiene_leaks": hygiene_leaks,
+            "source_maps": smaps, "inline_source_maps": inline_smaps,
+            "debug_symbols": debug_symbols, "hygiene_leaks": hygiene_leaks,
         }
 
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [assets_dir], broot_for_prof, _COCOS_SKIP):
@@ -356,7 +373,7 @@ def scan_cocos(
     findings = _sort_findings(findings)
     blocked = any(f["status"] == "FAIL" for f in findings)
     recon_scripts = build_audit["js_count"] if build_audit is not None else len(scripts)
-    recon_sym_maps = (build_audit["source_map_count"] + build_audit["inline_source_map_count"] + build_audit["script_backup_count"]) if build_audit is not None else 0
+    recon_sym_maps = build_audit["symbol_and_sourcemap_count"] if build_audit is not None else 0
     recon_hygiene = build_audit["hygiene_leak_count"] if build_audit is not None else 0
     if build_audit is None:
         recon_meta_detail, recon_container = "project_scripts_only", "no_build_supplied"
@@ -551,20 +568,33 @@ def scan_gamemaker(
         if not broot.is_dir():
             raise GuardError("Select an existing GameMaker packaged build directory.")
         _require_disjoint(root, broot, "Build directory must be separate from the GameMaker source project root.")
-        symbols, source_leaks, hygiene_leaks, exes, containers = [], [], [], [], []
+        symbols, inline_smaps, source_leaks, hygiene_leaks, exes, containers = [], [], [], [], [], []
+        unique_risk_files: set[str] = set()
+        unique_sym_map_files: set[str] = set()
         for full in _walk_checked(broot, set(), "GameMaker build directory"):
             rel = full.relative_to(broot).as_posix()
+            norm_key = rel.lower().lstrip("./")
             lname = full.name.lower()
             ext = full.suffix.lower()
             is_sym = ext in _SYMBOL_EXTS or ext == ".dwp" or ".dsym/" in f"/{rel.lower()}/" or lname.endswith(".dsym")
             if is_sym:
                 symbols.append(rel)
-            is_src_leak = ext in (".yyp", ".yy", ".gml") or ext in _RISKY_INC_EXTS
+                unique_risk_files.add(norm_key)
+                unique_sym_map_files.add(norm_key)
+            is_src_leak = (not is_sym) and (ext in (".yyp", ".yy", ".gml") or ext in _RISKY_INC_EXTS)
             if is_src_leak:
                 source_leaks.append(rel)
+                unique_risk_files.add(norm_key)
             h_kind = hygiene.classify_build_hygiene(rel, full)
-            if h_kind and not is_sym and not is_src_leak:
-                hygiene_leaks.append(rel)
+            if h_kind:
+                unique_risk_files.add(norm_key)
+                if h_kind == "inline_sourcemap":
+                    inline_smaps.append(rel)
+                    unique_sym_map_files.add(norm_key)
+                elif h_kind in ("sourcemap", "debug_symbol"):
+                    unique_sym_map_files.add(norm_key)
+                if not is_sym and not is_src_leak:
+                    hygiene_leaks.append(rel)
             if lname in ("data.win", "game.unx", "game.ios", "game.droid"):
                 containers.append(_inspect_data_win(full, rel))
             if ext in (".exe", ".app", ".appimage"):
@@ -590,8 +620,11 @@ def scan_gamemaker(
         build_audit = {
             "build_root": str(broot), "executables": sorted(exes), "data_containers": containers,
             "runtime_hint": runtime_hint, "symbol_count": len(symbols),
-            "hygiene_leak_count": len(hygiene_leaks) + len(symbols) + len(source_leaks),
-            "symbols": sorted(symbols), "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
+            "inline_source_map_count": len(inline_smaps),
+            "symbol_and_sourcemap_count": len(unique_sym_map_files),
+            "hygiene_leak_count": len(unique_risk_files),
+            "symbols": sorted(symbols), "inline_source_maps": sorted(inline_smaps),
+            "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
         }
 
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [root], broot_for_prof, _GM_SKIP):
@@ -633,7 +666,7 @@ def scan_gamemaker(
             exposed_scripts_count=len(gml_files),
             metadata_exposed=(gm_rh == "vm_bytecode_present"),
             metadata_detail=gm_rh,
-            symbol_and_sourcemap_leaks=build_audit["symbol_count"] if build_audit is not None else 0,
+            symbol_and_sourcemap_leaks=build_audit["symbol_and_sourcemap_count"] if build_audit is not None else 0,
             hygiene_leaks=build_audit["hygiene_leak_count"] if build_audit is not None else 0,
             secret_and_entropy_hits=secret_hits,
             container_protection_status=gm_rh,
