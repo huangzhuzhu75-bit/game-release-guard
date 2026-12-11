@@ -150,10 +150,11 @@ var (
 	reOnlineInsecureTLS  = regexp.MustCompile(`(?i)(?:InsecureSkipVerify\s*[:=]\s*true|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0['"]?|rejectUnauthorized\s*:\s*false|ServerCertificateValidationCallback\s*(?:\+?=)\s*[^;\r\n]*=>\s*true|ValidateCertificate\s*\([^)]*\)\s*=>\s*true|usesCleartextTraffic\s*=\s*["']?true["']?|CURLOPT_SSL_VERIFYPEER\s*,\s*0|TLSOptions\.client_unsafe\s*\(|verify\s*=\s*False\b)`)
 	reOnlineAdminKey     = regexp.MustCompile(`(?i)\b(?:service[_-]?role[_-]?key|supabase[_-]?service[_-]?role|admin[_-]?api[_-]?key|admin[_-]?secret|server[_-]?secret|master[_-]?key|jwt[_-]?secret|database[_-]?url|redis[_-]?url)\b["']?\s*[:=]\s*["'][^"'\r\n]{4,}["']|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s"'<>]+`)
 
-	reAutoEndpointURL  = regexp.MustCompile(`(?i)\b(https?|wss?)://([a-z0-9.-]+)(?::\d+)?(/[^\s"'<>]*)?`)
-	reEndpointHostHint = regexp.MustCompile(`(?i)(?:^|\.)(?:api|auth|login|match|matchmaking|lobby|game|server|gateway|ws|wss|patch|update|hotupdate|hot-update|backend|rpc|multiplayer|realtime|play|cdn|sync|leaderboard|store|shop|pay)\.`)
-	reEndpointPathHint = regexp.MustCompile(`(?i)/(?:api|v[1-9]|login|auth|token|session|match|matchmaking|lobby|room|join|rpc|graphql|ws|socket|update|hotupdate|hot-update|patch|manifest|leaderboard|save|sync|shop|store|pay|purchase|inventory|player|account|telemetry|analytics)(?:/|$|\?)`)
-	reOfflineMPPeer    = regexp.MustCompile(`(?i)\bOfflineMultiplayerPeer\b`)
+	reAutoEndpointURL      = regexp.MustCompile(`(?i)\b(https?|wss?)://([a-z0-9.-]+)(?::\d+)?(/[^\s"'<>]*)?`)
+	reEndpointHostHint     = regexp.MustCompile(`(?i)(?:^|\.)(?:api|auth|login|match|matchmaking|lobby|game|server|gateway|ws|wss|patch|update|hotupdate|hot-update|backend|rpc|multiplayer|realtime|play|cdn|sync|leaderboard|store|shop|pay)\.`)
+	reEndpointPathHint     = regexp.MustCompile(`(?i)/(?:api|v[1-9]|login|auth|token|session|match|matchmaking|lobby|room|join|rpc|graphql|ws|socket|update|hotupdate|hot-update|patch|manifest|leaderboard|save|sync|shop|store|pay|purchase|inventory|player|account|telemetry|analytics)(?:/|$|\?)`)
+	reFontLicenseReference = regexp.MustCompile("(?im)^[ \\t]*This license is copied below, and is also available with a FAQ at:[ \\t]*https?://scripts\\.sil\\.org/OFL[ \\t]*\\r?$")
+	reOfflineMPPeer        = regexp.MustCompile(`(?i)\bOfflineMultiplayerPeer\b`)
 
 	multiplayerSignalRules = []signalRule{
 		{"Mirror", regexp.MustCompile(`(?i)(?:\busing\s+Mirror\b|\bMirror\.(?:Network\w*|Transport|Authenticators|SimpleWeb)\b|\bNetworkBehaviour\b|\bcom\.vis2k\.mirror\b|["']Mirror["'])`)},
@@ -300,6 +301,15 @@ func isBenignReferenceHost(host string) bool {
 	return false
 }
 
+// profileScanText removes only the standard documentation citation in an OFL text file.
+func profileScanText(path, text string) string {
+	base := strings.ToLower(filepath.Base(path))
+	if (base == "ofl.txt" || strings.HasSuffix(base, " - ofl.txt")) && strings.Contains(strings.ToLower(text), "sil open font license") {
+		return reFontLicenseReference.ReplaceAllString(text, "")
+	}
+	return text
+}
+
 func isProfileScanFile(fp string) bool {
 	ext := strings.ToLower(filepath.Ext(fp))
 	if profileTextExts[ext] {
@@ -346,7 +356,7 @@ func DetectMultiplayerSignals(projectRoot string, sourceRoots []string, buildDir
 		}
 		rel = filepath.ToSlash(rel)
 		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
 		for _, line := range lines {
 			for _, rule := range multiplayerSignalRules {
 				if rule.re.MatchString(line) {
@@ -484,7 +494,7 @@ func DetectUpdateChannelSignals(projectRoot string, sourceRoots []string, buildD
 			return
 		}
 		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
 		fileHasAddressables := false
 		fileHasAssetBundle := false
 		fileHasRemoteURL := false
@@ -707,7 +717,7 @@ func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRo
 			return
 		}
 		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
 		for idx, line := range lines {
 			ln := idx + 1
 			if profile == ProfileOffline {

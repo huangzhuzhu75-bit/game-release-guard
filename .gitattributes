@@ -5,6 +5,7 @@
 *.cs text eol=lf
 *.asmdef text eol=crlf
 *.md text eol=lf
+skills/game-release-guard/LICENSE text eol=lf
 *.html text eol=lf
 *.yml text eol=lf
 *.cmd text eol=crlf

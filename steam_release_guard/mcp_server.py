@@ -37,29 +37,33 @@ MAX_CHUNK_LIMIT = 28672
 PREVIEW_BYTES = 4096
 _DEFAULT_BUDGET_REQ_ID = "00000000-0000-0000-0000-000000000000"
 
+_PAGINATION_HINT = "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start)."
+
 
 class _ChunkCache:
     def __init__(self, max_entries: int = MAX_CACHED_CHUNKS) -> None:
         self._max_entries = max_entries
         self._lock = threading.Lock()
-        self._store: OrderedDict[str, tuple[str, bytes, str]] = OrderedDict()
+        self._store: OrderedDict[str, dict[str, tuple[str, bytes, str]]] = OrderedDict()
 
-    def put(self, tool: str, data: bytes) -> str:
+    def put(self, tool: str, data: bytes, group: str = "") -> str:
         with self._lock:
-            chunk_id = "chk-" + secrets.token_hex(8)
+            nonce = secrets.token_hex(8)
+            chunk_id = f"{group}.{nonce}" if group else f"chk-{nonce}"
+            group = group or chunk_id
             digest = hashlib.sha256(data).hexdigest()
-            self._store[chunk_id] = (tool, data, digest)
-            self._store.move_to_end(chunk_id)
+            self._store.setdefault(group, {})[chunk_id] = (tool, data, digest)
+            self._store.move_to_end(group)
             while len(self._store) > self._max_entries:
                 self._store.popitem(last=False)
             return chunk_id
 
     def get(self, chunk_id: str) -> tuple[str, bytes, str] | None:
         with self._lock:
-            entry = self._store.get(chunk_id)
-            if entry is None:
-                return None
-            self._store.move_to_end(chunk_id)
+            group = chunk_id.partition(".")[0]
+            entry = self._store.get(group, {}).get(chunk_id)
+            if entry is not None:
+                self._store.move_to_end(group)
             return entry
 
     def reset(self) -> None:
@@ -126,8 +130,18 @@ def _build_tool_call_response(req_id: Any, payload: dict[str, Any], is_error: bo
     }
 
 
+def _encode_response(resp: Any) -> bytes:
+    return json.dumps(resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def _serialized_wire_bytes(resp: Any) -> int:
-    return len(json.dumps(resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    return len(_encode_response(resp))
+
+
+def _response_body_limit(framing: str = "jsonl") -> int:
+    if framing == "framed":
+        return INLINE_BUDGET_BYTES - len(b"Content-Length: 32768\r\n\r\n")
+    return INLINE_BUDGET_BYTES - 1
 
 
 def _budget_id(req_id: Any) -> Any:
@@ -140,12 +154,19 @@ def _apply_delivery_budget(tool_name: str, payload: dict[str, Any], is_error: bo
     if tool_name not in TOOL_MAP:
         return payload
     b_id = _budget_id(req_id)
-    if _serialized_wire_bytes(_build_tool_call_response(b_id, payload, is_error)) <= INLINE_BUDGET_BYTES:
+    limit = _response_body_limit()
+    if _serialized_wire_bytes(_build_tool_call_response(b_id, payload, is_error)) <= limit:
         return payload
-    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    chunk_id = _SESSION_CHUNKS.put(tool_name, raw)
+    return _paginate_tool_payload(tool_name, payload, is_error, b_id, limit, "", PREVIEW_BYTES)
+
+
+def _paginate_tool_payload(
+    tool_name: str, payload: dict[str, Any], is_error: bool, req_id: Any,
+    limit: int, group: str, preview_limit: int,
+) -> dict[str, Any]:
+    raw = _encode_response(payload)
+    chunk_id = _SESSION_CHUNKS.put(tool_name, raw, group)
     digest = hashlib.sha256(raw).hexdigest()
-    preview_limit = PREVIEW_BYTES
     while True:
         preview_bytes = b""
         preview_text = ""
@@ -168,13 +189,13 @@ def _apply_delivery_budget(tool_name: str, payload: dict[str, Any], is_error: bo
             "has_more": has_more,
             "sha256": digest,
             "preview": preview_text,
-            "hint": "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+            "hint": _PAGINATION_HINT,
         }
         if "status" in payload:
             out["status"] = payload["status"]
         if is_error:
             out["is_error"] = True
-        if _serialized_wire_bytes(_build_tool_call_response(b_id, out, is_error)) <= INLINE_BUDGET_BYTES or preview_limit == 0:
+        if _serialized_wire_bytes(_build_tool_call_response(req_id, out, is_error)) <= limit or preview_limit == 0:
             return out
         preview_limit //= 2
         if preview_limit < 4:
@@ -484,7 +505,10 @@ def execute_tool(name: str, arguments: dict[str, Any] | None, *, _req_id: Any = 
     return _apply_delivery_budget(name, payload, is_error, req_id=_req_id), is_error
 
 
-def _execute_tool_raw(name: str, arguments: dict[str, Any] | None, *, req_id: Any = None) -> tuple[dict[str, Any], bool]:
+def _execute_tool_raw(
+    name: str, arguments: dict[str, Any] | None, *, req_id: Any = None,
+    body_limit: int = INLINE_BUDGET_BYTES - 1,
+) -> tuple[dict[str, Any], bool]:
     if name not in TOOL_MAP:
         return {"status": "ERROR", "error": f"Unknown tool: {name}"}, True
     args = {} if arguments is None else arguments
@@ -650,9 +674,9 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None, *, req_id: An
                     "content": chunk_text,
                 }
                 wire_len = _serialized_wire_bytes(_build_tool_call_response(b_id, page, False))
-                if wire_len <= INLINE_BUDGET_BYTES or len(chunk_bytes) == 0:
+                if wire_len <= body_limit or len(chunk_bytes) == 0:
                     return page, False
-                next_limit = (len(chunk_bytes) * (INLINE_BUDGET_BYTES - 1024)) // wire_len
+                next_limit = (len(chunk_bytes) * (body_limit - 1024)) // wire_len
                 if next_limit >= len(chunk_bytes):
                     next_limit = len(chunk_bytes) - 1
                 if next_limit < 1:
@@ -699,8 +723,7 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None, *, req_id: An
         return {"status": "ERROR", "code": code, "error": str(err)}, True
 
 
-def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, Any] | None:
-    """Process one JSON-RPC 2.0 request/notification. Returns response dict or None for notifications."""
+def _handle_one(msg: Any, lang: str, body_limit: int) -> dict[str, Any] | None:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return {
             "jsonrpc": "2.0",
@@ -750,7 +773,11 @@ def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, An
                 "id": req_id,
                 "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
             }
-        payload, is_error = execute_tool(tool_name, params.get("arguments"), _req_id=req_id)
+        if not _can_return_tool_result(req_id, tool_name, body_limit):
+            return _rpc_error(
+                req_id, -32600, "Request ID leaves insufficient room for a tool response within the 32 KiB frame budget."
+            )
+        payload, is_error = _execute_tool_raw(tool_name, params.get("arguments"), req_id=req_id, body_limit=body_limit)
         return _build_tool_call_response(req_id, payload, is_error)
 
     return {
@@ -760,22 +787,92 @@ def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, An
     }
 
 
-def handle_payload(payload: Any, lang: str = "bilingual") -> dict[str, Any] | list[dict[str, Any]] | None:
-    """Process one JSON-RPC 2.0 request/notification or JSON-RPC batch array."""
-    if isinstance(payload, list):
-        if not payload:
-            return {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: empty batch."},
-            }
-        replies: list[dict[str, Any]] = []
-        for item in payload:
-            reply = handle_message(item, lang=lang)
-            if reply is not None:
-                replies.append(reply)
-        return replies if replies else None
-    return handle_message(payload, lang=lang)
+def _rpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _can_return_tool_result(req_id: Any, tool_name: str, limit: int) -> bool:
+    if _serialized_wire_bytes(req_id) <= limit // 2:
+        return True
+    # Reserve room for continuation metadata before executing a tool that can write.
+    reservation = {
+        "truncated": True, "tool": tool_name, "chunk_id": "chk-0000000000000000.0000000000000000",
+        "sha256": "0" * 64, "total_bytes": 1 << 62, "budget_bytes": INLINE_BUDGET_BYTES,
+        "offset": 0, "returned_bytes": 0, "next_offset": 0, "has_more": True, "preview": "",
+        "status": "REQUIRES_MANUAL_REVIEW", "is_error": True, "hint": _PAGINATION_HINT,
+    }
+    return _serialized_wire_bytes(_build_tool_call_response(req_id, reservation, True)) <= limit
+
+
+def _compact_tool_reply(
+    reply: dict[str, Any], tool: str, limit: int, group: str, preview: int,
+) -> dict[str, Any]:
+    if not tool or tool == "grg_read_chunk":
+        return reply
+    result = reply.get("result", {})
+    payload = result.get("structuredContent")
+    if not isinstance(payload, dict) or payload.get("truncated") is True:
+        return reply
+    is_error = result.get("isError", False)
+    page = _paginate_tool_payload(tool, payload, is_error, reply["id"], limit, group, preview)
+    smaller = _build_tool_call_response(reply["id"], page, is_error)
+    return smaller if _serialized_wire_bytes(smaller) < _serialized_wire_bytes(reply) else reply
+
+
+def _collect_reply(msg: Any, lang: str, limit: int, group: str) -> tuple[dict[str, Any] | None, str, int]:
+    reply = _handle_one(msg, lang, limit)
+    if reply is None:
+        return None, "", 0
+    tool = ""
+    if isinstance(msg, dict) and msg.get("method") == "tools/call":
+        params = msg.get("params")
+        if isinstance(params, dict) and isinstance(params.get("name"), str):
+            tool = params["name"]
+    size = _serialized_wire_bytes(reply)
+    if size > limit:
+        reply = _compact_tool_reply(reply, tool, limit, group, 0 if group else PREVIEW_BYTES)
+        size = _serialized_wire_bytes(reply)
+        if size > limit:
+            code = reply.get("error", {}).get("code", -32600)
+            reply = _rpc_error(reply["id"], code, "Response cannot fit within the 32 KiB frame budget.")
+            if _serialized_wire_bytes(reply) > limit:
+                reply["id"] = None
+            size = _serialized_wire_bytes(reply)
+    return reply, tool, size
+
+
+def handle_message(msg: Any, lang: str = "bilingual") -> dict[str, Any] | None:
+    """Process one request or notification with the JSONL frame budget."""
+    return _collect_reply(msg, lang, _response_body_limit(), "")[0]
+
+
+def handle_payload(
+    payload: Any, lang: str = "bilingual", *, framing: str = "jsonl",
+) -> dict[str, Any] | list[dict[str, Any]] | None:
+    """Process one request or retain the correlated members of a JSON-RPC batch."""
+    limit = _response_body_limit(framing)
+    if not isinstance(payload, list):
+        return _collect_reply(payload, lang, limit, "")[0]
+    if not payload:
+        return _rpc_error(None, -32600, "Invalid JSON-RPC 2.0 Request: empty batch.")
+    group = "chk-" + secrets.token_hex(8)
+    replies: list[tuple[dict[str, Any], str, int]] = []
+    size = 1  # Brackets and a comma per member, minus the last comma.
+    for item in payload:
+        reply, tool, n = _collect_reply(item, lang, limit - 2, group)
+        if reply is not None:
+            replies.append((reply, tool, n))
+            size += n + 1
+    if size > limit:
+        for i in sorted(range(len(replies)), key=lambda i: -replies[i][2]):
+            reply, tool, before = replies[i]
+            if size <= limit or before <= 2048:
+                break
+            smaller = _compact_tool_reply(reply, tool, limit - 2, group, 0)
+            n = _serialized_wire_bytes(smaller)
+            replies[i] = (smaller, tool, n)
+            size -= before - n
+    return [reply for reply, _, _ in replies] or None
 
 
 def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
@@ -811,13 +908,35 @@ def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
 
 
 def _write_message(stream, payload: dict[str, Any] | list[dict[str, Any]], framing: str) -> None:
-    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if framing == "framed":
-        header = f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii")
-        stream.write(header + raw)
-    else:
-        stream.write(raw + b"\n")
-    stream.flush()
+    limit = _response_body_limit(framing)
+
+    def emit(raw: bytes) -> None:
+        if len(raw) > limit:
+            raise ValueError(f"MCP response exceeded the {INLINE_BUDGET_BYTES}-byte frame budget")
+        if framing == "framed":
+            header = f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii")
+            stream.write(header + raw)
+        else:
+            stream.write(raw + b"\n")
+        stream.flush()
+
+    raw = _encode_response(payload)
+    if not isinstance(payload, list) or len(raw) <= limit:
+        emit(raw)
+        return
+
+    # Ordinary batches fit one array. Preserve full member envelopes even if
+    # the residual reply array itself cannot fit a single transport frame.
+    members: list[bytes] = []
+    size = 1
+    for reply in payload:
+        body = _encode_response(reply)
+        if members and size + len(body) + 1 > limit:
+            emit(b"[" + b",".join(members) + b"]")
+            members, size = [], 1
+        members.append(body)
+        size += len(body) + 1
+    emit(b"[" + b",".join(members) + b"]")
 
 
 def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
@@ -835,7 +954,7 @@ def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
                 framing,
             )
             continue
-        response = handle_payload(msg, lang=norm_lang)
+        response = handle_payload(msg, lang=norm_lang, framing=framing)
         if response is not None:
             _write_message(out_stream, response, framing)
 

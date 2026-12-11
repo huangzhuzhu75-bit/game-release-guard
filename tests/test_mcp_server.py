@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -666,6 +667,44 @@ class McpServerTests(unittest.TestCase):
                 break
             off = pg["next_offset"]
         self.assertEqual(hashlib.sha256("".join(parts).encode("utf-8")).hexdigest(), want_sha)
+
+
+    def test_complete_batch_frames_and_member_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+            for i in range(170):
+                (project / f"track_{i:03}_🍊_environment_transition_controller.gd").write_text(
+                    "extends Node\n", encoding="utf-8"
+                )
+            ids = ("one", "two-🍊")
+            request = [
+                {
+                    "jsonrpc": "2.0", "id": id_value, "method": "tools/call",
+                    "params": {"name": "grg_godot_scan", "arguments": {"project": str(project)}},
+                }
+                for id_value in ids
+            ]
+            for framing in ("jsonl", "framed"):
+                with self.subTest(framing=framing):
+                    sent, received = io.BytesIO(), io.BytesIO()
+                    mcp_server._write_message(sent, request, framing)
+                    sent.seek(0)
+                    self.assertEqual(mcp_server.serve_stdio(sent, received), 0)
+                    self.assertLessEqual(len(received.getvalue()), 32768)
+                    received.seek(0)
+                    replies, returned_framing, eof = mcp_server._read_message(received)
+                    self.assertFalse(eof)
+                    self.assertEqual(returned_framing, framing)
+                    self.assertEqual([r["id"] for r in replies], list(ids))
+                    self.assertTrue(all(not r["result"]["isError"] for r in replies))
+                    pages = [r["result"]["structuredContent"] for r in replies
+                             if r["result"]["structuredContent"].get("truncated")]
+                    self.assertTrue(pages)
+                    for page in pages:
+                        _, data, sha = mcp_server._SESSION_CHUNKS.get(page["chunk_id"])
+                        self.assertEqual(hashlib.sha256(data).hexdigest(), sha)
+                        self.assertEqual(sha, page["sha256"])
 
 
 if __name__ == "__main__":

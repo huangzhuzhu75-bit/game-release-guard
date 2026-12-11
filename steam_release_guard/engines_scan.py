@@ -271,12 +271,11 @@ def scan_cocos(
         has_native = False
         for full in _walk_checked(broot, set(), "Cocos Creator build directory"):
             rel = full.relative_to(broot).as_posix()
-            norm_key = rel.lower().lstrip("./")
             parts = rel.lower().split("/")
             if "script-backup" in parts:
                 backups.append(rel)
-                unique_risk_files.add(norm_key)
-                unique_sym_map_files.add(norm_key)
+                unique_risk_files.add(rel)
+                unique_sym_map_files.add(rel)
                 continue
             lname = full.name.lower()
             ext = full.suffix.lower()
@@ -288,24 +287,21 @@ def scan_cocos(
                 jsc.append(rel)
             elif ext in (".js", ".mjs"):
                 js.append(rel)
-            elif lname.endswith(".js.map") or lname.endswith(".ts.map") or ext == ".map":
-                smaps.append(rel)
-                unique_risk_files.add(norm_key)
-                unique_sym_map_files.add(norm_key)
             elif ext in (".exe", ".dll", ".so", ".dylib", ".apk", ".aab", ".ipa"):
                 has_native = True
-            h_kind = hygiene.classify_build_hygiene(rel, full)
-            if h_kind:
-                unique_risk_files.add(norm_key)
-                if h_kind == "inline_sourcemap":
-                    inline_smaps.append(rel)
-                    unique_sym_map_files.add(norm_key)
-                elif h_kind == "debug_symbol":
-                    debug_symbols.append(rel)
-                    hygiene_leaks.append(rel)
-                    unique_sym_map_files.add(norm_key)
-                elif h_kind != "sourcemap":
-                    hygiene_leaks.append(rel)
+            artifact, symbol = hygiene.build_hygiene_kinds(rel, full)
+            if artifact or symbol:
+                unique_risk_files.add(rel)
+            if artifact or symbol == "debug_symbol":
+                hygiene_leaks.append(rel)
+            if symbol:
+                unique_sym_map_files.add(rel)
+            if symbol == "sourcemap":
+                smaps.append(rel)
+            elif symbol == "inline_sourcemap":
+                inline_smaps.append(rel)
+            elif symbol == "debug_symbol":
+                debug_symbols.append(rel)
             if ext in _RAW_ASSET_EXTS:
                 raw_assets += 1
         platform_kind = "native" if (jsc or has_native) else ("web" if has_html else "unknown")
@@ -573,28 +569,26 @@ def scan_gamemaker(
         unique_sym_map_files: set[str] = set()
         for full in _walk_checked(broot, set(), "GameMaker build directory"):
             rel = full.relative_to(broot).as_posix()
-            norm_key = rel.lower().lstrip("./")
             lname = full.name.lower()
             ext = full.suffix.lower()
             is_sym = ext in _SYMBOL_EXTS or ext == ".dwp" or ".dsym/" in f"/{rel.lower()}/" or lname.endswith(".dsym")
             if is_sym:
                 symbols.append(rel)
-                unique_risk_files.add(norm_key)
-                unique_sym_map_files.add(norm_key)
+                unique_risk_files.add(rel)
+                unique_sym_map_files.add(rel)
             is_src_leak = (not is_sym) and (ext in (".yyp", ".yy", ".gml") or ext in _RISKY_INC_EXTS)
             if is_src_leak:
                 source_leaks.append(rel)
-                unique_risk_files.add(norm_key)
-            h_kind = hygiene.classify_build_hygiene(rel, full)
-            if h_kind:
-                unique_risk_files.add(norm_key)
-                if h_kind == "inline_sourcemap":
-                    inline_smaps.append(rel)
-                    unique_sym_map_files.add(norm_key)
-                elif h_kind in ("sourcemap", "debug_symbol"):
-                    unique_sym_map_files.add(norm_key)
+                unique_risk_files.add(rel)
+            artifact, symbol = hygiene.build_hygiene_kinds(rel, full)
+            if artifact or symbol:
+                unique_risk_files.add(rel)
                 if not is_sym and not is_src_leak:
                     hygiene_leaks.append(rel)
+            if symbol:
+                unique_sym_map_files.add(rel)
+            if symbol == "inline_sourcemap":
+                inline_smaps.append(rel)
             if lname in ("data.win", "game.unx", "game.ios", "game.droid"):
                 containers.append(_inspect_data_win(full, rel))
             if ext in (".exe", ".app", ".appimage"):

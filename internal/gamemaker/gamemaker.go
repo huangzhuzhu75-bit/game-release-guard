@@ -573,7 +573,6 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
-		normKey := strings.ToLower(strings.TrimPrefix(relSlash, "./"))
 		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
 			return guard.NewError("Refusing symlink or junction inside GameMaker build directory: " + relSlash)
 		}
@@ -586,25 +585,26 @@ func inspectBuild(projectRoot, rawBuild string, findings *[]Finding) (map[string
 		isSym := symbolExts[ext] || strings.Contains("/"+strings.ToLower(relSlash)+"/", ".dsym/") || strings.HasSuffix(lowerName, ".dsym") || ext == ".dwp"
 		if isSym {
 			symbols = append(symbols, relSlash)
-			uniqueRiskFiles[normKey] = struct{}{}
-			uniqueSymMapFiles[normKey] = struct{}{}
+			uniqueRiskFiles[relSlash] = struct{}{}
+			uniqueSymMapFiles[relSlash] = struct{}{}
 		}
 		isSrcLeak := !isSym && (ext == ".yyp" || ext == ".yy" || ext == ".gml" || riskyIncludedExts[ext])
 		if isSrcLeak {
 			sourceLeaks = append(sourceLeaks, relSlash)
-			uniqueRiskFiles[normKey] = struct{}{}
+			uniqueRiskFiles[relSlash] = struct{}{}
 		}
-		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" {
-			uniqueRiskFiles[normKey] = struct{}{}
-			if hKind == "inline_sourcemap" {
-				inlineSourceMaps = append(inlineSourceMaps, relSlash)
-				uniqueSymMapFiles[normKey] = struct{}{}
-			} else if hKind == "sourcemap" || hKind == "debug_symbol" {
-				uniqueSymMapFiles[normKey] = struct{}{}
-			}
+		artifact, symbol := guard.BuildHygieneKinds(relSlash, path)
+		if artifact != "" || symbol != "" {
+			uniqueRiskFiles[relSlash] = struct{}{}
 			if !isSym && !isSrcLeak {
 				hygieneLeaks = append(hygieneLeaks, relSlash)
 			}
+		}
+		if symbol != "" {
+			uniqueSymMapFiles[relSlash] = struct{}{}
+		}
+		if symbol == "inline_sourcemap" {
+			inlineSourceMaps = append(inlineSourceMaps, relSlash)
 		}
 		if lowerName == "data.win" || lowerName == "game.unx" || lowerName == "game.ios" || lowerName == "game.droid" {
 			dataFiles = append(dataFiles, inspectDataWin(path, relSlash))

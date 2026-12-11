@@ -236,31 +236,38 @@ func HasInlineSourceMap(fullPath string) bool {
 	return bytes.Contains(bytes.ToLower(tail[:nTail]), needle)
 }
 
-// ClassifyBuildHygiene classifies universal release-hygiene leaks inside a packaged build directory.
-// Returns one of "git_dir", "dotenv", "private_key_file", "sourcemap", "inline_sourcemap", "debug_symbol", or "".
-func ClassifyBuildHygiene(relPOSIX, fullPath string) string {
+// BuildHygieneKinds identifies a development artifact and a symbol or source map
+// independently. A single path may qualify in both groups.
+func BuildHygieneKinds(relPOSIX, fullPath string) (artifact, symbol string) {
 	lowerRel := strings.ToLower(relPOSIX)
-	baseLower := strings.ToLower(filepath.Base(relPOSIX))
-	ext := strings.ToLower(filepath.Ext(baseLower))
-	if strings.Contains("/"+lowerRel+"/", "/.git/") {
-		return "git_dir"
+	base := filepath.Base(lowerRel)
+	ext := filepath.Ext(base)
+	switch {
+	case strings.Contains("/"+lowerRel+"/", "/.git/"):
+		artifact = "git_dir"
+	case IsEnvLeakName(base):
+		artifact = "dotenv"
+	case base == "id_rsa" || base == "id_ed25519" || privateKeyFileExts[ext]:
+		artifact = "private_key_file"
 	}
-	if IsEnvLeakName(baseLower) {
-		return "dotenv"
+	switch {
+	case IsSourceMapPath(relPOSIX):
+		symbol = "sourcemap"
+	case ext == ".pdb" || ext == ".dwp" || strings.Contains("/"+lowerRel+"/", ".dsym/") || strings.HasSuffix(base, ".dsym"):
+		symbol = "debug_symbol"
+	case inlineMapCheckExts[ext] && HasInlineSourceMap(fullPath):
+		symbol = "inline_sourcemap"
 	}
-	if baseLower == "id_rsa" || baseLower == "id_ed25519" || privateKeyFileExts[ext] {
-		return "private_key_file"
+	return artifact, symbol
+}
+
+// ClassifyBuildHygiene returns the primary classification for single-finding callers.
+func ClassifyBuildHygiene(relPOSIX, fullPath string) string {
+	artifact, symbol := BuildHygieneKinds(relPOSIX, fullPath)
+	if artifact != "" {
+		return artifact
 	}
-	if IsSourceMapPath(relPOSIX) {
-		return "sourcemap"
-	}
-	if ext == ".pdb" || ext == ".dwp" || strings.Contains("/"+lowerRel+"/", ".dsym/") || strings.HasSuffix(baseLower, ".dsym") {
-		return "debug_symbol"
-	}
-	if inlineMapCheckExts[ext] && HasInlineSourceMap(fullPath) {
-		return "inline_sourcemap"
-	}
-	return ""
+	return symbol
 }
 
 // NewReconExposure builds a read-only static exposure summary object without fabricated scores.

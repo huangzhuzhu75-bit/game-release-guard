@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -495,5 +496,41 @@ func TestGDMaimStageVerifyAndLaunchTOCTOU(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(evRaceDir, "runtime-gate.json")); err == nil {
 		t.Fatalf("runtime-gate.json must NOT be written when empty subdir planted in pre-spawn window")
+	}
+}
+
+func TestOriginalM3ManifestRequiresReleaseSpecificPins(t *testing.T) {
+	signedBinding := map[string]any{
+		"engine": "godot", "adapter_version": "0.3.0-m3", "plan_sha256": strings.Repeat("a", 64),
+		"signer": map[string]any{"key_id": "godot-release", "version": json.Number("1"), "purpose": "sign"},
+	}
+	manifest := map[string]any{
+		"schema": json.Number("2"), "algorithm": "SHA256", "build_id": "local-release",
+		"protection": signedBinding,
+	}
+	pin := strings.Repeat("c", 64)
+	plan := signedBinding["plan_sha256"].(string)
+	buildID, gotPlan, err := verifyManifestBinding(manifest, 1, "local-release", pin, plan, "local-release")
+	if err != nil || gotPlan != plan || buildID != "local-release" {
+		t.Fatalf("original policy rejected pinned manifest: %s %s %v", buildID, gotPlan, err)
+	}
+	for _, test := range []struct {
+		name, digest, plan, build string
+		version                   int64
+	}{
+		{"missing digest", "", plan, "local-release", 1},
+		{"incorrect plan", pin, strings.Repeat("b", 64), "local-release", 1},
+		{"incorrect build", pin, plan, "another-release", 1},
+		{"incorrect signer version", pin, plan, "local-release", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := verifyManifestBinding(manifest, test.version, test.build, test.digest, test.plan, ""); err == nil {
+				t.Fatal("legacy manifest was accepted under mismatched trust metadata")
+			}
+		})
+	}
+	manifest["signer"] = nil
+	if _, _, err := verifyManifestBinding(manifest, 1, "local-release", pin, plan, ""); err == nil {
+		t.Fatal("malformed current metadata must not be treated as legacy")
 	}
 }

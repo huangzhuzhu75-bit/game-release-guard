@@ -121,23 +121,33 @@ def has_inline_sourcemap(full_path: Path) -> bool:
         return False
 
 
-def classify_build_hygiene(rel_posix: str, full_path: Path) -> str:
+def build_hygiene_kinds(rel_posix: str, full_path: Path) -> tuple[str, str]:
+    """Return independent development artifact and symbol/map classifications."""
     lower_rel = rel_posix.lower()
     base_lower = Path(rel_posix).name.lower()
-    ext = Path(base_lower).suffix.lower()
+    _, dot, suffix = base_lower.rpartition(".")
+    ext = dot + suffix if dot else ""
+    artifact = ""
     if "/.git/" in f"/{lower_rel}/":
-        return "git_dir"
-    if is_env_leak_name(base_lower):
-        return "dotenv"
-    if base_lower in ("id_rsa", "id_ed25519") or ext in _PRIVATE_KEY_EXTS:
-        return "private_key_file"
+        artifact = "git_dir"
+    elif is_env_leak_name(base_lower):
+        artifact = "dotenv"
+    elif base_lower in ("id_rsa", "id_ed25519") or ext in _PRIVATE_KEY_EXTS:
+        artifact = "private_key_file"
+
+    symbol = ""
     if is_sourcemap_path(rel_posix):
-        return "sourcemap"
-    if ext in (".pdb", ".dwp") or ".dsym/" in f"/{lower_rel}/" or base_lower.endswith(".dsym"):
-        return "debug_symbol"
-    if ext in _INLINE_MAP_EXTS and has_inline_sourcemap(full_path):
-        return "inline_sourcemap"
-    return ""
+        symbol = "sourcemap"
+    elif ext in (".pdb", ".dwp") or ".dsym/" in f"/{lower_rel}/" or base_lower.endswith(".dsym"):
+        symbol = "debug_symbol"
+    elif ext in _INLINE_MAP_EXTS and has_inline_sourcemap(full_path):
+        symbol = "inline_sourcemap"
+    return artifact, symbol
+
+
+def classify_build_hygiene(rel_posix: str, full_path: Path) -> str:
+    artifact, symbol = build_hygiene_kinds(rel_posix, full_path)
+    return artifact or symbol
 
 
 def make_recon_exposure(

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -700,5 +701,69 @@ func TestMCPBoundaryInlineWireBudgetAndUTF8StrictChunkSlicing(t *testing.T) {
 	}
 	if got := guard.DigestBytes(buf.Bytes()); got != wantSHA {
 		t.Fatalf("full UTF-8 cursor reassembly sha256 %s != %s", got, wantSHA)
+	}
+}
+
+func TestBatchResponsesFitBothCompleteFrames(t *testing.T) {
+	ResetChunkCache()
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "project.godot"), []byte("config_version=5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 170; i++ {
+		name := fmt.Sprintf("track_%03d_🍊_environment_transition_controller.gd", i)
+		if err := os.WriteFile(filepath.Join(project, name), []byte("extends Node\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := []string{"one", "two-🍊"}
+	for _, framing := range []string{"jsonl", "framed"} {
+		t.Run(framing, func(t *testing.T) {
+			batch := make([]map[string]any, 0, len(ids))
+			for _, id := range ids {
+				batch = append(batch, map[string]any{
+					"jsonrpc": "2.0", "id": id, "method": "tools/call",
+					"params": map[string]any{
+						"name": "grg_godot_scan", "arguments": map[string]any{"project": project},
+					},
+				})
+			}
+			var request, response bytes.Buffer
+			if err := writeMessage(&request, batch, framing); err != nil {
+				t.Fatal(err)
+			}
+			if err := ServeStdio(&request, &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.Len() > InlineBudgetBytes {
+				t.Fatalf("complete frame has %d bytes", response.Len())
+			}
+			reader := bufio.NewReader(&response)
+			decoded, receivedFraming, eof := readMessage(reader)
+			got, ok := decoded.([]any)
+			if !ok || eof || receivedFraming != framing || len(got) != len(ids) {
+				t.Fatalf("expected one batch frame with %d replies", len(ids))
+			}
+			paged := false
+			for i, raw := range got {
+				reply := raw.(map[string]any)
+				res := reply["result"].(map[string]any)
+				if reply["id"] != ids[i] || res["isError"] != false {
+					t.Fatalf("mismatched response ID or state for %s", ids[i])
+				}
+				payload := res["structuredContent"].(map[string]any)
+				if chunkID, ok := payload["chunk_id"].(string); ok {
+					paged = true
+					entry, ok := sessionChunks.Get(chunkID)
+					if !ok || guard.DigestBytes(entry.data) != payload["sha256"] {
+						t.Fatalf("missing or corrupt cached reply for %s", ids[i])
+					}
+				}
+			}
+			if !paged {
+				t.Fatal("over-budget batch did not page any result")
+			}
+		})
 	}
 }

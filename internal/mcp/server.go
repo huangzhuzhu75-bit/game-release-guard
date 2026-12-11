@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"container/list"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -38,11 +37,18 @@ const (
 	defaultBudgetReqID     = "00000000-0000-0000-0000-000000000000"
 )
 
+const paginationHint = "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start)."
+
 type cachedChunk struct {
 	id     string
 	tool   string
 	data   []byte
 	sha256 string
+}
+
+type chunkGroup struct {
+	id     string
+	chunks map[string]*cachedChunk
 }
 
 type chunkLRU struct {
@@ -61,20 +67,31 @@ func newChunkLRU(maxSize int) *chunkLRU {
 }
 
 func (c *chunkLRU) Put(tool string, data []byte) string {
+	return c.putGrouped(tool, data, "")
+}
+
+func (c *chunkLRU) putGrouped(tool string, data []byte, group string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	id := "chk-" + guard.RandomHex(8)
-	cp := make([]byte, len(data))
-	copy(cp, data)
-	el := c.order.PushFront(&cachedChunk{id: id, tool: tool, data: cp, sha256: guard.DigestBytes(cp)})
-	c.items[id] = el
+	nonce := guard.RandomHex(8)
+	id := "chk-" + nonce
+	if group == "" {
+		group = id
+	} else {
+		id = group + "." + nonce
+	}
+	el := c.items[group]
+	if el == nil {
+		el = c.order.PushFront(&chunkGroup{id: group, chunks: map[string]*cachedChunk{}})
+		c.items[group] = el
+	}
+	cp := append([]byte(nil), data...)
+	el.Value.(*chunkGroup).chunks[id] = &cachedChunk{id: id, tool: tool, data: cp, sha256: guard.DigestBytes(cp)}
+	c.order.MoveToFront(el)
 	for c.order.Len() > c.maxSize {
 		oldest := c.order.Back()
-		if oldest == nil {
-			break
-		}
 		c.order.Remove(oldest)
-		delete(c.items, oldest.Value.(*cachedChunk).id)
+		delete(c.items, oldest.Value.(*chunkGroup).id)
 	}
 	return id
 }
@@ -82,12 +99,16 @@ func (c *chunkLRU) Put(tool string, data []byte) string {
 func (c *chunkLRU) Get(id string) (*cachedChunk, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	el, ok := c.items[id]
+	group, _, _ := strings.Cut(id, ".")
+	el, ok := c.items[group]
 	if !ok {
 		return nil, false
 	}
-	c.order.MoveToFront(el)
-	return el.Value.(*cachedChunk), true
+	entry, ok := el.Value.(*chunkGroup).chunks[id]
+	if ok {
+		c.order.MoveToFront(el)
+	}
+	return entry, ok
 }
 
 func (c *chunkLRU) Reset() {
@@ -173,16 +194,20 @@ func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool, re
 		return payload
 	}
 	bID := budgetID(reqID)
-	if serializedWireBytes(buildToolCallResponse(bID, payload, isErr)) <= InlineBudgetBytes {
+	limit := responseBodyLimit("jsonl")
+	if serializedWireBytes(buildToolCallResponse(bID, payload, isErr)) <= limit {
 		return payload
 	}
+	return paginateToolPayload(toolName, payload, isErr, bID, limit, "", PreviewBytes)
+}
+
+func paginateToolPayload(toolName string, payload map[string]any, isErr bool, reqID any, limit int, group string, previewLimit int) map[string]any {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return payload
 	}
-	chunkID := sessionChunks.Put(toolName, raw)
+	chunkID := sessionChunks.putGrouped(toolName, raw, group)
 	digest := guard.DigestBytes(raw)
-	previewLimit := PreviewBytes
 	for {
 		var previewBytes []byte
 		nextOff := 0
@@ -210,7 +235,7 @@ func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool, re
 			"has_more":       hasMore,
 			"sha256":         digest,
 			"preview":        string(previewBytes),
-			"hint":           "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+			"hint":           paginationHint,
 		}
 		if st, ok := payload["status"]; ok {
 			out["status"] = st
@@ -218,7 +243,7 @@ func applyDeliveryBudget(toolName string, payload map[string]any, isErr bool, re
 		if isErr {
 			out["is_error"] = true
 		}
-		if serializedWireBytes(buildToolCallResponse(bID, out, isErr)) <= InlineBudgetBytes || previewLimit == 0 {
+		if serializedWireBytes(buildToolCallResponse(reqID, out, isErr)) <= limit || previewLimit == 0 {
 			return out
 		}
 		previewLimit /= 2
@@ -565,11 +590,11 @@ func ExecuteTool(name string, args map[string]any) (map[string]any, bool) {
 }
 
 func executeToolWithBudget(name string, args map[string]any, reqID any) (map[string]any, bool) {
-	payload, isErr := executeToolRaw(name, args, reqID)
+	payload, isErr := executeToolRaw(name, args, reqID, responseBodyLimit("jsonl"))
 	return applyDeliveryBudget(name, payload, isErr, reqID), isErr
 }
 
-func executeToolRaw(name string, args map[string]any, reqID any) (map[string]any, bool) {
+func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) (map[string]any, bool) {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -932,10 +957,10 @@ func executeToolRaw(name string, args map[string]any, reqID any) (map[string]any
 				"content":        string(sliceBytes),
 			}
 			wireLen := serializedWireBytes(buildToolCallResponse(bID, page, false))
-			if wireLen <= InlineBudgetBytes || len(sliceBytes) == 0 {
+			if wireLen <= bodyLimit || len(sliceBytes) == 0 {
 				return page, false
 			}
-			nextLimit := (len(sliceBytes) * (InlineBudgetBytes - 1024)) / wireLen
+			nextLimit := (len(sliceBytes) * (bodyLimit - 1024)) / wireLen
 			if nextLimit >= len(sliceBytes) {
 				nextLimit = len(sliceBytes) - 1
 			}
@@ -1053,7 +1078,7 @@ func errPayload(err error) map[string]any {
 	return map[string]any{"status": "ERROR", "code": code, "error": err.Error()}
 }
 
-func handleOne(msg any, lang string) map[string]any {
+func handleOne(msg any, lang string, bodyLimit int) map[string]any {
 	m, ok := msg.(map[string]any)
 	if !ok {
 		return map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid JSON-RPC 2.0 Request."}}
@@ -1104,7 +1129,10 @@ func handleOne(msg any, lang string) map[string]any {
 				return map[string]any{"jsonrpc": "2.0", "id": reqID, "error": map[string]any{"code": -32602, "message": "Tool arguments must be a JSON object."}}
 			}
 		}
-		payload, isErr := executeToolWithBudget(toolName, args, reqID)
+		if !canReturnToolResult(reqID, toolName, bodyLimit) {
+			return rpcError(reqID, -32600, "Request ID leaves insufficient room for a tool response within the 32 KiB frame budget.")
+		}
+		payload, isErr := executeToolRaw(toolName, args, reqID, bodyLimit)
 		return buildToolCallResponse(reqID, payload, isErr)
 	default:
 		return map[string]any{"jsonrpc": "2.0", "id": reqID, "error": map[string]any{"code": -32601, "message": "Method not found: " + method}}
@@ -1118,25 +1146,7 @@ func HandlePayload(val any) any {
 
 // HandlePayloadWithLang processes one decoded JSON value using the chosen tool description language.
 func HandlePayloadWithLang(val any, lang string) any {
-	if arr, isArr := val.([]any); isArr {
-		if len(arr) == 0 {
-			return map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: empty batch."}}
-		}
-		var replies []map[string]any
-		for _, item := range arr {
-			if r := handleOne(item, lang); r != nil {
-				replies = append(replies, r)
-			}
-		}
-		if len(replies) == 0 {
-			return nil
-		}
-		return replies
-	}
-	if r := handleOne(val, lang); r != nil {
-		return r
-	}
-	return nil
+	return handlePayloadWithLimit(val, lang, responseBodyLimit("jsonl"))
 }
 
 func readMessage(br *bufio.Reader) (any, string, bool) {
@@ -1187,22 +1197,6 @@ func readMessage(br *bufio.Reader) (any, string, bool) {
 	}
 }
 
-func writeMessage(w io.Writer, payload any, framing string) error {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	if framing == "framed" {
-		if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n", len(raw)); err != nil {
-			return err
-		}
-		_, err = w.Write(raw)
-		return err
-	}
-	_, err = w.Write(append(raw, '\n'))
-	return err
-}
-
 // ServeStdio runs the JSON-RPC 2.0 MCP server loop over r and w until EOF (bilingual descriptions by default).
 func ServeStdio(r io.Reader, w io.Writer) error {
 	return ServeStdioWithLang(r, w, "")
@@ -1225,7 +1219,7 @@ func ServeStdioWithLang(r io.Reader, w io.Writer, lang string) error {
 			}, framing)
 			continue
 		}
-		if resp := HandlePayloadWithLang(val, normLang); resp != nil {
+		if resp := handlePayloadWithLimit(val, normLang, responseBodyLimit(framing)); resp != nil {
 			if err := writeMessage(w, resp, framing); err != nil {
 				return err
 			}

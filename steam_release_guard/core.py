@@ -507,15 +507,15 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
             "Use stage to create separate release and private-symbol copies; never delete the originals." if symbols else "No known debug-symbol files or Unity do-not-ship folders were found.", symbols)
         hygiene_items = []
         unique_hygiene_files: set[str] = set()
-        unique_sym_map_files: set[str] = {p.as_posix().lower().lstrip("./") for p in relative if private_symbol(p)}
+        unique_sym_map_files: set[str] = {p.as_posix() for p in relative if private_symbol(p)}
         for full_fp, rel_p in zip(files, relative):
             rel_posix = rel_p.as_posix()
-            norm_key = rel_posix.lower().lstrip("./")
-            h_kind = hygiene.classify_build_hygiene(rel_posix, full_fp)
-            if h_kind:
-                unique_hygiene_files.add(norm_key)
-                if h_kind in ("sourcemap", "inline_sourcemap", "debug_symbol"):
-                    unique_sym_map_files.add(norm_key)
+            artifact, symbol = hygiene.build_hygiene_kinds(rel_posix, full_fp)
+            if artifact or symbol:
+                unique_hygiene_files.add(rel_posix)
+            if symbol:
+                unique_sym_map_files.add(rel_posix)
+            for h_kind in (artifact, symbol):
                 if h_kind in ("sourcemap", "inline_sourcemap", "private_key_file") or (
                     h_kind == "dotenv" and rel_p.name.lower() != ".env"
                 ) or (h_kind == "debug_symbol" and not private_symbol(rel_p)):

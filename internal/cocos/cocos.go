@@ -619,7 +619,6 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 		}
 		rel, _ := filepath.Rel(buildRoot, path)
 		relSlash := filepath.ToSlash(rel)
-		normKey := strings.ToLower(strings.TrimPrefix(relSlash, "./"))
 		if path != buildRoot && (d.Type()&os.ModeSymlink != 0 || guard.IsLinked(path)) {
 			return guard.NewError("Refusing symlink or junction inside Cocos Creator build directory: " + relSlash)
 		}
@@ -630,8 +629,10 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 			if part == "script-backup" {
 				if !d.IsDir() || lowerName == "script-backup" {
 					scriptBackupEntries = append(scriptBackupEntries, relSlash)
-					uniqueRiskFiles[normKey] = struct{}{}
-					uniqueSymMapFiles[normKey] = struct{}{}
+				}
+				if !d.IsDir() {
+					uniqueRiskFiles[relSlash] = struct{}{}
+					uniqueSymMapFiles[relSlash] = struct{}{}
 				}
 				return nil
 			}
@@ -650,25 +651,26 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 			jscFiles = append(jscFiles, relSlash)
 		case ext == ".js" || ext == ".mjs":
 			jsFiles = append(jsFiles, relSlash)
-		case strings.HasSuffix(lowerName, ".js.map") || strings.HasSuffix(lowerName, ".ts.map") || ext == ".map":
-			sourceMaps = append(sourceMaps, relSlash)
-			uniqueRiskFiles[normKey] = struct{}{}
-			uniqueSymMapFiles[normKey] = struct{}{}
 		case ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".dylib" || ext == ".apk" || ext == ".aab" || ext == ".ipa":
 			hasNativeBinary = true
 		}
-		if hKind := guard.ClassifyBuildHygiene(relSlash, path); hKind != "" {
-			uniqueRiskFiles[normKey] = struct{}{}
-			if hKind == "inline_sourcemap" {
-				inlineSourceMaps = append(inlineSourceMaps, relSlash)
-				uniqueSymMapFiles[normKey] = struct{}{}
-			} else if hKind == "debug_symbol" {
-				debugSymbols = append(debugSymbols, relSlash)
-				hygieneLeaks = append(hygieneLeaks, relSlash)
-				uniqueSymMapFiles[normKey] = struct{}{}
-			} else if hKind != "sourcemap" {
-				hygieneLeaks = append(hygieneLeaks, relSlash)
-			}
+		artifact, symbol := guard.BuildHygieneKinds(relSlash, path)
+		if artifact != "" || symbol != "" {
+			uniqueRiskFiles[relSlash] = struct{}{}
+		}
+		if artifact != "" || symbol == "debug_symbol" {
+			hygieneLeaks = append(hygieneLeaks, relSlash)
+		}
+		if symbol != "" {
+			uniqueSymMapFiles[relSlash] = struct{}{}
+		}
+		switch symbol {
+		case "sourcemap":
+			sourceMaps = append(sourceMaps, relSlash)
+		case "inline_sourcemap":
+			inlineSourceMaps = append(inlineSourceMaps, relSlash)
+		case "debug_symbol":
+			debugSymbols = append(debugSymbols, relSlash)
 		}
 		if rawAssetExts[ext] {
 			rawAssets++

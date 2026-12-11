@@ -748,8 +748,56 @@ type VerifyReleaseOptions struct {
 	ExpectedBuildID        string
 }
 
-// VerifyRelease verifies a signed Godot distribution directory against an independently stored
-// external trusted-public.json file (rejecting any public key stored inside or alongside the package).
+// verifyManifestBinding checks metadata covered by an already-verified Ed25519 signature.
+func verifyManifestBinding(man map[string]any, trustedSignerVer int64, trustedBuildID, trustedManSha, trustedPlanSha, expectedBuildID string) (string, string, error) {
+	schema, ok := guard.JSONInt64(man["schema"])
+	if !ok || schema != 2 || man["algorithm"] != "SHA256" {
+		return "", "", guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsupported release manifest schema or algorithm.")
+	}
+	binding := man
+	_, hasSigner := man["signer"]
+	_, hasPlan := man["plan_sha256"]
+	if !hasSigner && !hasPlan {
+		// The original M3 manifest signed the same schema and domain, with the
+		// release binding in protection. Require the original per-release pins.
+		legacy, ok := man["protection"].(map[string]any)
+		if !ok || legacy["engine"] != "godot" || legacy["adapter_version"] != "0.3.0-m3" {
+			return "", "", guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest missing signer metadata.")
+		}
+		if trustedBuildID == "" || !reHex64.MatchString(trustedManSha) || !reHex64.MatchString(trustedPlanSha) {
+			return "", "", guard.NewCodedError("TRUSTED_KEY_INVALID", "Original M3 manifests require a trusted public key file with the original build_id, manifest_sha256, and plan_sha256.")
+		}
+		legacySigner, ok := legacy["signer"].(map[string]any)
+		if !ok || legacySigner["purpose"] != "sign" {
+			return "", "", guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Original M3 manifest lacks its signed release-purpose metadata.")
+		}
+		binding = legacy
+	}
+	signer, ok := binding["signer"].(map[string]any)
+	if !ok {
+		return "", "", guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest missing signer metadata.")
+	}
+	signerVer, ok := guard.JSONInt64(signer["version"])
+	if signer["key_id"] != "godot-release" || !ok || signerVer != trustedSignerVer {
+		return "", "", guard.NewCodedError("SIGNER_VERSION_MISMATCH", "Manifest signer key_id or version does not match trusted public key.")
+	}
+
+	buildID, _ := man["build_id"].(string)
+	if expectedBuildID != "" && buildID != expectedBuildID {
+		return "", "", guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match --build-id.")
+	}
+	if trustedBuildID != "" && buildID != trustedBuildID {
+		return "", "", guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match trusted-public.json build_id.")
+	}
+	planSha, _ := binding["plan_sha256"].(string)
+	if trustedPlanSha != "" && !strings.EqualFold(planSha, trustedPlanSha) {
+		return "", "", guard.NewCodedError("RELEASE_PLAN_MISMATCH", "Manifest plan_sha256 does not match trusted-public.json plan_sha256.")
+	}
+	return buildID, planSha, nil
+}
+
+// VerifyRelease verifies a signed Godot distribution against an independently stored
+// trusted-public.json file outside the package and the signature directories.
 func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 	distDir, err := guard.SafePath(opts.DistDir)
 	if err != nil {
@@ -854,28 +902,9 @@ func VerifyRelease(opts VerifyReleaseOptions) (map[string]any, error) {
 	if err := mDec.Decode(&man); err != nil {
 		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Invalid release manifest JSON.")
 	}
-	schema, okSch := guard.JSONInt64(man["schema"])
-	if !okSch || schema != 2 || man["algorithm"] != "SHA256" {
-		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsupported release manifest schema or algorithm.")
-	}
-	signerMap, okSigner := man["signer"].(map[string]any)
-	if !okSigner {
-		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest missing signer metadata.")
-	}
-	signerVer, okSV := guard.JSONInt64(signerMap["version"])
-	if signerMap["key_id"] != "godot-release" || !okSV || signerVer != trustedSignerVer {
-		return nil, guard.NewCodedError("SIGNER_VERSION_MISMATCH", "Manifest signer key_id or version does not match trusted public key.")
-	}
-	manBuildID, _ := man["build_id"].(string)
-	if opts.ExpectedBuildID != "" && manBuildID != opts.ExpectedBuildID {
-		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match --build-id.")
-	}
-	if trustedBuildID != "" && manBuildID != trustedBuildID {
-		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match trusted-public.json build_id.")
-	}
-	manPlanSha, _ := man["plan_sha256"].(string)
-	if trustedPlanSha != "" && !strings.EqualFold(manPlanSha, trustedPlanSha) {
-		return nil, guard.NewCodedError("RELEASE_PLAN_MISMATCH", "Manifest plan_sha256 does not match trusted-public.json plan_sha256.")
+	manBuildID, _, err := verifyManifestBinding(man, trustedSignerVer, trustedBuildID, trustedManSha, trustedPlanSha, opts.ExpectedBuildID)
+	if err != nil {
+		return nil, err
 	}
 
 	// 4) Compare distribution directory file-by-file (exact inventory, size, SHA-256)

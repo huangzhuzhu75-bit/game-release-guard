@@ -627,7 +627,6 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				totalBytes += st.Size()
 				rel, _ := filepath.Rel(absBuild, fp)
 				rel = filepath.ToSlash(rel)
-				normKey := strings.ToLower(strings.TrimPrefix(rel, "./"))
 				ext := strings.ToLower(filepath.Ext(rel))
 				base := strings.ToLower(filepath.Base(rel))
 				if ext == ".exe" {
@@ -640,7 +639,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				}
 				if IsPrivateSymbol(rel) {
 					symbols = append(symbols, rel)
-					uniqueSymMapFiles[normKey] = struct{}{}
+					uniqueSymMapFiles[rel] = struct{}{}
 				} else {
 					if rawExts[ext] {
 						rawAssets = append(rawAssets, rel)
@@ -649,11 +648,14 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 						srcFiles = append(srcFiles, rel)
 					}
 				}
-				if hKind := ClassifyBuildHygiene(rel, fp); hKind != "" {
-					uniqueHygieneFiles[normKey] = struct{}{}
-					if hKind == "sourcemap" || hKind == "inline_sourcemap" || hKind == "debug_symbol" {
-						uniqueSymMapFiles[normKey] = struct{}{}
-					}
+				artifact, symbol := BuildHygieneKinds(rel, fp)
+				if artifact != "" || symbol != "" {
+					uniqueHygieneFiles[rel] = struct{}{}
+				}
+				if symbol != "" {
+					uniqueSymMapFiles[rel] = struct{}{}
+				}
+				for _, hKind := range []string{artifact, symbol} {
 					if hKind == "sourcemap" || hKind == "inline_sourcemap" || hKind == "private_key_file" ||
 						(hKind == "dotenv" && base != ".env") || (hKind == "debug_symbol" && !IsPrivateSymbol(rel)) {
 						hygieneItems = append(hygieneItems, map[string]any{"path": rel, "kind": hKind})
@@ -819,10 +821,10 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"update_channel_signals":   profRes.UpdateChannelSignals,
 			"update_channel_guidance":  profRes.UpdateChannelGuidance,
 			"profile_guidance":         profRes.Guidance,
-			"engine":             p.Engine,
-			"engine_version":     p.Version,
-			"project_name":       filepath.Base(p.Root),
-			"inventory":          inv,
+			"engine":                   p.Engine,
+			"engine_version":           p.Version,
+			"project_name":             filepath.Base(p.Root),
+			"inventory":                inv,
 			"recon_exposure": NewReconExposure(
 				reconExposedScripts, reconMetaExposed, reconMetaDetail,
 				reconSymMapLeaks, reconHygieneLeaks, 0, reconContainerStatus,
