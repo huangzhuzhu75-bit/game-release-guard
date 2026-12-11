@@ -616,7 +616,8 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			var totalBytes int64
 			var exes, sensitive, symbols, rawAssets, srcFiles, archives, managed, debugBoot, nonShip []string
 			var hygieneItems []map[string]any
-			sourceMapCount := 0
+			uniqueHygieneFiles := map[string]struct{}{}
+			uniqueSymMapFiles := map[string]struct{}{}
 			hasGameAsm, hasMeta, hasIoStore := false, false, false
 			for _, fp := range files {
 				st, err := os.Stat(fp)
@@ -638,6 +639,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				}
 				if IsPrivateSymbol(rel) {
 					symbols = append(symbols, rel)
+					uniqueSymMapFiles[rel] = struct{}{}
 				} else {
 					if rawExts[ext] {
 						rawAssets = append(rawAssets, rel)
@@ -646,15 +648,18 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 						srcFiles = append(srcFiles, rel)
 					}
 				}
-				if hKind := ClassifyBuildHygiene(rel, fp); hKind != "" {
-					if hKind == "sourcemap" || hKind == "inline_sourcemap" {
-						sourceMapCount++
-					}
+				artifact, symbol := BuildHygieneKinds(rel, fp)
+				if artifact != "" || symbol != "" {
+					uniqueHygieneFiles[rel] = struct{}{}
+				}
+				if symbol != "" {
+					uniqueSymMapFiles[rel] = struct{}{}
+				}
+				for _, hKind := range []string{artifact, symbol} {
 					if hKind == "sourcemap" || hKind == "inline_sourcemap" || hKind == "private_key_file" ||
 						(hKind == "dotenv" && base != ".env") || (hKind == "debug_symbol" && !IsPrivateSymbol(rel)) {
 						hygieneItems = append(hygieneItems, map[string]any{"path": rel, "kind": hKind})
 					}
-					reconHygieneLeaks++
 				}
 				if ext == ".pak" || ext == ".utoc" || ext == ".ucas" || ext == ".bundle" || ext == ".assets" {
 					archives = append(archives, rel)
@@ -686,7 +691,8 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			}
 			inv = map[string]any{"file_count": len(files), "bytes": totalBytes}
 			reconExposedScripts = len(srcFiles) + len(managed)
-			reconSymMapLeaks = len(symbols) + sourceMapCount
+			reconHygieneLeaks = len(uniqueHygieneFiles)
+			reconSymMapLeaks = len(uniqueSymMapFiles)
 			if len(hygieneItems) > 0 {
 				add("RELEASE_HYGIENE_LEAK", "fail", "hygiene", "Source maps, inline maps, or sensitive dev artifacts in release build",
 					"Remove leaked .map files, inline sourceMappingURL=data: maps, .env files, private keys, and extra debug artifacts from release output without deleting source backups.", hygieneItems)
@@ -815,10 +821,10 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"update_channel_signals":   profRes.UpdateChannelSignals,
 			"update_channel_guidance":  profRes.UpdateChannelGuidance,
 			"profile_guidance":         profRes.Guidance,
-			"engine":             p.Engine,
-			"engine_version":     p.Version,
-			"project_name":       filepath.Base(p.Root),
-			"inventory":          inv,
+			"engine":                   p.Engine,
+			"engine_version":           p.Version,
+			"project_name":             filepath.Base(p.Root),
+			"inventory":                inv,
 			"recon_exposure": NewReconExposure(
 				reconExposedScripts, reconMetaExposed, reconMetaDetail,
 				reconSymMapLeaks, reconHygieneLeaks, 0, reconContainerStatus,

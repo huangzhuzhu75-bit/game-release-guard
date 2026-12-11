@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -41,7 +42,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.5")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.6")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
@@ -516,6 +517,194 @@ class McpServerTests(unittest.TestCase):
             self.assertFalse(is_err, clean)
             self.assertEqual(clean["status"], "PATCH_DETECTED")
             self.assertEqual(clean["blocking"], 0)
+
+    def _send_jsonl_raw_lines(self, messages: list[dict]) -> list[bytes]:
+        raw_in = "\n".join(json.dumps(m) for m in messages) + "\n"
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            [sys.executable, "-B", "-m", "steam_release_guard.mcp_server"],
+            input=raw_in.encode("utf-8"),
+            cwd=str(repo_root),
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        return [line for line in proc.stdout.splitlines() if line.strip()]
+
+    def test_mcp_460_item_integrity_diff_paginates_under_32kib_and_preserves_error(self):
+        mcp_server._reset_chunk_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_dir = root / "build"
+            for i in range(460):
+                p = build_dir / f"assets/sector_{i % 10:02d}/item_data_{i:04d}_payload_entry.bin"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"x")
+            (build_dir / "Game.exe").write_bytes(b"MZ")
+            man_path = root / "manifest.json"
+            created = integrity.create(build_dir, "rel-460", man_path)
+            man_sha = created["manifest_sha256"]
+
+            empty_build = root / "empty_build"
+            empty_build.mkdir()
+            (empty_build / "Game.exe").write_bytes(b"MZ")
+
+            # Run through in-process handle_message to verify exact JSONL line bytes AND persistent session cache
+            req = {
+                "jsonrpc": "2.0",
+                "id": 701,
+                "method": "tools/call",
+                "params": {
+                    "name": "grg_integrity_verify",
+                    "arguments": {
+                        "build": str(empty_build),
+                        "manifest": str(man_path),
+                        "build_id": "rel-460",
+                        "expected_manifest_sha256": man_sha,
+                    },
+                },
+            }
+            resp = mcp_server.handle_message(req)
+            wire = json.dumps(resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self.assertLessEqual(len(wire), mcp_server.INLINE_BUDGET_BYTES)
+            res = resp["result"]
+            self.assertTrue(res["isError"])
+            sc = res["structuredContent"]
+            self.assertTrue(sc["truncated"])
+            self.assertEqual(sc["status"], "INTEGRITY_MISMATCH")
+            self.assertTrue(sc["has_more"])
+            self.assertEqual(sc["offset"], 0)
+            self.assertGreater(sc["returned_bytes"], 0)
+            chunk_id = sc["chunk_id"]
+            want_sha = sc["sha256"]
+            total_bytes = sc["total_bytes"]
+            self.assertEqual(len(want_sha), 64)
+
+            # Reassemble with default grg_read_chunk calls (no limit) checking EVERY JSONL line <= 32768 B
+            parts: list[str] = []
+            offset = 0
+            while True:
+                p_resp = mcp_server.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 702,
+                    "method": "tools/call",
+                    "params": {"name": "grg_read_chunk", "arguments": {"chunk_id": chunk_id, "offset": offset}},
+                })
+                p_wire = json.dumps(p_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                self.assertLessEqual(len(p_wire), mcp_server.INLINE_BUDGET_BYTES)
+                self.assertFalse(p_resp["result"]["isError"])
+                p_sc = p_resp["result"]["structuredContent"]
+                chunk_str = p_sc["content"]
+                self.assertEqual(len(chunk_str.encode("utf-8")), p_sc["returned_bytes"])
+                self.assertNotIn("\ufffd", chunk_str)
+                parts.append(chunk_str)
+                if not p_sc["has_more"]:
+                    break
+                offset = p_sc["next_offset"]
+            full_bytes = "".join(parts).encode("utf-8")
+            self.assertEqual(len(full_bytes), total_bytes)
+            self.assertEqual(hashlib.sha256(full_bytes).hexdigest(), want_sha)
+            full_obj = json.loads(full_bytes.decode("utf-8"))
+            self.assertEqual(len(full_obj["result"]["missing"]), 460)
+
+            # Max limit=28672 also stays strictly <= 32768 B on the serialized JSONL line
+            max_resp = mcp_server.handle_message({
+                "jsonrpc": "2.0",
+                "id": 703,
+                "method": "tools/call",
+                "params": {"name": "grg_read_chunk", "arguments": {"chunk_id": chunk_id, "offset": 0, "limit": mcp_server.MAX_CHUNK_LIMIT}},
+            })
+            max_wire = json.dumps(max_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self.assertLessEqual(len(max_wire), mcp_server.INLINE_BUDGET_BYTES)
+
+    def test_mcp_boundary_wire_budget_and_strict_utf8_chunk_slicing(self):
+        mcp_server._reset_chunk_cache()
+        for n in (1000, 12000, 15000, 18000, 33000):
+            payload = {"status": "OK", "blob": "a" * n}
+            out = mcp_server._apply_delivery_budget("grg_plan", payload, False, req_id=901)
+            wire = mcp_server._serialized_wire_bytes(mcp_server._build_tool_call_response(901, out, False))
+            self.assertLessEqual(wire, mcp_server.INLINE_BUDGET_BYTES)
+            if n == 1000:
+                self.assertNotIn("truncated", out)
+            if n >= 18000:
+                self.assertTrue(out.get("truncated"))
+
+        # Exact 4-byte UTF-8 rune boundary tests (😀 = 4 UTF-8 bytes)
+        raw = '{"status":"OK","file":"prefix_😀_suffix_𠀀_end"}'.encode("utf-8")
+        want_sha = hashlib.sha256(raw).hexdigest()
+        chunk_id = mcp_server._SESSION_CHUNKS.put("grg_audit", raw)
+        emoji_idx = raw.index("😀".encode("utf-8"))
+
+        # limit=1 at start of 4-byte char -> LIMIT_TOO_SMALL_FOR_UTF8_CHAR
+        p_small, err_small = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id, "offset": emoji_idx, "limit": 1})
+        self.assertTrue(err_small)
+        self.assertEqual(p_small["code"], "LIMIT_TOO_SMALL_FOR_UTF8_CHAR")
+
+        # mid-character offset (continuation byte) -> INVALID_UTF8_OFFSET
+        p_mid, err_mid = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id, "offset": emoji_idx + 1, "limit": 3})
+        self.assertTrue(err_mid)
+        self.assertEqual(p_mid["code"], "INVALID_UTF8_OFFSET")
+
+        # limit=4 at start of 4-byte char -> exact 4 bytes, zero U+FFFD
+        p_exact, err_exact = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id, "offset": emoji_idx, "limit": 4})
+        self.assertFalse(err_exact, p_exact)
+        self.assertEqual(p_exact["returned_bytes"], 4)
+        self.assertEqual(p_exact["content"], "😀")
+        self.assertEqual(p_exact["next_offset"], emoji_idx + 4)
+
+        # Full cursor reassembly with limit=5 across 4-byte UTF-8 chars matches exact SHA-256
+        parts = []
+        off = 0
+        while True:
+            pg, pg_err = mcp_server.execute_tool("grg_read_chunk", {"chunk_id": chunk_id, "offset": off, "limit": 5})
+            self.assertFalse(pg_err, pg)
+            txt = pg["content"]
+            self.assertEqual(len(txt.encode("utf-8")), pg["returned_bytes"])
+            self.assertLessEqual(pg["returned_bytes"], 5)
+            self.assertNotIn("\ufffd", txt)
+            parts.append(txt)
+            if pg["eof"]:
+                break
+            off = pg["next_offset"]
+        self.assertEqual(hashlib.sha256("".join(parts).encode("utf-8")).hexdigest(), want_sha)
+
+
+    def test_complete_batch_frames_and_member_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+            for i in range(170):
+                (project / f"track_{i:03}_🍊_environment_transition_controller.gd").write_text(
+                    "extends Node\n", encoding="utf-8"
+                )
+            ids = ("one", "two-🍊")
+            request = [
+                {
+                    "jsonrpc": "2.0", "id": id_value, "method": "tools/call",
+                    "params": {"name": "grg_godot_scan", "arguments": {"project": str(project)}},
+                }
+                for id_value in ids
+            ]
+            for framing in ("jsonl", "framed"):
+                with self.subTest(framing=framing):
+                    sent, received = io.BytesIO(), io.BytesIO()
+                    mcp_server._write_message(sent, request, framing)
+                    sent.seek(0)
+                    self.assertEqual(mcp_server.serve_stdio(sent, received), 0)
+                    self.assertLessEqual(len(received.getvalue()), 32768)
+                    received.seek(0)
+                    replies, returned_framing, eof = mcp_server._read_message(received)
+                    self.assertFalse(eof)
+                    self.assertEqual(returned_framing, framing)
+                    self.assertEqual([r["id"] for r in replies], list(ids))
+                    self.assertTrue(all(not r["result"]["isError"] for r in replies))
+                    pages = [r["result"]["structuredContent"] for r in replies
+                             if r["result"]["structuredContent"].get("truncated")]
+                    self.assertTrue(pages)
+                    for page in pages:
+                        _, data, sha = mcp_server._SESSION_CHUNKS.get(page["chunk_id"])
+                        self.assertEqual(hashlib.sha256(data).hexdigest(), sha)
+                        self.assertEqual(sha, page["sha256"])
 
 
 if __name__ == "__main__":

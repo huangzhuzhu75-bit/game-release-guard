@@ -10,6 +10,7 @@ host cooperative lock writer.lock under SRG_LOCK_DIRECTORY on first use.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import secrets
@@ -31,32 +32,38 @@ DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "game-release-guard"
 INLINE_BUDGET_BYTES = 32768
 MAX_CACHED_CHUNKS = 16
-DEFAULT_CHUNK_LIMIT = 16384
+DEFAULT_CHUNK_LIMIT = 8192
 MAX_CHUNK_LIMIT = 28672
 PREVIEW_BYTES = 4096
+_DEFAULT_BUDGET_REQ_ID = "00000000-0000-0000-0000-000000000000"
+
+_PAGINATION_HINT = "Full response exceeded the 32 KiB serialized JSON-RPC response budget and is retained in this MCP session cache. Do NOT re-run the tool; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start)."
 
 
 class _ChunkCache:
     def __init__(self, max_entries: int = MAX_CACHED_CHUNKS) -> None:
         self._max_entries = max_entries
         self._lock = threading.Lock()
-        self._store: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
+        self._store: OrderedDict[str, dict[str, tuple[str, bytes, str]]] = OrderedDict()
 
-    def put(self, tool: str, data: bytes) -> str:
+    def put(self, tool: str, data: bytes, group: str = "") -> str:
         with self._lock:
-            chunk_id = "chk-" + secrets.token_hex(8)
-            self._store[chunk_id] = (tool, data)
-            self._store.move_to_end(chunk_id)
+            nonce = secrets.token_hex(8)
+            chunk_id = f"{group}.{nonce}" if group else f"chk-{nonce}"
+            group = group or chunk_id
+            digest = hashlib.sha256(data).hexdigest()
+            self._store.setdefault(group, {})[chunk_id] = (tool, data, digest)
+            self._store.move_to_end(group)
             while len(self._store) > self._max_entries:
                 self._store.popitem(last=False)
             return chunk_id
 
-    def get(self, chunk_id: str) -> tuple[str, bytes] | None:
+    def get(self, chunk_id: str) -> tuple[str, bytes, str] | None:
         with self._lock:
-            entry = self._store.get(chunk_id)
-            if entry is None:
-                return None
-            self._store.move_to_end(chunk_id)
+            group = chunk_id.partition(".")[0]
+            entry = self._store.get(group, {}).get(chunk_id)
+            if entry is not None:
+                self._store.move_to_end(group)
             return entry
 
     def reset(self) -> None:
@@ -71,47 +78,128 @@ def _reset_chunk_cache() -> None:
     _SESSION_CHUNKS.reset()
 
 
-def _utf8_safe_slice(data: bytes, offset: int, limit: int) -> tuple[bytes, int]:
+class _CodedMcpError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _utf8_safe_slice_strict(data: bytes, offset: int, limit: int) -> tuple[bytes, int, str]:
     total = len(data)
     if offset < 0:
-        offset = 0
+        raise GuardError("Argument 'offset' must be >= 0.")
     if offset >= total:
-        return b"", total
+        return b"", total, ""
+    if (data[offset] & 0xC0) == 0x80:
+        raise _CodedMcpError(
+            "INVALID_UTF8_OFFSET",
+            "Offset falls inside a multi-byte UTF-8 character; pass a valid UTF-8 character boundary offset (such as 0 or a previous next_offset).",
+        )
+    if limit < 1:
+        raise GuardError("Argument 'limit' must be >= 1.")
     end = min(offset + limit, total)
     if end < total:
         while end > offset and (data[end] & 0xC0) == 0x80:
             end -= 1
         if end == offset:
-            end = offset + 1
-            while end < total and (data[end] & 0xC0) == 0x80:
-                end += 1
-    return data[offset:end], end
+            raise _CodedMcpError(
+                "LIMIT_TOO_SMALL_FOR_UTF8_CHAR",
+                "Requested limit is smaller than the UTF-8 byte length of the character at offset; increase limit (at least 4 bytes for any UTF-8 character).",
+            )
+    chunk = data[offset:end]
+    try:
+        text = chunk.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise _CodedMcpError(
+            "INVALID_UTF8_OFFSET",
+            "Selected byte range is not valid UTF-8; pass a valid UTF-8 character boundary offset.",
+        ) from err
+    return chunk, end, text
 
 
-def _apply_delivery_budget(tool_name: str, payload: dict[str, Any], is_error: bool) -> dict[str, Any]:
-    if is_error or tool_name == "grg_read_chunk":
-        return payload
-    tool_def = TOOL_MAP.get(tool_name)
-    if not tool_def or not tool_def.get("annotations", {}).get("readOnlyHint"):
-        return payload
-    raw = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-    if len(raw) <= INLINE_BUDGET_BYTES:
-        return payload
-    chunk_id = _SESSION_CHUNKS.put(tool_name, raw)
-    preview_bytes, next_offset = _utf8_safe_slice(raw, 0, PREVIEW_BYTES)
-    out: dict[str, Any] = {
-        "truncated": True,
-        "tool": tool_name,
-        "total_bytes": len(raw),
-        "budget_bytes": INLINE_BUDGET_BYTES,
-        "chunk_id": chunk_id,
-        "next_offset": next_offset,
-        "preview": preview_bytes.decode("utf-8", errors="replace"),
-        "hint": "Full read-only payload exceeded 32 KiB inline budget and is retained in this MCP session cache. Do NOT re-run the scan; call grg_read_chunk with chunk_id and offset to page through the rest (or offset=0 from start).",
+def _build_tool_call_response(req_id: Any, payload: dict[str, Any], is_error: bool) -> dict[str, Any]:
+    compact = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "result": {
+            "content": [{"type": "text", "text": compact}],
+            "structuredContent": payload,
+            "isError": is_error,
+        },
     }
-    if "status" in payload:
-        out["status"] = payload["status"]
-    return out
+
+
+def _encode_response(resp: Any) -> bytes:
+    return json.dumps(resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _serialized_wire_bytes(resp: Any) -> int:
+    return len(_encode_response(resp))
+
+
+def _response_body_limit(framing: str = "jsonl") -> int:
+    if framing == "framed":
+        return INLINE_BUDGET_BYTES - len(b"Content-Length: 32768\r\n\r\n")
+    return INLINE_BUDGET_BYTES - 1
+
+
+def _budget_id(req_id: Any) -> Any:
+    return _DEFAULT_BUDGET_REQ_ID if req_id is None else req_id
+
+
+def _apply_delivery_budget(tool_name: str, payload: dict[str, Any], is_error: bool, req_id: Any = None) -> dict[str, Any]:
+    if tool_name == "grg_read_chunk":
+        return payload
+    if tool_name not in TOOL_MAP:
+        return payload
+    b_id = _budget_id(req_id)
+    limit = _response_body_limit()
+    if _serialized_wire_bytes(_build_tool_call_response(b_id, payload, is_error)) <= limit:
+        return payload
+    return _paginate_tool_payload(tool_name, payload, is_error, b_id, limit, "", PREVIEW_BYTES)
+
+
+def _paginate_tool_payload(
+    tool_name: str, payload: dict[str, Any], is_error: bool, req_id: Any,
+    limit: int, group: str, preview_limit: int,
+) -> dict[str, Any]:
+    raw = _encode_response(payload)
+    chunk_id = _SESSION_CHUNKS.put(tool_name, raw, group)
+    digest = hashlib.sha256(raw).hexdigest()
+    while True:
+        preview_bytes = b""
+        preview_text = ""
+        next_offset = 0
+        if preview_limit > 0:
+            try:
+                preview_bytes, next_offset, preview_text = _utf8_safe_slice_strict(raw, 0, preview_limit)
+            except _CodedMcpError:
+                preview_bytes, next_offset, preview_text = b"", 0, ""
+        has_more = next_offset < len(raw)
+        out: dict[str, Any] = {
+            "truncated": True,
+            "tool": tool_name,
+            "chunk_id": chunk_id,
+            "offset": 0,
+            "returned_bytes": len(preview_bytes),
+            "total_bytes": len(raw),
+            "budget_bytes": INLINE_BUDGET_BYTES,
+            "next_offset": next_offset if has_more else None,
+            "has_more": has_more,
+            "sha256": digest,
+            "preview": preview_text,
+            "hint": _PAGINATION_HINT,
+        }
+        if "status" in payload:
+            out["status"] = payload["status"]
+        if is_error:
+            out["is_error"] = True
+        if _serialized_wire_bytes(_build_tool_call_response(req_id, out, is_error)) <= limit or preview_limit == 0:
+            return out
+        preview_limit //= 2
+        if preview_limit < 4:
+            preview_limit = 0
 
 
 def _normalize_lang(lang: str = "") -> str:
@@ -308,7 +396,7 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
                 "properties": {
                     "chunk_id": {"type": "string", "description": _loc(lang, "Chunk identifier returned by a truncated read-only MCP tool response.", "被截断的只读 MCP 工具响应返回的 chunk_id。")},
                     "offset": {"type": "integer", "default": 0, "minimum": 0, "description": _loc(lang, "UTF-8 byte offset to start reading from (default 0).", "起始 UTF-8 字节偏移量（默认 0）。")},
-                    "limit": {"type": "integer", "default": DEFAULT_CHUNK_LIMIT, "minimum": 1, "maximum": MAX_CHUNK_LIMIT, "description": _loc(lang, "Maximum UTF-8 bytes to return (default 16384, capped at 28672).", "单次最大返回 UTF-8 字节数（默认 16384，上限 28672）。")},
+                    "limit": {"type": "integer", "default": DEFAULT_CHUNK_LIMIT, "minimum": 1, "maximum": MAX_CHUNK_LIMIT, "description": _loc(lang, "Maximum UTF-8 bytes to return (default 8192, capped at 28672; dynamically trimmed to keep the complete JSON-RPC line <= 32768 B).", "单次最大返回 UTF-8 字节数（默认 8192，上限 28672；自动裁剪以确保完整 JSON-RPC 响应行 <= 32768 B）。")},
                 },
                 "required": ["chunk_id"],
                 "additionalProperties": False,
@@ -411,13 +499,16 @@ def _check_allowed_args(tool_name: str, args: dict[str, Any]) -> None:
         raise GuardError(f"Unknown argument(s) for {tool_name}: {', '.join(unknown)}")
 
 
-def execute_tool(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
+def execute_tool(name: str, arguments: dict[str, Any] | None, *, _req_id: Any = None) -> tuple[dict[str, Any], bool]:
     """Execute one MCP tool safely. Returns (structured_payload, is_error)."""
-    payload, is_error = _execute_tool_raw(name, arguments)
-    return _apply_delivery_budget(name, payload, is_error), is_error
+    payload, is_error = _execute_tool_raw(name, arguments, req_id=_req_id)
+    return _apply_delivery_budget(name, payload, is_error, req_id=_req_id), is_error
 
 
-def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
+def _execute_tool_raw(
+    name: str, arguments: dict[str, Any] | None, *, req_id: Any = None,
+    body_limit: int = INLINE_BUDGET_BYTES - 1,
+) -> tuple[dict[str, Any], bool]:
     if name not in TOOL_MAP:
         return {"status": "ERROR", "error": f"Unknown tool: {name}"}, True
     args = {} if arguments is None else arguments
@@ -563,20 +654,34 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
             entry = _SESSION_CHUNKS.get(chunk_id)
             if entry is None:
                 return {"status": "ERROR", "code": "CHUNK_NOT_FOUND", "error": "Chunk ID not found or evicted from session cache."}, True
-            orig_tool, data = entry
-            chunk_bytes, next_off = _utf8_safe_slice(data, offset, limit)
-            eof = next_off >= len(data)
-            return {
-                "status": "CHUNK",
-                "chunk_id": chunk_id,
-                "tool": orig_tool,
-                "offset": offset,
-                "returned_bytes": len(chunk_bytes),
-                "total_bytes": len(data),
-                "next_offset": None if eof else next_off,
-                "eof": eof,
-                "content": chunk_bytes.decode("utf-8", errors="replace"),
-            }, False
+            orig_tool, data, digest = entry
+            b_id = _budget_id(req_id)
+            eff_limit = limit
+            while True:
+                chunk_bytes, next_off, chunk_text = _utf8_safe_slice_strict(data, offset, eff_limit)
+                eof = next_off >= len(data)
+                page = {
+                    "status": "CHUNK",
+                    "chunk_id": chunk_id,
+                    "tool": orig_tool,
+                    "offset": offset,
+                    "returned_bytes": len(chunk_bytes),
+                    "total_bytes": len(data),
+                    "next_offset": None if eof else next_off,
+                    "has_more": not eof,
+                    "eof": eof,
+                    "sha256": digest,
+                    "content": chunk_text,
+                }
+                wire_len = _serialized_wire_bytes(_build_tool_call_response(b_id, page, False))
+                if wire_len <= body_limit or len(chunk_bytes) == 0:
+                    return page, False
+                next_limit = (len(chunk_bytes) * (body_limit - 1024)) // wire_len
+                if next_limit >= len(chunk_bytes):
+                    next_limit = len(chunk_bytes) - 1
+                if next_limit < 1:
+                    raise _CodedMcpError("RESPONSE_BUDGET_EXCEEDED", "Chunk cannot fit within the 32 KiB serialized JSON-RPC response budget.")
+                eff_limit = next_limit
 
         if name == "grg_backup_verify":
             res = project_backup.verify(Path(_require_str(args, "backup")), operation=op)
@@ -613,13 +718,12 @@ def _execute_tool_raw(name: str, arguments: dict[str, Any] | None) -> tuple[dict
             return {"status": res.get("status", "COMPLETE"), "result": res}, False
 
         return {"status": "ERROR", "error": f"Unhandled tool: {name}"}, True
-    except (GuardError, Rejected, ValueError, OSError) as err:
+    except (_CodedMcpError, GuardError, Rejected, ValueError, OSError) as err:
         code = getattr(err, "code", type(err).__name__)
         return {"status": "ERROR", "code": code, "error": str(err)}, True
 
 
-def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, Any] | None:
-    """Process one JSON-RPC 2.0 request/notification. Returns response dict or None for notifications."""
+def _handle_one(msg: Any, lang: str, body_limit: int) -> dict[str, Any] | None:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return {
             "jsonrpc": "2.0",
@@ -669,16 +773,12 @@ def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, An
                 "id": req_id,
                 "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
             }
-        payload, is_error = execute_tool(tool_name, params.get("arguments"))
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
-                "structuredContent": payload,
-                "isError": is_error,
-            },
-        }
+        if not _can_return_tool_result(req_id, tool_name, body_limit):
+            return _rpc_error(
+                req_id, -32600, "Request ID leaves insufficient room for a tool response within the 32 KiB frame budget."
+            )
+        payload, is_error = _execute_tool_raw(tool_name, params.get("arguments"), req_id=req_id, body_limit=body_limit)
+        return _build_tool_call_response(req_id, payload, is_error)
 
     return {
         "jsonrpc": "2.0",
@@ -687,22 +787,92 @@ def handle_message(msg: dict[str, Any], lang: str = "bilingual") -> dict[str, An
     }
 
 
-def handle_payload(payload: Any, lang: str = "bilingual") -> dict[str, Any] | list[dict[str, Any]] | None:
-    """Process one JSON-RPC 2.0 request/notification or JSON-RPC batch array."""
-    if isinstance(payload, list):
-        if not payload:
-            return {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: empty batch."},
-            }
-        replies: list[dict[str, Any]] = []
-        for item in payload:
-            reply = handle_message(item, lang=lang)
-            if reply is not None:
-                replies.append(reply)
-        return replies if replies else None
-    return handle_message(payload, lang=lang)
+def _rpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _can_return_tool_result(req_id: Any, tool_name: str, limit: int) -> bool:
+    if _serialized_wire_bytes(req_id) <= limit // 2:
+        return True
+    # Reserve room for continuation metadata before executing a tool that can write.
+    reservation = {
+        "truncated": True, "tool": tool_name, "chunk_id": "chk-0000000000000000.0000000000000000",
+        "sha256": "0" * 64, "total_bytes": 1 << 62, "budget_bytes": INLINE_BUDGET_BYTES,
+        "offset": 0, "returned_bytes": 0, "next_offset": 0, "has_more": True, "preview": "",
+        "status": "REQUIRES_MANUAL_REVIEW", "is_error": True, "hint": _PAGINATION_HINT,
+    }
+    return _serialized_wire_bytes(_build_tool_call_response(req_id, reservation, True)) <= limit
+
+
+def _compact_tool_reply(
+    reply: dict[str, Any], tool: str, limit: int, group: str, preview: int,
+) -> dict[str, Any]:
+    if not tool or tool == "grg_read_chunk":
+        return reply
+    result = reply.get("result", {})
+    payload = result.get("structuredContent")
+    if not isinstance(payload, dict) or payload.get("truncated") is True:
+        return reply
+    is_error = result.get("isError", False)
+    page = _paginate_tool_payload(tool, payload, is_error, reply["id"], limit, group, preview)
+    smaller = _build_tool_call_response(reply["id"], page, is_error)
+    return smaller if _serialized_wire_bytes(smaller) < _serialized_wire_bytes(reply) else reply
+
+
+def _collect_reply(msg: Any, lang: str, limit: int, group: str) -> tuple[dict[str, Any] | None, str, int]:
+    reply = _handle_one(msg, lang, limit)
+    if reply is None:
+        return None, "", 0
+    tool = ""
+    if isinstance(msg, dict) and msg.get("method") == "tools/call":
+        params = msg.get("params")
+        if isinstance(params, dict) and isinstance(params.get("name"), str):
+            tool = params["name"]
+    size = _serialized_wire_bytes(reply)
+    if size > limit:
+        reply = _compact_tool_reply(reply, tool, limit, group, 0 if group else PREVIEW_BYTES)
+        size = _serialized_wire_bytes(reply)
+        if size > limit:
+            code = reply.get("error", {}).get("code", -32600)
+            reply = _rpc_error(reply["id"], code, "Response cannot fit within the 32 KiB frame budget.")
+            if _serialized_wire_bytes(reply) > limit:
+                reply["id"] = None
+            size = _serialized_wire_bytes(reply)
+    return reply, tool, size
+
+
+def handle_message(msg: Any, lang: str = "bilingual") -> dict[str, Any] | None:
+    """Process one request or notification with the JSONL frame budget."""
+    return _collect_reply(msg, lang, _response_body_limit(), "")[0]
+
+
+def handle_payload(
+    payload: Any, lang: str = "bilingual", *, framing: str = "jsonl",
+) -> dict[str, Any] | list[dict[str, Any]] | None:
+    """Process one request or retain the correlated members of a JSON-RPC batch."""
+    limit = _response_body_limit(framing)
+    if not isinstance(payload, list):
+        return _collect_reply(payload, lang, limit, "")[0]
+    if not payload:
+        return _rpc_error(None, -32600, "Invalid JSON-RPC 2.0 Request: empty batch.")
+    group = "chk-" + secrets.token_hex(8)
+    replies: list[tuple[dict[str, Any], str, int]] = []
+    size = 1  # Brackets and a comma per member, minus the last comma.
+    for item in payload:
+        reply, tool, n = _collect_reply(item, lang, limit - 2, group)
+        if reply is not None:
+            replies.append((reply, tool, n))
+            size += n + 1
+    if size > limit:
+        for i in sorted(range(len(replies)), key=lambda i: -replies[i][2]):
+            reply, tool, before = replies[i]
+            if size <= limit or before <= 2048:
+                break
+            smaller = _compact_tool_reply(reply, tool, limit - 2, group, 0)
+            n = _serialized_wire_bytes(smaller)
+            replies[i] = (smaller, tool, n)
+            size -= before - n
+    return [reply for reply, _, _ in replies] or None
 
 
 def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
@@ -738,13 +908,35 @@ def _read_message(stream) -> tuple[dict[str, Any] | None, str, bool]:
 
 
 def _write_message(stream, payload: dict[str, Any] | list[dict[str, Any]], framing: str) -> None:
-    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if framing == "framed":
-        header = f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii")
-        stream.write(header + raw)
-    else:
-        stream.write(raw + b"\n")
-    stream.flush()
+    limit = _response_body_limit(framing)
+
+    def emit(raw: bytes) -> None:
+        if len(raw) > limit:
+            raise ValueError(f"MCP response exceeded the {INLINE_BUDGET_BYTES}-byte frame budget")
+        if framing == "framed":
+            header = f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii")
+            stream.write(header + raw)
+        else:
+            stream.write(raw + b"\n")
+        stream.flush()
+
+    raw = _encode_response(payload)
+    if not isinstance(payload, list) or len(raw) <= limit:
+        emit(raw)
+        return
+
+    # Ordinary batches fit one array. Preserve full member envelopes even if
+    # the residual reply array itself cannot fit a single transport frame.
+    members: list[bytes] = []
+    size = 1
+    for reply in payload:
+        body = _encode_response(reply)
+        if members and size + len(body) + 1 > limit:
+            emit(b"[" + b",".join(members) + b"]")
+            members, size = [], 1
+        members.append(body)
+        size += len(body) + 1
+    emit(b"[" + b",".join(members) + b"]")
 
 
 def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
@@ -762,7 +954,7 @@ def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
                 framing,
             )
             continue
-        response = handle_payload(msg, lang=norm_lang)
+        response = handle_payload(msg, lang=norm_lang, framing=framing)
         if response is not None:
             _write_message(out_stream, response, framing)
 

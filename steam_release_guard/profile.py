@@ -252,6 +252,20 @@ def _is_benign_reference_host(host: str) -> bool:
     return h.endswith(_BENIGN_REFERENCE_SUFFIXES)
 
 
+_FONT_LICENSE_REFERENCE = re.compile(
+    r"^[ \t]*This license is copied below, and is also available with a FAQ at:"
+    r"[ \t]*https?://scripts\.sil\.org/OFL[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _profile_scan_text(path: Path, text: str) -> str:
+    name = path.name.lower()
+    if (name == "ofl.txt" or name.endswith(" - ofl.txt")) and "sil open font license" in text.lower():
+        return _FONT_LICENSE_REFERENCE.sub("", text)
+    return text
+
+
 def _is_profile_scan_file(path: Path) -> bool:
     if path.suffix.lower() in _PROFILE_TEXT_EXTS:
         return True
@@ -283,7 +297,7 @@ def detect_multiplayer_signals(
             st = fp.stat()
             if st.st_size > 2_000_000:
                 return
-            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
         except OSError:
             return
         try:
@@ -379,7 +393,7 @@ def detect_update_channel_signals(
             st = fp.stat()
             if st.st_size > 2_000_000:
                 return
-            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
         except OSError:
             return
         file_has_addr = False
@@ -547,7 +561,7 @@ def scan_profile_findings(
             st = fp.stat()
             if st.st_size > 2_000_000:
                 return
-            text = fp.read_text(encoding="utf-8-sig", errors="replace")
+            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
         except OSError:
             return
         for ln, line in enumerate(text.splitlines(), 1):

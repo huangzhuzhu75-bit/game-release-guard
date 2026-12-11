@@ -62,7 +62,7 @@ class MarkdownTests(unittest.TestCase):
             with self.subTest(readme=rel):
                 self.assertTrue(path.is_file(), f"Missing README: {rel}")
                 text = path.read_text(encoding="utf-8")
-                self.assertIn("v0.8.5", text)
+                self.assertIn("v0.8.6", text)
                 self.assertIn("grg setup-ai", text)
                 self.assertIn("--profile auto", text)
                 self.assertIn("--profile offline", text)

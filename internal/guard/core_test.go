@@ -258,3 +258,63 @@ func TestHighEntropyLiteralAndReleaseHygieneAudit(t *testing.T) {
 		t.Fatalf("unexpected recon_exposure: %#v", reExp)
 	}
 }
+
+func TestUnitySingleClassControlsAndSixFileMixedHygieneParity(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
+	uproj := filepath.Join(tmp, "unity_proj")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+	proj, err := guard.DetectProject(uproj)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type tc struct {
+		name      string
+		rel       string
+		content   string
+		wantRisk  int
+		wantSymMp int
+	}
+	controls := []tc{
+		{"pdb", "game.pdb", "PDB", 1, 1},
+		{"dsym", "Game.app.dSYM/Contents/Resources/DWARF/Game", "DSYM", 1, 1},
+		{"inline_map", "bundle.js", "console.log(1);\n//# sourceMappingURL=data:application/json;base64,e30=\n", 1, 1},
+		{"external_map", "bundle.js.map", "{}", 1, 1},
+		{"dotenv", ".env", "KEY=123\n", 1, 0},
+		{"private_key", "signing.pem", "PEM", 1, 0},
+		{"git", ".git/config", "[core]\n", 1, 0},
+	}
+	for _, c := range controls {
+		bdir := filepath.Join(tmp, "ctrl_"+c.name)
+		full := filepath.Join(bdir, filepath.FromSlash(c.rel))
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		_ = os.WriteFile(full, []byte(c.content), 0o644)
+		rep, err := guard.Audit(proj, bdir)
+		if err != nil {
+			t.Fatalf("control %s failed: %v", c.name, err)
+		}
+		recon := rep["recon_exposure"].(map[string]any)
+		if recon["hygiene_leaks"].(int) != c.wantRisk || recon["symbol_and_sourcemap_leaks"].(int) != c.wantSymMp {
+			t.Fatalf("Unity control %s: got hygiene=%d sym=%d, want %d/%d",
+				c.name, recon["hygiene_leaks"].(int), recon["symbol_and_sourcemap_leaks"].(int), c.wantRisk, c.wantSymMp)
+		}
+	}
+
+	mixed := filepath.Join(tmp, "mixed_6")
+	for _, c := range controls[:6] {
+		full := filepath.Join(mixed, filepath.FromSlash(c.rel))
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		_ = os.WriteFile(full, []byte(c.content), 0o644)
+	}
+	repMix, err := guard.Audit(proj, mixed)
+	if err != nil {
+		t.Fatalf("Unity mixed scan failed: %v", err)
+	}
+	reconMix := repMix["recon_exposure"].(map[string]any)
+	if reconMix["hygiene_leaks"].(int) != 6 || reconMix["symbol_and_sourcemap_leaks"].(int) != 4 {
+		t.Fatalf("Unity mixed 6-file: got %d/%d, want 6/4", reconMix["hygiene_leaks"].(int), reconMix["symbol_and_sourcemap_leaks"].(int))
+	}
+}

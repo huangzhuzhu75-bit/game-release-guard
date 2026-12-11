@@ -20,9 +20,12 @@ var (
 		"node_modules": true, "Builds": true, "build": true, "dist": true, "__pycache__": true,
 	}
 	secTextExts = map[string]bool{
-		".cs": true, ".cpp": true, ".cc": true, ".c": true, ".h": true, ".hpp": true,
-		".ini": true, ".json": true, ".yaml": true, ".yml": true, ".config": true,
-		".env": true, ".lua": true, ".js": true, ".ts": true, ".gd": true, ".gml": true,
+		".c": true, ".cc": true, ".cfg": true, ".cjs": true, ".config": true,
+		".cpp": true, ".cs": true, ".env": true, ".gd": true, ".gdshader": true,
+		".gml": true, ".h": true, ".hpp": true, ".ini": true, ".js": true,
+		".json": true, ".jsx": true, ".lua": true, ".mjs": true, ".py": true,
+		".shader": true, ".toml": true, ".ts": true, ".tsx": true, ".txt": true,
+		".xml": true, ".yaml": true, ".yml": true,
 	}
 	reEconomy    = regexp.MustCompile(`(?i)\b(?:coins?|currency|wallet|balance|inventory|rewards?|trade|winner|score|rank|loot|damage)\w*\b`)
 	reEconWrite  = regexp.MustCompile(`(?i)\b(?:coins?|currency|wallet|balance|inventory|rewards?|trade|winner|score|rank|loot|damage)\w*\b[^\n]{0,80}(?:\+=|-=|=[^=]|\.Add\(|\.Remove\()`)

@@ -273,28 +273,9 @@ func LaunchRelease(opts LaunchReleaseOptions) (map[string]any, error) {
 	if err := mDec.Decode(&man); err != nil {
 		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Invalid release manifest JSON.")
 	}
-	schema, okSch := guard.JSONInt64(man["schema"])
-	if !okSch || schema != 2 || man["algorithm"] != "SHA256" {
-		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Unsupported release manifest schema or algorithm.")
-	}
-	signerMap, okSigner := man["signer"].(map[string]any)
-	if !okSigner {
-		return nil, guard.NewCodedError("RELEASE_MANIFEST_INVALID", "Release manifest missing signer metadata.")
-	}
-	signerVer, okSV := guard.JSONInt64(signerMap["version"])
-	if signerMap["key_id"] != "godot-release" || !okSV || signerVer != trustedSignerVer {
-		return nil, guard.NewCodedError("SIGNER_VERSION_MISMATCH", "Manifest signer key_id or version does not match trusted public key.")
-	}
-	manBuildID, _ := man["build_id"].(string)
-	if opts.ExpectedBuildID != "" && manBuildID != opts.ExpectedBuildID {
-		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match --build-id.")
-	}
-	if trustedBuildID != "" && manBuildID != trustedBuildID {
-		return nil, guard.NewCodedError("RELEASE_BUILD_ID_MISMATCH", "Manifest build_id does not match trusted-public.json build_id.")
-	}
-	manPlanSha, _ := man["plan_sha256"].(string)
-	if trustedPlanSha != "" && !strings.EqualFold(manPlanSha, trustedPlanSha) {
-		return nil, guard.NewCodedError("RELEASE_PLAN_MISMATCH", "Manifest plan_sha256 does not match trusted-public.json plan_sha256.")
+	manBuildID, manPlanSha, err := verifyManifestBinding(man, trustedSignerVer, trustedBuildID, trustedManSha, trustedPlanSha, opts.ExpectedBuildID)
+	if err != nil {
+		return nil, err
 	}
 
 	// 3) Parse expected exact file inventory

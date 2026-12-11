@@ -15,7 +15,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
-**v0.8.5 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 14 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 14 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 14 工具與 `0.8.5`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
+**v0.8.6 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 14 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 14 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 14 工具與 `0.8.6`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
 
 [對抗逆向架構](#anti-re) · [快速開始](#quick-start) · [安裝 Skill](#ai-skill) · [本機 MCP 伺服器](#local-mcp) · [能力與狀態](#advanced) · [安全邊界](#boundaries) · [驗證證據](#validation)
 
@@ -25,13 +25,13 @@
 |---|---|
 | **① 引擎發布工具鏈（零 Python 單檔 `grg` + 相容 Python CLI/GUI）** | Unity 6 / Unreal 5 備份還原、設定適配、符號分離、發布檢查與回滾；**Godot 4.6.3 / 4.7.2 原生保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符號混淆、PCK v3/v4、外部固定版本號 Ed25519 簽驗與控制代碼鎖定逐次簽驗後啟動；舊版 Python 模組保留自訂 3D AES-256 範本編譯與 57 KB C 啟動器）。 |
 | **② 五引擎中英雙語獨立 AI Skill** | 單一資料夾 [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 檔案，零 Python，含完整 `SKILL.md` / `SKILL.en.md` 與五大引擎中英雙語指南），涵蓋多語系安全開發、唯讀審查與授權加固。 |
-| **③ 零相依雙語本機 MCP 伺服器（14 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 14 工具與 `0.8.5`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
+| **③ 零相依雙語本機 MCP 伺服器（14 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 14 工具與 `0.8.6`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
 | **Cocos Creator & GameMaker 原生唯讀稽核 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 與 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（唯讀識別版本、`cc/env`、`script-backup` 外洩、Native JSC/Web 邊界、`.yyp`、`Included Files` 與 `data.win` IFF VM/YYC 指標）+ AI Skill 指引；不提供本機自動化加密器。 |
 
 **三條線可按需求單獨或組合使用。** AI Skill 與單檔原生版 `grg`（CLI / 離線主控台 / MCP）皆無需 Python；相容 Python 工具鏈則需要既有 Python 3.10+。
 
 <a id="setup-ai"></a>
-## v0.8.5 新特性：一鍵接入 AI 助手（`grg setup-ai`）+ 9 語言自動觸發 Skill
+## v0.8.6 新特性：一鍵接入 AI 助手（`grg setup-ai`）+ 9 語言自動觸發 Skill
 
 只需下載單一 `grg` 原生執行檔，即可一鍵接入本機 **Claude Code、Cursor、OpenAI Codex 與 Antigravity / OpenClaw（`~/.agents`）**（17 個 Skill 檔案已內嵌於單一執行檔中，無需另下 ZIP）：
 - **9 語言自然語意自動觸發（`SKILL.md`）**：使用中文、English、日本語、한국어、Español、Français、Deutsch、Português 或 Русский 要求發版加固、防反編譯、混淆或清理 `.pdb`/`.map` 時自動觸發。
@@ -43,9 +43,9 @@
 ```
 
 <a id="deployment-profiles"></a>
-## v0.8.5 新特性：更新與補丁偵測 + 一鍵自動識別（`--profile auto`，預設）
+## v0.8.6 新特性：更新與補丁偵測 + 一鍵自動識別（`--profile auto`，預設）
 
-`v0.8.5` 在維持 100% 預設純離線與零遙測前提下，新增三層更新與補丁偵測能力：
+`v0.8.6` 在維持 100% 預設純離線與零遙測前提下，新增三層更新與補丁偵測能力：
 - **顯式觸發自檢更新（`grg update-check` + 網頁控制台「檢查更新」按鈕）**：啟動絕不靜默聯網，僅於手動呼叫時查詢 GitHub Releases API（5 秒逾時，支援 `HTTP_PROXY`/`HTTPS_PROXY`），回報 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE`。
 - **100% 離線構建補丁差異檢查（`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI 與本地離線 stdio MCP `grg_patch_check`）**：以 SHA-256 比對新補丁目錄與舊目錄或清單 JSON，回報增刪改檔案、位元組變化與 `re_seal_required`，並阻斷補丁中新混入的 `.pdb`/`.map`/`.env`/私鑰/高熵外洩。
 - **熱更新與補丁通道自動識別（內建於 `--profile auto`）**：辨識 `project.manifest`、`version.manifest`、`hot-update`、`Addressables` 遠端 catalog、`AssetBundle` 遠端網址、`PatchDownloader` 與 `SteamAutoUpdate`，標記 `update_channel_detected: true` 並建議 HTTPS + Ed25519 簽章驗證。
@@ -251,12 +251,12 @@ MCP 用戶端設定範例（建議直接指向**零 Python 單檔 `grg`**；亦�
 | 備份、交易、回滾、CLI / GUI | **Implemented · Tested**：合成專案、失敗復原、真實 Tk 回呼；真實 Unity 6 備份／還原／回滾實測通過 | 不保證硬體斷電、專案外相依性或跨主機還原 |
 | 本機雙語 MCP 伺服器（Go / Python 皆 14 工具） | **Implemented · Tested**：JSON-RPC 2.0 `jsonl` / `Content-Length`、全 14 工具（含 `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk`）、32 KiB 內嵌預算與 16 筆 LRU 工作階段分頁、`--lang bilingual/zh/en` 雙語描述、雙閘控拒寫與竄改檢出 | 不自動修改用戶端全域設定；不包含自動引擎建置或連網上傳 |
 | Godot 4.6.3 / 4.7.2 純程式保護（原生 `grg` + 相容 M1–M3） | **Implemented · Tested**：零 Python 單檔 `grg` 於真實 3D 遊戲（Godot 4.7.2）通過 GDMaim 0.4.0 混淆（177 符號重新命名）、外部固定版本號 Ed25519 簽驗與零 DLL 控制代碼鎖定 `grg godot launch` 及竄改拒驗；相容 Python M1–M3 保留 5398/5398 規則、AES-256 3D 範本編譯、原圖/`.ctex`/`.import` 排除與 57 KB C 啟動器 | **Not Verified**：冷快取首次啟動效能、實機加密 PCK 匯出（零 Python 通道）、非 Windows 實機遊戲執行；**殘餘風險**：控制代碼鎖可阻止修改／刪除／重新命名已簽章檔案，但不阻止執行期往使用者可寫目錄新增檔案（正式發布請安裝於一般使用者不可寫目錄） |
-| Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` 全鏈路 | **Implemented · Tested**：真實 Unity 6 (`6000.6.6f1`) **IL2CPP + Obfuz `4.0.0`** 實機建置通過 **`148/148` 玩法煙測（20,613 影格、18 張截圖）**，4/4 選定業務類別成功改名（metadata 僅 `+0.17%`、DLL 僅 `+0.21%`），並完成 `stage` 符號分離、`audit` / `unity-inspect` / `security-inspect` / `integrity` 三類竄改拒啟與 `rollback` | **誠實邊界**：保守白名單預設 `applyToNestedTypes="0"`，C# 編譯器產生的 Lambda 閉包巢狀型別（`<>c`/`<>c__DisplayClass*`）及其方法名稱仍留存於 `global-metadata.dat`；**Not Implemented**：metadata 加密、字串／控制流混淆 |
+| Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` 全鏈路 | **Implemented · Tested（區分兩批建置）**：(1) 較早 `staged-obfuz-il2cpp-v2` 成品通過 3 局 `1600x900` 實機玩法煙測（**`148/148` 項檢查、20,613 影格、18 張截圖**）；(2) 固定 `unity-build` 回執驗證退出 0（`66.7s`）、4/4 選定業務類別改名（實測 metadata `+0.17%`、DLL `+0.21%`）及 23/26 個執行檔與 `staged-obfuz-il2cpp-v2` 逐位元組一致（含相同主 `.exe`、`GameAssembly.dll` 與 `global-metadata.dat`），並完成 `stage` 符號分離、`audit` / `unity-inspect` / `security-inspect` / `integrity` 三類竄改拒啟與 `rollback` | **Not Verified**：固定 `unity-build` 回執本身的單獨自動化執行煙測維持 `NOT_VERIFIED`；**誠實邊界**：保守白名單預設 `applyToNestedTypes="0"`，C# 編譯器產生的 Lambda 閉包巢狀型別（`<>c`/`<>c__DisplayClass*`）及其方法名稱仍留存於 `global-metadata.dat`；**Not Implemented**：metadata 加密、字串／控制流混淆 |
 | Unreal Engine 5 (`5.x`) Pak / IoStore | **Implemented · Tested**：UE 5.6 靜態與設定規則（schema 2 策略、金鑰保留、無引擎 fail-closed、回滾、MCP 與 Skill 規格）皆通過自動化核驗 | **Not Verified**：真實 UE5 引擎打包、加密／簽章、資源載入、DLC 與修補檔（誠實開放社群 UE 開發者提供實機複驗回饋） |
 | A/B/C 資產分級 | **Implemented · Tested**：分類與成本建議 | **Not Implemented**：自動分塊、分級加密、載入器改寫 |
 | 完整性 / DRM 產物 | **Implemented · Tested**：SHA256、外部可信 pin、build-id、三類竄改拒啟與 PE 檢查 | **Not Implemented**：遊戲內自動整合；**Not Verified**：Steam Wrapper / 測試分支 |
 | 用戶端安全與發布衛生稽核（Anti-REA P0） | **Implemented · Tested**：高熵字面值（香農熵 `H >= 4.0` bits/char，絕不回顯密文）、通用發布目錄 `.map`/內嵌 `sourceMappingURL=data:`/`.env`/`.pdb`/`.dSYM`/`.git` 攔截與唯讀 `recon_exposure` 暴露摘要 | 僅為啟發式與靜態暴露統計，不打虛假 0–100 商業分數，也不證明伺服端安全或漏洞可達性 |
-| Cocos Creator (`3.8.8`) 原生唯讀掃描 + Skill | **Implemented · Tested**：真實 Cocos Creator `3.8.8` IDE 正／反打包對照實測（Debug 檢出 `13` 個 `.map` / `26.10 MB` / `895` 個可還原原始碼檔案 → Release 降為 `0`），原生支援 `<project>/build/<target>` 直接掃描、`script-backup`/內嵌 SourceMap/`settings.json` 阻斷與 MCP `grg_cocos_scan` | **Not Implemented**：本機自動化加密適配器；**Not Verified**：Android/iOS 原生 `.jsc` 實機執行 |
+| Cocos Creator (`3.8.8`) 原生唯讀掃描 + Skill | **Implemented · Tested**：真實 Cocos Creator `3.8.8` IDE 正／反打包對照實測（Debug 檢出 `13` 個 `.map` / `26.10 MiB` (`27,368,268 B`) / `895` 個可還原原始碼檔案 → Release 降為 `0`），原生支援 `<project>/build/<target>` 直接掃描、`script-backup`/內嵌 SourceMap/`settings.json` 阻斷與 MCP `grg_cocos_scan` | **Not Implemented**：本機自動化加密適配器；**Not Verified**：Android/iOS 原生 `.jsc` 實機執行 |
 | GameMaker (`2024.14.4.222`) 原生唯讀掃描 + Skill | **Implemented · Tested**：真實 GameMaker `2024.14.4.222` `.yyp` 專案掃描實測（寬容 JSON、GML 鉤子、`datafiles/` 攔截），搭配合成 `data.win` IFF VM/YYC 單元測試與 MCP `grg_gamemaker_scan` | **Not Implemented**：本機自動化加密適配器；**Not Verified**：實機 IDE 編譯 `data.win` / YYC 執行（需登入 GameMaker IDE 帳號） |
 
 進階操作須透過明確的 `advanced` 命令啟用，GUI 基礎適配不會預設執行它們。[P3 工作流](../../workflows/advanced-protection.md) · [第三方來源與授權](../../docs/P3-REVIEW.md) · [metadata 邊界](../../docs/P3-METADATA.md)

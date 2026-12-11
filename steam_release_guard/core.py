@@ -506,18 +506,21 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         add("BUILD_SYMBOLS", "fail" if symbols else "pass", "debug", "Debug symbols and Unity debug folders",
             "Use stage to create separate release and private-symbol copies; never delete the originals." if symbols else "No known debug-symbol files or Unity do-not-ship folders were found.", symbols)
         hygiene_items = []
-        sourcemap_count = 0
+        unique_hygiene_files: set[str] = set()
+        unique_sym_map_files: set[str] = {p.as_posix() for p in relative if private_symbol(p)}
         for full_fp, rel_p in zip(files, relative):
             rel_posix = rel_p.as_posix()
-            h_kind = hygiene.classify_build_hygiene(rel_posix, full_fp)
-            if h_kind:
-                recon_hygiene_leaks += 1
-                if h_kind in ("sourcemap", "inline_sourcemap"):
-                    sourcemap_count += 1
+            artifact, symbol = hygiene.build_hygiene_kinds(rel_posix, full_fp)
+            if artifact or symbol:
+                unique_hygiene_files.add(rel_posix)
+            if symbol:
+                unique_sym_map_files.add(rel_posix)
+            for h_kind in (artifact, symbol):
                 if h_kind in ("sourcemap", "inline_sourcemap", "private_key_file") or (
                     h_kind == "dotenv" and rel_p.name.lower() != ".env"
                 ) or (h_kind == "debug_symbol" and not private_symbol(rel_p)):
                     hygiene_items.append({"path": rel_posix, "kind": h_kind})
+        recon_hygiene_leaks = len(unique_hygiene_files)
         if hygiene_items:
             add("RELEASE_HYGIENE_LEAK", "fail", "hygiene", "Source maps, inline maps, or sensitive dev artifacts in release build",
                 "Remove leaked .map files, inline sourceMappingURL=data: maps, .env files, private keys, and extra debug artifacts from release output without deleting source backups.", hygiene_items)
@@ -535,7 +538,7 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         if any(p.suffix.lower() in {".utoc", ".ucas"} for p in relative):
             add("IOSTORE_ARTIFACT", "review", "assets", "IoStore containers detected",
                 "No IoStore encryption verification is performed. A Pak index setting does not attest these containers.")
-        recon_sym_map_leaks = len(symbols) + sourcemap_count
+        recon_sym_map_leaks = len(unique_sym_map_files)
         if project.engine == "unity":
             managed = [p.as_posix() for p in relative if p.suffix.lower() == ".dll" and any(x.lower() == "managed" for x in p.parts)]
             native = any(p.name.lower() == "gameassembly.dll" for p in relative)

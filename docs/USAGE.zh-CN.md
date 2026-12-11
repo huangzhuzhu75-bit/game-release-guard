@@ -1,8 +1,8 @@
-# 详细操作参考（v0.8.5）
+# 详细操作参考（v0.8.6）
 
 [中文首页](../README.zh-CN.md) · [English overview](../README.md) · [Discord 社区](https://discord.gg/u9CmGFhzvc)
 
-以下保留 `v0.8.5` 完整操作边界与命令参考，覆盖零 Python 单文件原生版 `grg`（CLI、离线网页控制台 `grg ui`、14 工具本地离线 stdio MCP 与一键接入 AI）及兼容 Python 3.10+ 工具链（`python -m steam_release_guard`）；首页提供更短的安装入口。
+以下保留 `v0.8.6` 完整操作边界与命令参考，覆盖零 Python 单文件原生版 `grg`（CLI、离线网页控制台 `grg ui`、14 工具本地离线 stdio MCP 与一键接入 AI）及兼容 Python 3.10+ 工具链（`python -m steam_release_guard`）；首页提供更短的安装入口。
 
 ## 一键接入 AI 助手（`grg setup-ai`）与 9 语种自动触发
 
@@ -28,7 +28,7 @@
 
 ## 一键自动识别单机/联机模式（`--profile auto`）与 3 档离线 WebUI 切换
 
-`v0.8.5` 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg ui` 顶栏 3 档切换：**自动识别** / **单机纯本地** / **联机 / 含服务端**）与 14 工具本地离线 stdio MCP 全链路默认启用 **`--profile auto` 一键自动识别**（别名 `--mode`），同时随时支持手动切换覆盖：
+`v0.8.6` 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg ui` 顶栏 3 档切换：**自动识别** / **单机纯本地** / **联机 / 含服务端**）与 14 工具本地离线 stdio MCP 全链路默认启用 **`--profile auto` 一键自动识别**（别名 `--mode`），同时随时支持手动切换覆盖：
 
 | 模式 | CLI 参数（别名 `--mode`） | 判定方式 | 检查项与边界重点 |
 | --- | --- | --- | --- |
@@ -58,8 +58,8 @@ python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-
 
 工具严格坚持 **默认 100% 离线、零遥测、零偷跑联网**，并提供三层更新与补丁检测能力：
 
-1. **按需工具更新检查（`grg update-check`）**：启动 CLI、网页控制台或本地离线 stdio MCP 时绝不自动联网。仅当用户主动运行 `update-check` 或在 `grg ui` 顶栏主动点击 **「检查更新」** 按钮（点击前始终处于 `v0.8.5 · 离线` 状态）时，才查询 GitHub Releases API（5 秒超时，遵循 `HTTP_PROXY`/`HTTPS_PROXY`，支持 `--api-url` 本地测试覆盖），返回结构化 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` 与 `sha256sums_url`，绝不自动下载或静默替换本机可执行文件。
-2. **100% 离线补丁增量对比（`grg patch-check` + 第 14 个本地离线 stdio MCP 工具 `grg_patch_check`）**：按 SHA-256 将新补丁构建目录与上一版构建目录或封包/暂存/完整性清单 JSON 逐文件比对，精准输出新增/修改/删除文件清单、字节增量、`patch_detected` 与 `re_seal_required`，并直接阻断补丁中新混入的 `.pdb`、`.map`、`.env`、私钥文件或高熵字面量泄露（存在阻断项时退出码为 `2`）。该能力同时作为第 14 个工具 `grg_patch_check` 暴露给 **本地离线 stdio MCP**（共 12 个纯离线只读工具 + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具，响应超过 32 KiB 自动通过 `grg_read_chunk` 会话分页；MCP 全程 100% 离线，仅通过本机 stdio 通信，绝非远程服务）。
+1. **按需工具更新检查（`grg update-check`）**：启动 CLI、网页控制台或本地离线 stdio MCP 时绝不自动联网。仅当用户主动运行 `update-check` 或在 `grg ui` 顶栏主动点击 **「检查更新」** 按钮（点击前始终处于 `v0.8.6 · 离线` 状态）时，才查询 GitHub Releases API（5 秒超时，遵循 `HTTP_PROXY`/`HTTPS_PROXY`，支持 `--api-url` 本地测试覆盖），返回结构化 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` 与 `sha256sums_url`，绝不自动下载或静默替换本机可执行文件。
+2. **100% 离线补丁增量对比（`grg patch-check` + 第 14 个本地离线 stdio MCP 工具 `grg_patch_check`）**：按 SHA-256 将新补丁构建目录与上一版构建目录或封包/暂存/完整性清单 JSON 逐文件比对，精准输出新增/修改/删除文件清单、字节增量、`patch_detected` 与 `re_seal_required`，并直接阻断补丁中新混入的 `.pdb`、`.map`、`.env`、私钥文件或高熵字面量泄露（存在阻断项时退出码为 `2`）。该能力同时作为第 14 个工具 `grg_patch_check` 暴露给 **本地离线 stdio MCP**（共 12 个纯离线只读工具 + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具；按完整序列化 JSON-RPC JSONL 响应行严格执行 32 KiB 预算，大错误/差异保留 `isError: true` 并自动通过 `grg_read_chunk` 严格 UTF-8 分页；MCP 全程 100% 离线，仅通过本机 stdio 通信，绝非远程服务）。
 3. **游戏热更与补丁通道自动识别（集成于 `--profile auto`）**：自动检测真实游戏热更/补丁信号（`project.manifest`、`version.manifest`、`hot-update`、`Addressables` 远程 catalog URL、`AssetBundle` 远程 URL、`PatchDownloader`、`SteamAutoUpdate` 与第三方更新器），输出 `update_channel_detected: true` 与匹配信号，并提示使用 HTTPS + Ed25519 补丁签名校验，防止单机或联机游戏的 DLC / 热更包被篡改劫持。
 
 ```shell

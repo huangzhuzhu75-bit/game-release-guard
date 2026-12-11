@@ -106,3 +106,59 @@ func TestCocosScanProjectAndBuildAudits(t *testing.T) {
 		t.Fatalf("expected non-Cocos node package to be rejected")
 	}
 }
+
+func TestCocosSingleClassControlsAndSixFileMixedHygieneParity(t *testing.T) {
+	tmp := t.TempDir()
+	proj := filepath.Join(tmp, "cocos_proj")
+	_ = os.MkdirAll(filepath.Join(proj, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(proj, "package.json"), []byte(`{"name":"parity","version":"1.0.0","creator":{"version":"3.8.8"}}`), 0o644)
+	_ = os.WriteFile(filepath.Join(proj, "assets", "boot.ts"), []byte("export const ok = 1;\n"), 0o644)
+
+	type tc struct {
+		name      string
+		rel       string
+		content   string
+		wantRisk  int
+		wantSymMp int
+	}
+	controls := []tc{
+		{"pdb", "game.pdb", "PDB", 1, 1},
+		{"dsym", "Game.app.dSYM/Contents/Resources/DWARF/Game", "DSYM", 1, 1},
+		{"inline_map", "bundle.js", "console.log(1);\n//# sourceMappingURL=data:application/json;base64,e30=\n", 1, 1},
+		{"external_map", "bundle.js.map", "{}", 1, 1},
+		{"dotenv", ".env", "KEY=123\n", 1, 0},
+		{"private_key", "signing.pem", "PEM", 1, 0},
+		{"git", ".git/config", "[core]\n", 1, 0},
+	}
+	for _, c := range controls {
+		bdir := filepath.Join(tmp, "ctrl_"+c.name)
+		full := filepath.Join(bdir, filepath.FromSlash(c.rel))
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		_ = os.WriteFile(full, []byte(c.content), 0o644)
+		res, err := Scan(proj, bdir)
+		if err != nil {
+			t.Fatalf("control %s failed: %v", c.name, err)
+		}
+		recon := res["recon_exposure"].(map[string]any)
+		if recon["hygiene_leaks"].(int) != c.wantRisk || recon["symbol_and_sourcemap_leaks"].(int) != c.wantSymMp {
+			t.Fatalf("control %s: got hygiene=%d sym=%d, want %d/%d",
+				c.name, recon["hygiene_leaks"].(int), recon["symbol_and_sourcemap_leaks"].(int), c.wantRisk, c.wantSymMp)
+		}
+	}
+
+	// Mixed 6-file fixture (4 symbol/sourcemap + 2 non-symbol hygiene) -> 6 / 4
+	mixed := filepath.Join(tmp, "mixed_6")
+	for _, c := range controls[:6] {
+		full := filepath.Join(mixed, filepath.FromSlash(c.rel))
+		_ = os.MkdirAll(filepath.Dir(full), 0o755)
+		_ = os.WriteFile(full, []byte(c.content), 0o644)
+	}
+	resMix, err := Scan(proj, mixed)
+	if err != nil {
+		t.Fatalf("mixed scan failed: %v", err)
+	}
+	reconMix := resMix["recon_exposure"].(map[string]any)
+	if reconMix["hygiene_leaks"].(int) != 6 || reconMix["symbol_and_sourcemap_leaks"].(int) != 4 {
+		t.Fatalf("Cocos mixed 6-file: got %d/%d, want 6/4", reconMix["hygiene_leaks"].(int), reconMix["symbol_and_sourcemap_leaks"].(int))
+	}
+}

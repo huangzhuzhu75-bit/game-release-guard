@@ -146,8 +146,8 @@ func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
 	mockAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": "v0.8.6",
-			"html_url": "https://github.com/huangzhuzhu75-bit/game-release-guard/releases/tag/v0.8.6",
+			"tag_name": "v0.9.0",
+			"html_url": "https://github.com/huangzhuzhu75-bit/game-release-guard/releases/tag/v0.9.0",
 			"assets":   []any{},
 		})
 	}))

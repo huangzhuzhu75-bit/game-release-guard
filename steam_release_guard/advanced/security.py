@@ -9,7 +9,11 @@ from .common import finding, result
 
 SKIP = {".git", c.STATE, "Library", "Temp", "Logs", "obj", "Obj", "Intermediate", "Saved",
         "Binaries", "node_modules", "Builds", "build", "dist", "__pycache__"}
-TEXT = {".cs", ".cpp", ".cc", ".c", ".h", ".hpp", ".ini", ".json", ".yaml", ".yml", ".config", ".env", ".lua", ".js", ".ts"}
+TEXT = {
+    ".c", ".cc", ".cfg", ".cjs", ".config", ".cpp", ".cs", ".env", ".gd", ".gdshader",
+    ".gml", ".h", ".hpp", ".ini", ".js", ".json", ".jsx", ".lua", ".mjs", ".py",
+    ".shader", ".toml", ".ts", ".tsx", ".txt", ".xml", ".yaml", ".yml",
+}
 ECONOMY = r"(?:coins?|currency|wallet|balance|inventory|rewards?|trade|winner|score|rank|loot|damage)"
 RULES = [
     ("HARDCODED_SECRET", re.compile(r'''(?i)\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']'''),
