@@ -77,6 +77,8 @@ def _load_manifest_baseline(manifest_path: Path) -> tuple[dict[str, tuple[int, s
         raw_sz = item.get("bytes", item.get("size", 0))
         if not isinstance(raw_sz, int) or isinstance(raw_sz, bool) or raw_sz < 0:
             raise GuardError(f"Invalid bytes value in baseline manifest: {rel}")
+        if rel in inv:
+            raise GuardError("Duplicate release path in baseline manifest.")
         inv[rel] = (raw_sz, sha)
         total_bytes += raw_sz
     return inv, total_bytes, is_stage

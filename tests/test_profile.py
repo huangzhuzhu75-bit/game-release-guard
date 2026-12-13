@@ -6,6 +6,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from steam_release_guard import cli, core, engines_scan, profile
@@ -13,6 +14,22 @@ from steam_release_guard.operations import GuardError
 
 
 class DeploymentProfileTests(unittest.TestCase):
+    def test_unreadable_profile_input_requires_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "client.json"
+            config.write_text('{"service":"http://api.match.example.invalid/demo"}', encoding="utf-8")
+            scans = (profile.detect_multiplayer_signals, profile.detect_update_channel_signals)
+            with mock.patch.object(Path, "open", side_effect=PermissionError("private OS detail")):
+                for scan in scans:
+                    with self.subTest(scan=scan.__name__):
+                        with self.assertRaises(GuardError) as caught:
+                            scan(root, [root])
+                        self.assertNotIn("private OS detail", str(caught.exception))
+                with self.assertRaises(GuardError):
+                    profile.scan_profile_findings("online", root, [], root)
+            self.assertTrue(profile.detect_multiplayer_signals(root, [root]))
+
     def test_parser_aliases_and_invalid_rejection(self):
         for val in ("", None, "auto", "AUTO", "detect", "auto-detect"):
             self.assertEqual(profile.parse_deployment_profile(val), profile.DeploymentProfile.AUTO)

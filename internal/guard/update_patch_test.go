@@ -96,6 +96,24 @@ func TestUpdateCheckSemverAndHTTPStates(t *testing.T) {
 	}
 }
 
+func TestDuplicateReleasePathIsNotAValidBaseline(t *testing.T) {
+	target := t.TempDir()
+	baseline := filepath.Join(t.TempDir(), "before.json")
+	data, err := json.Marshal(map[string]any{"files": []map[string]any{
+		{"path": "demo.json", "bytes": 49, "sha256": strings.Repeat("0", 64)},
+		{"path": "demo.json", "bytes": 49, "sha256": strings.Repeat("1", 64)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(baseline, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guard.PatchCheck(target, baseline); err == nil {
+		t.Fatal("accepted duplicate release path")
+	}
+}
+
 func TestPatchCheckDirectoryManifestAndLeakRegressions(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))

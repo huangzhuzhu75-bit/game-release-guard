@@ -167,6 +167,9 @@ func loadManifestBaselineInventory(manifestPath string) (map[string]fileRecord, 
 			}
 			sz = n
 		}
+		if _, exists := inv[rel]; exists {
+			return nil, 0, false, NewError("Duplicate release path in baseline manifest.")
+		}
 		inv[rel] = fileRecord{rel: rel, bytes: sz, sha256: sha}
 		totalBytes += sz
 	}

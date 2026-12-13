@@ -89,6 +89,18 @@ class UpdateAndPatchDetectionTests(unittest.TestCase):
             srv_err.shutdown()
             srv_err.server_close()
 
+    def test_duplicate_release_path_is_not_a_valid_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "build"
+            target.mkdir()
+            baseline = root / "before.json"
+            first = {"path": "demo.json", "bytes": 49, "sha256": "0" * 64}
+            second = {**first, "sha256": "1" * 64}
+            baseline.write_text(json.dumps({"files": [first, second]}), encoding="utf-8")
+            with self.assertRaises(core.GuardError):
+                patch_check.patch_check(target, baseline)
+
     def test_patch_check_directory_manifest_and_leak_regression(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

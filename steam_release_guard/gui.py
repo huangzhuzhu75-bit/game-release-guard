@@ -221,6 +221,7 @@ class App:
             if build:
                 audit(project, build, operation=self.operation)  # Reject invalid artifact input before mutation.
             description = []
+            manifest = None
             if operation == "apply":
                 manifest = apply(project, encrypt, operation=self.operation, expected_plan=preview, backup_dir=backup_dir)
                 description.append(f"适配已写入，恢复记录：{manifest}" if manifest else "适配已存在，无需重复修改。")
@@ -228,7 +229,12 @@ class App:
                     full = json.loads(manifest.read_text(encoding="utf-8"))["full_backup"]
                     description.append(f"完整工程备份已核验：{full['backup_path']}")
             self.operation.step("检查工程和发布包", cancellable=operation != "apply")
-            report = audit(project, build, operation=self.operation if operation == "audit" else None)
+            try:
+                report = audit(project, build, operation=self.operation if operation == "audit" else None)
+            except (GuardError, OSError) as error:
+                if manifest is None:
+                    raise
+                raise GuardError("\n".join([*description, "检查未完成。" + safe_error(error)])) from None
             self.operation.step("保存检查报告", cancellable=False)
             path = save_report(report, project.root / STATE / "reports" / datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
             for finding in report["findings"]:

@@ -1,12 +1,12 @@
 """Typed deployment profile domain model: one-click auto-detect (default) + offline/online override."""
 from __future__ import annotations
 
-import os
+import stat
 import re
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from . import hygiene
 from .operations import GuardError
@@ -273,6 +273,57 @@ def _is_profile_scan_file(path: Path) -> bool:
     return hygiene.is_env_leak_name(base) or base in ("androidmanifest.xml", "project.godot")
 
 
+def _profile_inputs(
+    project_root: Path, source_roots: list[Path], build_dir: Path | None, skip_dirs: set[str] | None,
+) -> Iterator[tuple[str, str, str | None]]:
+    """Yield scope, relative name and selected text. Name-only rules also see skipped content."""
+    from .core import linked, local_path, walk_files
+
+    roots = [("project", project_root, root, skip_dirs) for root in source_roots]
+    if build_dir is not None:
+        roots.append(("build", build_dir, build_dir, None))
+    for scope, base, root, excluded in roots:
+        location = scope
+        try:
+            if root != base and root.is_relative_to(base):
+                local_path(base, root.relative_to(base).as_posix())
+            elif linked(root):
+                raise GuardError("Inspection incomplete: linked profile input.")
+            try:
+                mode = root.stat().st_mode
+            except FileNotFoundError:
+                if scope == "project":  # Some engine source roots are optional.
+                    continue
+                raise
+            if stat.S_ISDIR(mode):
+                files = walk_files(root, excluded)
+            elif scope == "project" and stat.S_ISREG(mode):
+                files = (root,)
+            else:
+                raise GuardError("Inspection incomplete: unsupported profile input.")
+            for fp in files:
+                try:
+                    rel = fp.relative_to(base).as_posix()
+                except ValueError:
+                    rel = fp.name
+                text = None
+                if _is_profile_scan_file(fp):
+                    location = f"{scope} file {rel!r}"
+                    # walk_files checks every entry. Recheck before inspecting its contents.
+                    if linked(fp):
+                        raise GuardError("Inspection incomplete: linked profile input.")
+                    info = fp.stat()
+                    if not stat.S_ISREG(info.st_mode):
+                        raise GuardError("Inspection incomplete: expected a regular file.")
+                    if info.st_size <= 2_000_000:
+                        text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
+                location = scope
+                yield scope, rel, text
+        except OSError:
+            raise GuardError(f"Inspection incomplete: cannot read {location}. "
+                             "Close the editor or check file access, then retry.") from None
+
+
 def detect_multiplayer_signals(
     project_root: Path,
     source_roots: list[Path],
@@ -280,7 +331,6 @@ def detect_multiplayer_signals(
     skip_dirs: set[str] | None = None,
 ) -> list[str]:
     """Read-only fast scan for multiplayer SDKs and non-localhost server endpoints."""
-    excluded = {d.casefold() for d in (skip_dirs or set())}
     seen: set[str] = set()
     signals: list[str] = []
 
@@ -290,20 +340,9 @@ def detect_multiplayer_signals(
             seen.add(entry)
             signals.append(entry)
 
-    def scan_file(base_root: Path, fp: Path) -> None:
-        if fp.is_symlink() or not _is_profile_scan_file(fp):
-            return
-        try:
-            st = fp.stat()
-            if st.st_size > 2_000_000:
-                return
-            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
-        except OSError:
-            return
-        try:
-            rel = fp.relative_to(base_root).as_posix()
-        except ValueError:
-            rel = fp.name
+    for _, rel, text in _profile_inputs(project_root, source_roots, build_dir, skip_dirs):
+        if text is None:
+            continue
         for line in text.splitlines():
             for label, pattern in _MULTIPLAYER_SIGNAL_RULES:
                 if pattern.search(line):
@@ -321,24 +360,6 @@ def detect_multiplayer_signals(
                 elif _RE_ENDPOINT_HOST_HINT.search(host) or _RE_ENDPOINT_PATH_HINT.search(path_part):
                     record(rel, f"endpoint https://{host}")
 
-    def scan_tree(base_root: Path, roots: list[Path], excl: set[str]) -> None:
-        for root in roots:
-            if not root.exists():
-                continue
-            if root.is_file():
-                scan_file(base_root, root)
-                continue
-            if not root.is_dir():
-                continue
-            for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
-                for fn in sorted(filenames):
-                    scan_file(base_root, Path(dirpath) / fn)
-
-    scan_tree(project_root, source_roots, excluded)
-    if build_dir is not None and build_dir.is_dir():
-        scan_tree(build_dir, [build_dir], set())
-
     signals.sort()
     return signals[:MAX_DETECTED_SIGNALS]
 
@@ -350,7 +371,6 @@ def detect_update_channel_signals(
     skip_dirs: set[str] | None = None,
 ) -> tuple[bool, str, list[str], str]:
     """Read-only fast scan for game patch / hot-update channels and SteamAutoUpdate."""
-    excluded = {d.casefold() for d in (skip_dirs or set())}
     seen: set[str] = set()
     signals: list[str] = []
     has_third_party = False
@@ -373,29 +393,16 @@ def detect_update_channel_signals(
                 return True
         return False
 
-    def scan_file(base_root: Path, fp: Path) -> None:
-        if fp.is_symlink():
-            return
-        try:
-            rel = fp.relative_to(base_root).as_posix()
-        except ValueError:
-            rel = fp.name
-        base_lower = fp.name.lower()
+    for _, rel, text in _profile_inputs(project_root, source_roots, build_dir, skip_dirs):
+        base_lower = rel.rsplit("/", 1)[-1].lower()
         if base_lower == "project.manifest":
             record(rel, "project.manifest (hot-update manifest)", True)
         elif base_lower == "version.manifest":
             record(rel, "version.manifest (hot-update version manifest)", True)
         elif _RE_CATALOG_FILENAME.fullmatch(base_lower):
             record(rel, "Addressables remote catalog artifact", True)
-        if not _is_profile_scan_file(fp):
-            return
-        try:
-            st = fp.stat()
-            if st.st_size > 2_000_000:
-                return
-            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
-        except OSError:
-            return
+        if text is None:
+            continue
         file_has_addr = False
         file_has_ab = False
         file_has_remote = False
@@ -423,24 +430,6 @@ def detect_update_channel_signals(
             record(rel, "Addressables remote catalog", True)
         if file_has_ab and file_has_remote:
             record(rel, "AssetBundle remote URL", True)
-
-    def scan_tree(base_root: Path, roots: list[Path], excl: set[str]) -> None:
-        for root in roots:
-            if not root.exists():
-                continue
-            if root.is_file():
-                scan_file(base_root, root)
-                continue
-            if not root.is_dir():
-                continue
-            for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
-                for fn in sorted(filenames):
-                    scan_file(base_root, Path(dirpath) / fn)
-
-    scan_tree(project_root, source_roots, excluded)
-    if build_dir is not None and build_dir.is_dir():
-        scan_tree(build_dir, [build_dir], set())
 
     signals.sort()
     signals = signals[:MAX_DETECTED_SIGNALS]
@@ -533,21 +522,14 @@ def scan_profile_findings(
     norm = parse_deployment_profile(profile)
     if norm == DeploymentProfile.AUTO:
         norm = resolve_effective_profile(norm, project_root, source_roots, build_dir, skip_dirs).active
-    excluded = {d.casefold() for d in (skip_dirs or set())}
 
     dev_endpoints: list[dict[str, Any]] = []
     cleartext_hits: list[dict[str, Any]] = []
     insecure_tls_hits: list[dict[str, Any]] = []
     authority_hits: list[dict[str, Any]] = []
 
-    def scan_file(base_root: Path, scope_label: str, fp: Path) -> None:
-        if fp.is_symlink():
-            return
-        try:
-            rel = fp.relative_to(base_root).as_posix()
-        except ValueError:
-            rel = fp.name
-        base_lower = fp.name.lower()
+    for scope_label, rel, text in _profile_inputs(project_root, source_roots, build_dir, skip_dirs):
+        base_lower = rel.rsplit("/", 1)[-1].lower()
         if norm == DeploymentProfile.ONLINE and hygiene.is_env_leak_name(base_lower):
             authority_hits.append({
                 "scope": scope_label,
@@ -555,15 +537,8 @@ def scan_profile_findings(
                 "line": 0,
                 "rule": "server-env-file-in-client",
             })
-        if not _is_profile_scan_file(fp):
-            return
-        try:
-            st = fp.stat()
-            if st.st_size > 2_000_000:
-                return
-            text = _profile_scan_text(fp, fp.read_text(encoding="utf-8-sig", errors="replace"))
-        except OSError:
-            return
+        if text is None:
+            continue
         for ln, line in enumerate(text.splitlines(), 1):
             if norm == DeploymentProfile.OFFLINE:
                 if _RE_OFFLINE_DEV_ENDPOINT.search(line):
@@ -599,24 +574,6 @@ def scan_profile_findings(
                     "line": ln,
                     "rule": "client-embedded-admin-or-service-credential",
                 })
-
-    def scan_tree(base_root: Path, scope_label: str, roots: list[Path], excl: set[str]) -> None:
-        for root in roots:
-            if not root.exists():
-                continue
-            if root.is_file():
-                scan_file(base_root, scope_label, root)
-                continue
-            if not root.is_dir():
-                continue
-            for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if d.casefold() not in excl)
-                for fn in sorted(filenames):
-                    scan_file(base_root, scope_label, Path(dirpath) / fn)
-
-    scan_tree(project_root, "project", source_roots, excluded)
-    if build_dir is not None and build_dir.is_dir():
-        scan_tree(build_dir, "build", [build_dir], set())
 
     for bucket in (dev_endpoints, cleartext_hits, insecure_tls_hits, authority_hits):
         bucket.sort(key=lambda item: (item["file"], item["line"]))

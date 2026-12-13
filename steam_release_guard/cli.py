@@ -90,6 +90,7 @@ def main(argv=None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     json_mode = "--json" in raw
     command = None
+    backup = None
 
     def emit(status, result=None, error=None, code=0):
         if json_mode:
@@ -204,7 +205,6 @@ def main(argv=None) -> int:
         validate_report_directory(report_dir)
         if args.build:
             audit(project, args.build, operation=op, profile=dep_prof)  # Validate before any mutation, including consent prompts.
-        backup = None
         changes = None
         full_preview = None
         if command == "apply":
@@ -232,7 +232,10 @@ def main(argv=None) -> int:
     except (KeyboardInterrupt, Cancelled) as error:
         return emit("CANCELLED", error=safe_error(error) if isinstance(error, Cancelled) else "Cancelled before completion; inspect recovery records.", code=130)
     except Exception as error:
-        return emit("ERROR", error=safe_error(error), code=1)
+        message = safe_error(error)
+        if backup is not None:
+            message = f"Changes already applied. Recovery journal: {backup}. {message}"
+        return emit("ERROR", error=message, code=1)
 
 
 if __name__ == "__main__":

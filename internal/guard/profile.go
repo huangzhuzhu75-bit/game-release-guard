@@ -319,6 +319,75 @@ func isProfileScanFile(fp string) bool {
 	return IsEnvLeakName(base) || base == "androidmanifest.xml" || base == "project.godot"
 }
 
+// walkProfileInputs keeps filename-only checks even when the file body is out of scope.
+func walkProfileInputs(projectRoot string, sourceRoots []string, buildDir string, skipDirs map[string]bool, visit func(scope, rel string, lines []string)) error {
+	scan := func(scope, base, root string, skip map[string]bool) error {
+		incomplete := func(rel string) error {
+			return NewError(fmt.Sprintf("Inspection incomplete: cannot read %s %q. Close the editor or check file access, then retry.", scope, filepath.ToSlash(rel)))
+		}
+		if err := RejectLinkedChain(root); err != nil {
+			return NewError("Inspection incomplete: linked profile input.")
+		}
+		info, err := os.Stat(root)
+		if os.IsNotExist(err) && scope == "project" {
+			return nil // Some engine source roots are optional.
+		}
+		if err != nil {
+			return incomplete(filepath.Base(root))
+		}
+		files := []string{root}
+		if info.IsDir() {
+			files, err = WalkFiles(root, skip)
+			if err != nil {
+				return err
+			}
+		} else if scope != "project" || !info.Mode().IsRegular() {
+			return NewError("Inspection incomplete: unsupported profile input.")
+		}
+		for _, fp := range files {
+			if IsLinked(fp) {
+				return NewError("Inspection incomplete: linked profile input.")
+			}
+			rel, err := filepath.Rel(base, fp)
+			if err != nil {
+				rel = filepath.Base(fp)
+			}
+			var lines []string
+			if isProfileScanFile(fp) {
+				st, err := os.Stat(fp)
+				if err != nil || !st.Mode().IsRegular() {
+					return incomplete(rel)
+				}
+				if st.Size() <= 2_000_000 {
+					raw, err := os.ReadFile(fp)
+					if err != nil {
+						return incomplete(rel)
+					}
+					text, _ := DecodeConfig(raw)
+					lines = strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
+				}
+			}
+			visit(scope, filepath.ToSlash(rel), lines)
+		}
+		return nil
+	}
+	for _, root := range sourceRoots {
+		if strings.TrimSpace(root) != "" {
+			if err := scan("project", projectRoot, root, skipDirs); err != nil {
+				return err
+			}
+		}
+	}
+	if strings.TrimSpace(buildDir) == "" {
+		return nil
+	}
+	absBuild, err := SafePath(buildDir)
+	if err != nil {
+		return NewError("Inspection incomplete: invalid build path.")
+	}
+	return scan("build", absBuild, absBuild, nil)
+}
+
 // DetectMultiplayerSignals scans source roots (files or directories) and optional buildDir
 // read-only for concrete multiplayer SDK or non-localhost server endpoint signals.
 // Returns up to MaxDetectedSignals concise "file: signal" entries without echoing secrets.
@@ -335,28 +404,7 @@ func DetectMultiplayerSignals(projectRoot string, sourceRoots []string, buildDir
 		signals = append(signals, entry)
 	}
 
-	scanFile := func(baseRoot, fp string) {
-		if !isProfileScanFile(fp) {
-			return
-		}
-		if IsLinked(fp) {
-			return
-		}
-		st, err := os.Stat(fp)
-		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
-			return
-		}
-		raw, err := os.ReadFile(fp)
-		if err != nil {
-			return
-		}
-		rel, err := filepath.Rel(baseRoot, fp)
-		if err != nil {
-			rel = filepath.Base(fp)
-		}
-		rel = filepath.ToSlash(rel)
-		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
+	scanFile := func(_, rel string, lines []string) {
 		for _, line := range lines {
 			for _, rule := range multiplayerSignalRules {
 				if rule.re.MatchString(line) {
@@ -385,41 +433,8 @@ func DetectMultiplayerSignals(projectRoot string, sourceRoots []string, buildDir
 		}
 	}
 
-	scanTree := func(baseRoot string, roots []string, skip map[string]bool) error {
-		for _, r := range roots {
-			if strings.TrimSpace(r) == "" {
-				continue
-			}
-			fi, err := os.Stat(r)
-			if err != nil {
-				continue
-			}
-			if !fi.IsDir() {
-				scanFile(baseRoot, r)
-				continue
-			}
-			files, err := WalkFiles(r, skip)
-			if err != nil {
-				return err
-			}
-			for _, fp := range files {
-				scanFile(baseRoot, fp)
-			}
-		}
-		return nil
-	}
-
-	if err := scanTree(projectRoot, sourceRoots, skipDirs); err != nil {
+	if err := walkProfileInputs(projectRoot, sourceRoots, buildDir, skipDirs, scanFile); err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(buildDir) != "" {
-		if absBuild, err := AbsolutePath(buildDir); err == nil {
-			if fi, statErr := os.Stat(absBuild); statErr == nil && fi.IsDir() {
-				if err := scanTree(absBuild, []string{absBuild}, nil); err != nil {
-					return nil, err
-				}
-			}
-		}
 	}
 
 	sort.Strings(signals)
@@ -464,15 +479,7 @@ func DetectUpdateChannelSignals(projectRoot string, sourceRoots []string, buildD
 		return false
 	}
 
-	scanFile := func(baseRoot, fp string) {
-		if IsLinked(fp) {
-			return
-		}
-		rel, err := filepath.Rel(baseRoot, fp)
-		if err != nil {
-			rel = filepath.Base(fp)
-		}
-		rel = filepath.ToSlash(rel)
+	scanFile := func(_, rel string, lines []string) {
 		baseLower := strings.ToLower(filepath.Base(rel))
 		switch {
 		case baseLower == "project.manifest":
@@ -482,19 +489,6 @@ func DetectUpdateChannelSignals(projectRoot string, sourceRoots []string, buildD
 		case reCatalogFileName.MatchString(baseLower):
 			record(rel, "Addressables remote catalog artifact", true)
 		}
-		if !isProfileScanFile(fp) {
-			return
-		}
-		st, err := os.Stat(fp)
-		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
-			return
-		}
-		raw, err := os.ReadFile(fp)
-		if err != nil {
-			return
-		}
-		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
 		fileHasAddressables := false
 		fileHasAssetBundle := false
 		fileHasRemoteURL := false
@@ -540,41 +534,8 @@ func DetectUpdateChannelSignals(projectRoot string, sourceRoots []string, buildD
 		}
 	}
 
-	scanTree := func(baseRoot string, roots []string, skip map[string]bool) error {
-		for _, r := range roots {
-			if strings.TrimSpace(r) == "" {
-				continue
-			}
-			fi, err := os.Stat(r)
-			if err != nil {
-				continue
-			}
-			if !fi.IsDir() {
-				scanFile(baseRoot, r)
-				continue
-			}
-			files, err := WalkFiles(r, skip)
-			if err != nil {
-				return err
-			}
-			for _, fp := range files {
-				scanFile(baseRoot, fp)
-			}
-		}
-		return nil
-	}
-
-	if err := scanTree(projectRoot, sourceRoots, skipDirs); err != nil {
+	if err := walkProfileInputs(projectRoot, sourceRoots, buildDir, skipDirs, scanFile); err != nil {
 		return false, "none", []string{}, "", err
-	}
-	if strings.TrimSpace(buildDir) != "" {
-		if absBuild, err := AbsolutePath(buildDir); err == nil {
-			if fi, statErr := os.Stat(absBuild); statErr == nil && fi.IsDir() {
-				if err := scanTree(absBuild, []string{absBuild}, nil); err != nil {
-					return false, "none", []string{}, "", err
-				}
-			}
-		}
 	}
 
 	sort.Strings(signals)
@@ -693,9 +654,7 @@ func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRo
 	var insecureTLSHits []map[string]any
 	var authorityHits []map[string]any
 
-	scanFile := func(baseRoot, scopeLabel, fp string) {
-		rel, _ := filepath.Rel(baseRoot, fp)
-		rel = filepath.ToSlash(rel)
+	scanFile := func(scopeLabel, rel string, lines []string) {
 		baseLower := strings.ToLower(filepath.Base(rel))
 		if profile == ProfileOnline && IsEnvLeakName(baseLower) {
 			authorityHits = append(authorityHits, map[string]any{
@@ -705,19 +664,6 @@ func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRo
 				"rule":  "server-env-file-in-client",
 			})
 		}
-		if !isProfileScanFile(fp) {
-			return
-		}
-		st, err := os.Stat(fp)
-		if err != nil || !st.Mode().IsRegular() || st.Size() > 2_000_000 {
-			return
-		}
-		raw, err := os.ReadFile(fp)
-		if err != nil {
-			return
-		}
-		text, _ := DecodeConfig(raw)
-		lines := strings.Split(strings.ReplaceAll(profileScanText(fp, text), "\r\n", "\n"), "\n")
 		for idx, line := range lines {
 			ln := idx + 1
 			if profile == ProfileOffline {
@@ -763,41 +709,8 @@ func ScanProfileFindings(profile DeploymentProfile, projectRoot string, sourceRo
 		}
 	}
 
-	scanTree := func(baseRoot, scopeLabel string, roots []string, skip map[string]bool) error {
-		for _, r := range roots {
-			if strings.TrimSpace(r) == "" {
-				continue
-			}
-			fi, err := os.Stat(r)
-			if err != nil {
-				continue
-			}
-			if !fi.IsDir() {
-				scanFile(baseRoot, scopeLabel, r)
-				continue
-			}
-			files, err := WalkFiles(r, skip)
-			if err != nil {
-				return err
-			}
-			for _, fp := range files {
-				scanFile(baseRoot, scopeLabel, fp)
-			}
-		}
-		return nil
-	}
-
-	if err := scanTree(projectRoot, "project", sourceRoots, skipDirs); err != nil {
+	if err := walkProfileInputs(projectRoot, sourceRoots, buildDir, skipDirs, scanFile); err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(buildDir) != "" {
-		if absBuild, err := AbsolutePath(buildDir); err == nil {
-			if fi, statErr := os.Stat(absBuild); statErr == nil && fi.IsDir() {
-				if err := scanTree(absBuild, "build", []string{absBuild}, nil); err != nil {
-					return nil, err
-				}
-			}
-		}
 	}
 
 	sortEvidence := func(items []map[string]any) {
