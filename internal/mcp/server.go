@@ -2,7 +2,7 @@
 // JSON-RPC 2.0 stdio server supporting both newline-delimited JSONL and
 // Content-Length framed transport, MCP 2024-11-05 & 2025-03-26, JSON-RPC
 // batching, top-level -32602 unknown-tool protocol errors, 32 KiB inline
-// delivery budget with LRU session chunk pagination, and 14 local offline tools.
+// delivery budget with LRU session chunk pagination, and 15 local offline tools.
 package mcp
 
 import (
@@ -448,6 +448,22 @@ func ToolsForLang(lang string) []ToolDef {
 					"baseline": map[string]any{"type": "string", "description": loc(lang, "Absolute path to the previous build directory OR a previous manifest JSON file.", "上一版构建目录或上一版封包/暂存/完整性清单 JSON 文件绝对路径。")},
 				},
 				"required":             []string{"target", "baseline"},
+				"additionalProperties": false,
+			},
+			Annotations: ro,
+		},
+		{
+			Name:        "grg_demo_check",
+			Description: loc(lang, "100% offline read-only Demo-scope and unreleased-content guard comparing a public Demo/Playtest build directory against a deterministic allowlist JSON (or previewing an allowlist without writing), blocking unexpected full-game scenes, scripts, or asset leaks and flagging missing files or optional --strict-hash drift.", "100% 纯离线只读试玩包防漏检：对照确定性白名单 JSON 校验 Demo/Playtest 打包目录（或只读预览白名单），拦截误混入的正式版关卡、脚本或资源泄露，报告缺失文件及可选严格 SHA-256 漂移。"),
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"build":             map[string]any{"type": "string", "description": loc(lang, "Absolute path to the packaged Demo/Playtest build directory.", "待检查的 Demo/Playtest 打包目录绝对路径。")},
+					"allowlist":         map[string]any{"type": "string", "description": loc(lang, "Absolute path to the Demo allowlist JSON file (required unless preview_allowlist is true).", "Demo 白名单 JSON 文件绝对路径（preview_allowlist 为 true 时省略）。")},
+					"strict_hash":       map[string]any{"type": "boolean", "default": false, "description": loc(lang, "Enforce SHA-256 digest matching for non-mutable allowed files (explicitly declared mutable_paths are skipped and listed in unchecked_mutable_paths).", "开启严格 SHA-256 校验（显式声明的 mutable_paths 会跳过哈希并在 unchecked_mutable_paths 中明确列出）。")},
+					"preview_allowlist": map[string]any{"type": "boolean", "default": false, "description": loc(lang, "When true, scans the clean Demo build read-only and returns a deterministic allowlist preview without writing to disk.", "为 true 时仅只读扫描干净试玩包并返回确定性白名单预览，不写盘。")},
+				},
+				"required":             []string{"build"},
 				"additionalProperties": false,
 			},
 			Annotations: ro,
@@ -903,6 +919,68 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 			"blocking":            res.Blocking,
 			"patch_leaks":         res.PatchLeaks,
 			"summary":             res.Summary,
+		}, false
+
+	case "grg_demo_check":
+		buildPath, err := reqStr(args, "build")
+		if err != nil {
+			return errPayload(err), true
+		}
+		allowPath, err := optStr(args, "allowlist")
+		if err != nil {
+			return errPayload(err), true
+		}
+		strictHash, err := optBool(args, "strict_hash", false)
+		if err != nil {
+			return errPayload(err), true
+		}
+		previewAllowlist, err := optBool(args, "preview_allowlist", false)
+		if err != nil {
+			return errPayload(err), true
+		}
+		if previewAllowlist && allowPath != "" {
+			return errPayload(guard.NewError("Specify either 'allowlist' or 'preview_allowlist: true', not both.")), true
+		}
+		if previewAllowlist {
+			res, err := guard.PreviewDemoAllowlist(buildPath)
+			if err != nil {
+				return errPayload(err), true
+			}
+			return map[string]any{
+				"status":     res.Status,
+				"mode":       res.Mode,
+				"build_path": res.BuildPath,
+				"file_count": res.FileCount,
+				"allowlist":  res.Allowlist,
+				"summary":    res.Summary,
+			}, false
+		}
+		if allowPath == "" {
+			return errPayload(guard.NewError("Expected non-empty string for argument 'allowlist' (or set preview_allowlist: true).")), true
+		}
+		res, err := guard.DemoCheck(buildPath, allowPath, strictHash)
+		if err != nil {
+			return errPayload(err), true
+		}
+		return map[string]any{
+			"status":                  res.Status,
+			"mode":                    res.Mode,
+			"build_path":              res.BuildPath,
+			"allowlist_path":          res.AllowlistPath,
+			"strict_hash":             res.StrictHash,
+			"scanned_file_count":      res.ScannedFileCount,
+			"allowed_path_count":      res.AllowedPathCount,
+			"allowed_glob_count":      res.AllowedGlobCount,
+			"unexpected_count":        res.UnexpectedCount,
+			"missing_count":           res.MissingCount,
+			"hash_mismatch_count":     res.HashMismatchCount,
+			"blocking":                res.Blocking,
+			"unexpected_files":        res.UnexpectedFiles,
+			"missing_files":           res.MissingFiles,
+			"hash_mismatches":         res.HashMismatches,
+			"unchecked_mutable_paths": res.UncheckedMutablePaths,
+			"findings":                res.Findings,
+			"summary":                 res.Summary,
 		}, false
 
 	case "grg_read_chunk":

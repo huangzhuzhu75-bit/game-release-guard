@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import __version__, core, engines_scan, patch_check as build_patch_check, profile as deployment_profile, project_backup, staging
+from . import __version__, core, demo_check as demo_scope_check, engines_scan, patch_check as build_patch_check, profile as deployment_profile, project_backup, staging
 from .advanced import binary, integrity, security, unreal
 from .operations import GuardError, Operation
 from .protection._io import Rejected
@@ -389,6 +389,26 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         },
         {
+            "name": "grg_demo_check",
+            "description": _loc(
+                lang,
+                "100% offline read-only Demo-scope and unreleased-content guard comparing a public Demo/Playtest build directory against a deterministic allowlist JSON (or previewing an allowlist without writing), blocking unexpected full-game scenes, scripts, or asset leaks and flagging missing files or optional --strict-hash drift.",
+                "100% 纯离线只读试玩包防漏检：对照确定性白名单 JSON 校验 Demo/Playtest 打包目录（或只读预览白名单），拦截误混入的正式版关卡、脚本或资源泄露，报告缺失文件及可选严格 SHA-256 漂移。",
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "build": {"type": "string", "description": _loc(lang, "Absolute path to the packaged Demo/Playtest build directory.", "待检查的 Demo/Playtest 打包目录绝对路径。")},
+                    "allowlist": {"type": "string", "description": _loc(lang, "Absolute path to the Demo allowlist JSON file (required unless preview_allowlist is true).", "Demo 白名单 JSON 文件绝对路径（preview_allowlist 为 true 时省略）。")},
+                    "strict_hash": {"type": "boolean", "default": False, "description": _loc(lang, "Enforce SHA-256 digest matching for non-mutable allowed files (explicitly declared mutable_paths are skipped and listed in unchecked_mutable_paths).", "开启严格 SHA-256 校验（显式声明的 mutable_paths 会跳过哈希并在 unchecked_mutable_paths 中明确列出）。")},
+                    "preview_allowlist": {"type": "boolean", "default": False, "description": _loc(lang, "When true, scans the clean Demo build read-only and returns a deterministic allowlist preview without writing to disk.", "为 true 时仅只读扫描干净试玩包并返回确定性白名单预览，不写盘。")},
+                },
+                "required": ["build"],
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        },
+        {
             "name": "grg_read_chunk",
             "description": _loc(lang, "Read-only paginated retrieval of a cached MCP tool response that exceeded the 32 KiB inline delivery budget.", "只读分页读取超出 32 KiB 内联交付预算并保留在本次 MCP 会话内存缓存中的完整结果切片。"),
             "inputSchema": {
@@ -639,6 +659,21 @@ def _execute_tool_raw(
 
         if name == "grg_patch_check":
             res = build_patch_check.patch_check(_require_str(args, "target"), _require_str(args, "baseline"))
+            return res, False
+
+        if name == "grg_demo_check":
+            build_path = _require_str(args, "build")
+            allow_path = _optional_str(args, "allowlist")
+            strict_hash = _optional_bool(args, "strict_hash", False)
+            preview_allowlist = _optional_bool(args, "preview_allowlist", False)
+            if preview_allowlist and allow_path:
+                raise GuardError("Specify either 'allowlist' or 'preview_allowlist: true', not both.")
+            if preview_allowlist:
+                res = demo_scope_check.preview_demo_allowlist(build_path)
+                return res, False
+            if not allow_path:
+                raise GuardError("Expected non-empty string for argument 'allowlist' (or set preview_allowlist: true).")
+            res = demo_scope_check.demo_check(build_path, allow_path, strict_hash=strict_hash)
             return res, False
 
         if name == "grg_read_chunk":

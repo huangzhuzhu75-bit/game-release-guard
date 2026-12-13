@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-14]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -57,6 +57,7 @@ jobs:
           if [[ "${RUNNER_OS}" == "Windows" ]]; then EXT=".exe"; fi
           go build -buildvcs=false -trimpath -ldflags="-s -w" -o "grg-ci${EXT}" ./cmd/grg
           "./grg-ci${EXT}" --version
+          "./grg-ci${EXT}" demo-check --help
           "./grg-ci${EXT}" godot verify --help
           "./grg-ci${EXT}" godot launch --help
           printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}\n{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' | "./grg-ci${EXT}" mcp --readonly

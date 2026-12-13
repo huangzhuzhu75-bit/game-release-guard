@@ -120,8 +120,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 			t.Fatalf("ping 601 failed: %#v", byID[601])
 		}
 		tools := byID[602]["result"].(map[string]any)["tools"].([]any)
-		if len(tools) != 14 {
-			t.Fatalf("expected 14 tools, got %d", len(tools))
+		if len(tools) != 15 {
+			t.Fatalf("expected 15 tools, got %d", len(tools))
 		}
 		firstDesc, _ := tools[0].(map[string]any)["description"].(string)
 		if !strings.Contains(firstDesc, " / ") || !strings.Contains(firstDesc, "只读") {
@@ -132,8 +132,8 @@ func TestMCPProtocolBatchingUnknownToolAndFraming(t *testing.T) {
 	// Verify explicit --lang zh and --lang en tool descriptions
 	zhTools := ToolsForLang("zh")
 	enTools := ToolsForLang("en")
-	if len(zhTools) != 14 || len(enTools) != 14 {
-		t.Fatalf("expected 14 tools for zh/en")
+	if len(zhTools) != 15 || len(enTools) != 15 {
+		t.Fatalf("expected 15 tools for zh/en")
 	}
 	if strings.Contains(zhTools[0].Description, " / ") || !strings.Contains(zhTools[0].Description, "只读") {
 		t.Fatalf("expected pure zh description, got %q", zhTools[0].Description)
@@ -765,5 +765,114 @@ func TestBatchResponsesFitBothCompleteFrames(t *testing.T) {
 				t.Fatal("over-budget batch did not page any result")
 			}
 		})
+	}
+}
+
+func TestMCPDemoCheckAnd32KiBPagination(t *testing.T) {
+	ResetChunkCache()
+	tmp := t.TempDir()
+	demoDir := filepath.Join(tmp, "demo_build")
+	if err := os.MkdirAll(demoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(demoDir, "Game.exe"), []byte("MZ-DEMO"), 0o644)
+	_ = os.WriteFile(filepath.Join(demoDir, "Level01_Tutorial.unity"), []byte("demo-scene"), 0o644)
+
+	// 1. Read-only allowlist preview via grg_demo_check
+	prev, isErr := ExecuteTool("grg_demo_check", map[string]any{"build": demoDir, "preview_allowlist": true})
+	if isErr || prev["status"] != "PREVIEW" || prev["file_count"] != 2 {
+		t.Fatalf("unexpected grg_demo_check preview: err=%v %#v", isErr, prev)
+	}
+
+	// Write allowlist on disk and verify CLEAN
+	allowPath := filepath.Join(tmp, "allowlist.json")
+	if _, err := guard.InitDemoAllowlist(demoDir, allowPath); err != nil {
+		t.Fatal(err)
+	}
+	clean, isErr := ExecuteTool("grg_demo_check", map[string]any{"build": demoDir, "allowlist": allowPath})
+	if isErr || clean["status"] != "CLEAN" || clean["unexpected_count"] != 0 {
+		t.Fatalf("unexpected grg_demo_check clean: err=%v %#v", isErr, clean)
+	}
+
+	// 2. Drop 220 unexpected UTF-8 full-game files to force > 32 KiB JSONL pagination
+	for i := 0; i < 220; i++ {
+		rel := filepath.Join(demoDir, fmt.Sprintf("未发布关卡/终极Boss_%03d_secret_fullgame_asset.unity", i))
+		if err := os.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(rel, []byte("secret"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rawLines := sendJSONLRaw(t, []any{
+		map[string]any{
+			"jsonrpc": "2.0",
+			"id":      801,
+			"method":  "tools/call",
+			"params": map[string]any{
+				"name":      "grg_demo_check",
+				"arguments": map[string]any{"build": demoDir, "allowlist": allowPath},
+			},
+		},
+	})
+	if len(rawLines) != 1 {
+		t.Fatalf("expected 1 JSONL line, got %d", len(rawLines))
+	}
+	if len(rawLines[0])+1 > InlineBudgetBytes {
+		t.Fatalf("grg_demo_check JSONL line exceeded 32 KiB: %d B", len(rawLines[0])+1)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rawLines[0], &resp); err != nil {
+		t.Fatal(err)
+	}
+	sc := resp["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if sc["truncated"] != true || sc["status"] != "BLOCKED" || sc["has_more"] != true {
+		t.Fatalf("expected truncated BLOCKED demo-check wrapper, got %#v", sc)
+	}
+	chunkID := sc["chunk_id"].(string)
+	wantSHA := sc["sha256"].(string)
+
+	var assembled bytes.Buffer
+	offset := 0
+	for {
+		pLines := sendJSONLRaw(t, []any{
+			map[string]any{
+				"jsonrpc": "2.0",
+				"id":      802,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name":      "grg_read_chunk",
+					"arguments": map[string]any{"chunk_id": chunkID, "offset": offset},
+				},
+			},
+		})
+		if len(pLines) != 1 || len(pLines[0])+1 > InlineBudgetBytes {
+			t.Fatalf("grg_read_chunk line exceeded 32 KiB or bad count: n=%d len=%d", len(pLines), len(pLines[0]))
+		}
+		var pResp map[string]any
+		if err := json.Unmarshal(pLines[0], &pResp); err != nil {
+			t.Fatal(err)
+		}
+		pSC := pResp["result"].(map[string]any)["structuredContent"].(map[string]any)
+		chunkStr := pSC["content"].(string)
+		if !utf8.ValidString(chunkStr) || strings.ContainsRune(chunkStr, utf8.RuneError) {
+			t.Fatalf("invalid UTF-8 slice in grg_demo_check pagination")
+		}
+		assembled.WriteString(chunkStr)
+		if pSC["has_more"] == false {
+			break
+		}
+		offset = int(pSC["next_offset"].(float64))
+	}
+	if guard.DigestBytes(assembled.Bytes()) != wantSHA {
+		t.Fatalf("reassembled grg_demo_check sha256 mismatch")
+	}
+	var full map[string]any
+	if err := json.Unmarshal(assembled.Bytes(), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full["status"] != "BLOCKED" || full["unexpected_count"] != float64(220) {
+		t.Fatalf("expected reassembled BLOCKED with 220 unexpected files, got status=%v count=%v", full["status"], full["unexpected_count"])
 	}
 }

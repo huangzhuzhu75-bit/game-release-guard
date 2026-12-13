@@ -42,14 +42,14 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(responses[0]["id"], 1)
         self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "game-release-guard")
-        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.7")
+        self.assertEqual(responses[0]["result"]["serverInfo"]["version"], "0.8.8")
         self.assertEqual(responses[1]["result"], {})
         tools = responses[2]["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertEqual(len(tools), 14)
+        self.assertEqual(len(tools), 15)
         for required in ("grg_plan", "grg_audit", "grg_security_inspect", "grg_unity_inspect",
                          "grg_integrity_verify", "grg_unreal_plan", "grg_godot_scan",
-                         "grg_cocos_scan", "grg_gamemaker_scan", "grg_patch_check", "grg_read_chunk",
+                         "grg_cocos_scan", "grg_gamemaker_scan", "grg_patch_check", "grg_demo_check", "grg_read_chunk",
                          "grg_backup", "grg_backup_verify", "grg_stage"):
             self.assertIn(required, names)
         # Bilingual by default, plus --lang zh and --lang en
@@ -705,6 +705,74 @@ class McpServerTests(unittest.TestCase):
                         _, data, sha = mcp_server._SESSION_CHUNKS.get(page["chunk_id"])
                         self.assertEqual(hashlib.sha256(data).hexdigest(), sha)
                         self.assertEqual(sha, page["sha256"])
+
+    def test_mcp_demo_check_and_32kib_pagination(self):
+        mcp_server._reset_chunk_cache()
+        from steam_release_guard import demo_check
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            demo = root / "demo_build"
+            demo.mkdir()
+            (demo / "Game.exe").write_bytes(b"MZ-DEMO")
+            (demo / "Level01_Tutorial.unity").write_bytes(b"demo-scene")
+
+            prev, is_err = mcp_server.execute_tool("grg_demo_check", {"build": str(demo), "preview_allowlist": True})
+            self.assertFalse(is_err, prev)
+            self.assertEqual(prev["status"], "PREVIEW")
+            self.assertEqual(prev["file_count"], 2)
+
+            allow_path = root / "allowlist.json"
+            demo_check.init_demo_allowlist(demo, allow_path)
+            clean, is_err = mcp_server.execute_tool("grg_demo_check", {"build": str(demo), "allowlist": str(allow_path)})
+            self.assertFalse(is_err, clean)
+            self.assertEqual(clean["status"], "CLEAN")
+
+            for i in range(220):
+                p = demo / f"未发布关卡/终极Boss_{i:03d}_secret_fullgame_asset.unity"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"secret")
+
+            req = {
+                "jsonrpc": "2.0",
+                "id": 801,
+                "method": "tools/call",
+                "params": {
+                    "name": "grg_demo_check",
+                    "arguments": {"build": str(demo), "allowlist": str(allow_path)},
+                },
+            }
+            resp = mcp_server.handle_message(req)
+            wire = json.dumps(resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+            self.assertLessEqual(len(wire), mcp_server.INLINE_BUDGET_BYTES)
+            sc = resp["result"]["structuredContent"]
+            self.assertTrue(sc["truncated"])
+            self.assertEqual(sc["status"], "BLOCKED")
+            chunk_id = sc["chunk_id"]
+            want_sha = sc["sha256"]
+
+            parts: list[str] = []
+            offset = 0
+            while True:
+                p_resp = mcp_server.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 802,
+                    "method": "tools/call",
+                    "params": {"name": "grg_read_chunk", "arguments": {"chunk_id": chunk_id, "offset": offset}},
+                })
+                p_wire = json.dumps(p_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+                self.assertLessEqual(len(p_wire), mcp_server.INLINE_BUDGET_BYTES)
+                p_sc = p_resp["result"]["structuredContent"]
+                chunk_str = p_sc["content"]
+                self.assertNotIn("\ufffd", chunk_str)
+                parts.append(chunk_str)
+                if not p_sc["has_more"]:
+                    break
+                offset = p_sc["next_offset"]
+            full_bytes = "".join(parts).encode("utf-8")
+            self.assertEqual(hashlib.sha256(full_bytes).hexdigest(), want_sha)
+            full_obj = json.loads(full_bytes.decode("utf-8"))
+            self.assertEqual(full_obj["status"], "BLOCKED")
+            self.assertEqual(full_obj["unexpected_count"], 220)
 
 
 if __name__ == "__main__":

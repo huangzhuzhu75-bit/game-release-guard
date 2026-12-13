@@ -746,6 +746,10 @@
           <span class="nav-name" data-i18n="nav_backup">备份与暂存</span>
           <span class="nav-desc" data-i18n="nav_backup_d">工程外完整备份与符号分离预览</span>
         </button>
+        <button class="nav-btn" type="button" role="tab" data-tab="demo_scope" aria-selected="false" onclick="selectTab('demo_scope')">
+          <span class="nav-name" data-i18n="nav_demo_scope">试玩包防漏检</span>
+          <span class="nav-desc" data-i18n="nav_demo_scope_d">Demo 白名单预览与正式版内容防泄露</span>
+        </button>
         <button class="nav-btn" type="button" role="tab" data-tab="setup_ai" aria-selected="false" onclick="selectTab('setup_ai')">
           <span class="nav-name" data-i18n="nav_setup_ai">一键接入 AI</span>
           <span class="nav-desc" data-i18n="nav_setup_ai_d">安装内嵌 Skill 与本地离线 MCP</span>
@@ -885,6 +889,13 @@ const I18N = {
     nav_cocos_gm_d: "源码、JSC/泄露与 VM/YYC 审计",
     nav_backup: "备份与暂存",
     nav_backup_d: "工程外完整备份与符号分离预览",
+    nav_demo_scope: "试玩包防漏检",
+    nav_demo_scope_d: "Demo 白名单预览与正式版内容防泄露",
+    demo_unexpected_hdr: "未授权的额外文件（阻断项，疑似泄露正式版内容）",
+    demo_missing_hdr: "白名单中缺失的试玩包文件",
+    demo_mismatch_hdr: "严格 SHA-256 哈希漂移（阻断项）",
+    demo_mutable_hdr: "已显式跳过哈希校验的可变路径 (unchecked_mutable_paths)",
+    demo_preview_hdr: "确定性白名单预览（只读不写盘，可直接复制 JSON）",
     nav_setup_ai: "一键接入 AI",
     nav_setup_ai_d: "安装内嵌 Skill 与本地离线 MCP",
     setup_ai_confirm: "我已确认将内嵌 9 语言 Skill 写入本地 AI 工具目录，并仅合并 game-release-guard 本地离线 stdio MCP 条目（已有 JSON/TOML 配置修改前会自动生成时间戳 .bak 备份）。",
@@ -962,6 +973,13 @@ const I18N = {
     nav_cocos_gm_d: "Source, JSC/leak & VM/YYC audit",
     nav_backup: "Backup & Stage",
     nav_backup_d: "Verified backups and symbol staging preview",
+    nav_demo_scope: "Demo Scope Guard",
+    nav_demo_scope_d: "Demo allowlist preview & unreleased-content guard",
+    demo_unexpected_hdr: "Unexpected extra files (blocking, possible unreleased content)",
+    demo_missing_hdr: "Missing required Demo files",
+    demo_mismatch_hdr: "Strict SHA-256 hash mismatches (blocking)",
+    demo_mutable_hdr: "Explicitly unchecked mutable paths",
+    demo_preview_hdr: "Deterministic allowlist preview (read-only; copy JSON to save)",
     nav_setup_ai: "AI Setup",
     nav_setup_ai_d: "Install embedded Skill & local offline MCP",
     setup_ai_confirm: "I confirm installing the embedded 9-language Skill and merging only the game-release-guard local offline stdio MCP entry (existing JSON/TOML configs are backed up to a timestamped .bak file first).",
@@ -1049,6 +1067,14 @@ const TABS = {
       { id: "grg_patch_check_bkp", realTool: "grg_patch_check", endpoint: "/api/patch-check", label: { zh: "补丁变更检查", en: "Patch Diff" }, cta: { zh: "对比补丁差异", en: "Run Patch Diff" }, caption: { zh: "100% 纯离线对比新补丁包与上一版目录或封包/暂存清单 JSON。", en: "100% offline SHA-256 diff comparing a patched build against a prior directory or seal/stage manifest JSON." } }
     ]
   },
+  demo_scope: {
+    title: { zh: "试玩包防漏检 (Demo Scope Guard)", en: "Demo Scope Guard" },
+    sub: { zh: "防止公开试玩包或 Playtest 意外夹带正式版关卡、脚本或资源，也支持从干净试玩包只读生成确定性白名单预览。", en: "Prevent public Demo or Playtest builds from accidentally leaking unreleased full-game scenes, scripts, or asset bundles, or preview a deterministic allowlist from a clean Demo build." },
+    tools: [
+      { id: "grg_demo_check_run", realTool: "grg_demo_check", endpoint: "/api/demo-check", previewAllowlist: false, label: { zh: "试玩包防漏检", en: "Demo Scope Check" }, cta: { zh: "运行试玩包防漏检", en: "Run Demo Scope Check" }, caption: { zh: "100% 纯离线只读核验：拦截未在白名单内的正式版文件，报告缺失文件、严格哈希漂移及显式跳过的可变路径。", en: "100% offline read-only guard: blocks unexpected files outside the allowlist, reports missing files, strict SHA-256 drift, and explicitly listed mutable paths." } },
+      { id: "grg_demo_allowlist_preview", realTool: "grg_demo_check", endpoint: "/api/demo-check", previewAllowlist: true, label: { zh: "生成白名单预览", en: "Allowlist Preview" }, cta: { zh: "预览 Demo 白名单 JSON", en: "Preview Demo Allowlist" }, caption: { zh: "100% 只读扫描干净试玩包目录并生成排序后的白名单 JSON 预览（含逐文件 SHA-256），不写入磁盘。", en: "100% read-only scan of a clean Demo build returning a sorted allowlist JSON preview with SHA-256 digests without writing to disk." } }
+    ]
+  },
   setup_ai: {
     title: { zh: "一键接入本地 AI 助手", en: "One-Click AI Assistant Setup" },
     sub: { zh: "自动检测本机 Claude Code、Cursor、Codex 与 Antigravity/OpenClaw (~/.agents)。默认 100% 只读预览，确认安装后直接从单文件内嵌写入 9 语言自动触发 Skill，并在创建时间戳 .bak 备份后安全合并本地离线 stdio MCP。", en: "Detects local Claude Code, Cursor, Codex, and Antigravity/OpenClaw (~/.agents). Defaults to 100% read-only preview; explicit install writes the embedded 9-language Skill directly from this binary and safely merges local offline stdio MCP after creating timestamped .bak backups." },
@@ -1065,6 +1091,18 @@ const FIELD_DEFS = {
   build_req: { key: "build", label: { zh: "已打包发布目录（必填）", en: "Packaged build directory (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1", en: "e.g. D:/Builds/MyGame-v1" }, req: true },
   target: { label: { zh: "新补丁构建目录（必填）", en: "New / patched build directory (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1.1", en: "e.g. D:/Builds/MyGame-v1.1" }, req: true },
   baseline: { label: { zh: "基线目录或清单 JSON（必填）", en: "Baseline build dir or manifest JSON (required)" }, ph: { zh: "例如 D:/Builds/MyGame-v1 或 D:/Trust/manifest.json", en: "e.g. D:/Builds/MyGame-v1 or D:/Trust/manifest.json" }, req: true },
+  allowlist: { label: { zh: "Demo 白名单 JSON 路径（必填）", en: "Demo allowlist JSON path (required)" }, ph: { zh: "例如 D:/Trust/demo-allowlist.json", en: "e.g. D:/Trust/demo-allowlist.json" }, req: true },
+  strict_hash: {
+    kind: "select",
+    defaultVal: "false",
+    options: [
+      { value: "false", zh: "关闭（仅校验文件范围与可读性）", en: "Off (verify file scope & readability)" },
+      { value: "true", zh: "开启 --strict-hash（额外强制校验非可变文件 SHA-256）", en: "On --strict-hash (also enforce SHA-256 on non-mutable files)" }
+    ],
+    label: { zh: "严格 SHA-256 校验 (--strict-hash)", en: "Strict SHA-256 check (--strict-hash)" },
+    ph: { zh: "false", en: "false" },
+    req: false
+  },
   config: { label: { zh: "UE5 策略配置文件 (JSON)", en: "UE5 policy config (JSON)" }, ph: { zh: "例如 D:/Configs/unreal-policy.json", en: "e.g. D:/Configs/unreal-policy.json" }, req: true },
   manifest: { label: { zh: "发布清单文件路径", en: "Release manifest JSON path" }, ph: { zh: "例如 D:/Trust/manifest.json", en: "e.g. D:/Trust/manifest.json" }, req: true },
   build_id: { label: { zh: "预期构建号 (build_id)", en: "Expected build ID" }, ph: { zh: "例如 v0.7.0-win64", en: "e.g. v0.7.0-win64" }, req: true },
@@ -1105,6 +1143,8 @@ const TOOL_FIELDS = {
   grg_backup_preview: ["project", "backup_dir"],
   grg_backup_exec: ["project", "backup_dir"],
   grg_stage_preview: ["build_req", "release", "symbols"],
+  grg_demo_check_run: ["build_req", "allowlist", "strict_hash"],
+  grg_demo_allowlist_preview: ["build_req"],
   grg_setup_ai_preview: ["ai_client", "ai_home"],
   grg_setup_ai_apply: ["ai_client", "ai_home"]
 };
@@ -1352,6 +1392,12 @@ function deriveKeyMetric(tool, p) {
     const d = (p.byte_delta >= 0 ? "+" : "") + (p.byte_delta || 0) + " B";
     return "+" + (p.added_count || 0) + " / ~" + (p.modified_count || 0) + " / -" + (p.removed_count || 0) + " (" + d + ")";
   }
+  if (tool === "grg_demo_check") {
+    if (p.allowlist && typeof p.file_count === "number") {
+      return p.file_count + " allowed files (preview)";
+    }
+    return (p.scanned_file_count || 0) + " scanned / " + (p.unexpected_count || 0) + " unexpected / " + (p.missing_count || 0) + " missing";
+  }
   if (tool === "grg_update_check") {
     return (p.current_version || ("v" + TOOL_VERSION)) + (p.latest_version ? (" / " + p.latest_version) : "");
   }
@@ -1417,6 +1463,42 @@ function renderSummaryHTML(tool, p) {
           (c.error ? `<div style="margin-top:4px;color:var(--err)">${escapeHtml(c.error)}</div>` : "");
         return `<tr><td><strong>${escapeHtml(c.display_name || c.client)}</strong></td><td><span class="status-cell ${detCls}">${escapeHtml(detText)}</span></td><td><span class="status-cell ${stCls}">${escapeHtml(stUp)}</span></td><td class="mono" style="white-space:normal;word-break:break-all">${escapeHtml(c.skill_dir || "-")}</td><td class="mono" style="white-space:normal;word-break:break-all">${mcpDetail}</td></tr>`;
       }).join("") + `</tbody></table>`);
+    return parts.join("");
+  }
+
+  // Demo Scope Guard summary
+  if (tool === "grg_demo_check" && p.mode === "demo-scope") {
+    const stUp = String(p.status || "CLEAN").toUpperCase();
+    const stCls = stUp === "BLOCKED" ? "err" : (stUp === "CLEAN" ? "ok" : "warn");
+    parts.push(`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="status-cell ${stCls}">${escapeHtml(stUp)}</span><span>${escapeHtml(p.summary || "")}</span></div>`);
+    if (p.allowlist && Array.isArray(p.allowlist.allowed_paths)) {
+      parts.push(`<div><strong>${escapeHtml(t("demo_preview_hdr"))} (${p.allowlist.allowed_paths.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>SHA-256</th></tr></thead><tbody>` +
+        p.allowlist.allowed_paths.slice(0, 60).map(rel => `<tr><td class="mono">${escapeHtml(rel)}</td><td class="mono">${escapeHtml((p.allowlist.sha256 && p.allowlist.sha256[rel]) || "-")}</td></tr>`).join("") + `</tbody></table>`);
+      return parts.join("");
+    }
+    if (Array.isArray(p.unexpected_files) && p.unexpected_files.length) {
+      parts.push(`<div><strong>${escapeHtml(t("demo_unexpected_hdr"))} (${p.unexpected_files.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.unexpected_files.slice(0, 50).map(u => `<tr><td class="mono">${escapeHtml(u.path)}</td><td><span class="status-cell err">DEMO_SCOPE_UNEXPECTED_FILE</span></td><td class="mono">${u.bytes} B</td></tr>`).join("") + `</tbody></table>`);
+    }
+    if (Array.isArray(p.hash_mismatches) && p.hash_mismatches.length) {
+      parts.push(`<div><strong>${escapeHtml(t("demo_mismatch_hdr"))} (${p.hash_mismatches.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
+        p.hash_mismatches.slice(0, 50).map(m => `<tr><td class="mono">${escapeHtml(m.path)}</td><td><span class="status-cell err">DEMO_SCOPE_HASH_MISMATCH</span></td><td class="mono">${escapeHtml((m.actual_sha256 || "").slice(0, 16))}...</td></tr>`).join("") + `</tbody></table>`);
+    }
+    if (Array.isArray(p.missing_files) && p.missing_files.length) {
+      parts.push(`<div><strong>${escapeHtml(t("demo_missing_hdr"))} (${p.missing_files.length})</strong></div>`);
+      parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th></tr></thead><tbody>` +
+        p.missing_files.slice(0, 50).map(m => `<tr><td class="mono">${escapeHtml(m)}</td><td><span class="status-cell warn">DEMO_SCOPE_MISSING_FILE</span></td></tr>`).join("") + `</tbody></table>`);
+    }
+    if (Array.isArray(p.unchecked_mutable_paths) && p.unchecked_mutable_paths.length) {
+      parts.push(`<div><strong>${escapeHtml(t("demo_mutable_hdr"))} (${p.unchecked_mutable_paths.length})</strong></div>`);
+      parts.push(`<div class="mono" style="font-family:var(--font-mono);font-size:13px;color:var(--muted)">${p.unchecked_mutable_paths.map(escapeHtml).join(", ")}</div>`);
+    }
+    if (!p.unexpected_files?.length && !p.hash_mismatches?.length && !p.missing_files?.length) {
+      parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
+    }
     return parts.join("");
   }
 
@@ -1586,6 +1668,13 @@ async function runActive() {
     let reqBody;
     if (endpoint === "/api/patch-check") {
       reqBody = JSON.stringify({ target: args.target, baseline: args.baseline });
+    } else if (endpoint === "/api/demo-check") {
+      reqBody = JSON.stringify({
+        build: args.build,
+        allowlist: td.previewAllowlist ? "" : (args.allowlist || ""),
+        strict_hash: args.strict_hash === "true",
+        preview_allowlist: Boolean(td.previewAllowlist)
+      });
     } else if (endpoint === "/api/setup-ai") {
       reqBody = JSON.stringify({
         client: args.client || "all",

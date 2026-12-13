@@ -49,13 +49,16 @@ Usage:
 Core commands:
   setup-ai [--client all|claude|cursor|codex|agents] [--home <dir>] [--apply] [--json]
                               One-click local AI assistant setup (dry-run preview by default; --apply installs embedded Skill + local offline stdio MCP with .bak backups)
-  mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (14 tools)
+  mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (15 tools)
   ui [--listen 127.0.0.1:0] [--no-open]
                               Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index] [--profile auto|offline|online]
   audit <project> [--build <dir>] [--report-dir <dir>] [--profile auto|offline|online]
   patch-check <new-dir> --baseline <prev-dir-or-manifest>
                               100%% offline SHA-256 build patch diff & leak regression check
+  demo-check --build <dir> --allowlist <file> [--strict-hash] [--json]
+  demo-check --init-allowlist <file> --build <dir> [--json]
+                              100%% offline Demo-scope allowlist guard against unreleased full-game leaks
   update-check [--api-url <url>]
                               Opt-in self-update check against GitHub Releases (never runs on startup)
   apply <project> [--encrypt-pak-index] [--dry-run | --yes]
@@ -243,6 +246,45 @@ func run(args []string) int {
 			code = 2
 		}
 		return emitJSON("patch-check", res.Status, res, nil, code)
+
+	case "demo-check":
+		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "allowlist": true, "init-allowlist": true})
+		if bools["help"] {
+			fmt.Println("Usage: grg demo-check --build <dir> --allowlist <file> [--strict-hash] [--json]")
+			fmt.Println("       grg demo-check --init-allowlist <file> --build <dir> [--json]")
+			return 0
+		}
+		buildDir := vals["build"]
+		if buildDir == "" && len(pos) > 0 {
+			buildDir = pos[0]
+		}
+		initOut := vals["init-allowlist"]
+		allowPath := vals["allowlist"]
+		if initOut != "" && allowPath != "" {
+			return emitErr("demo-check", guard.NewError("Specify either --init-allowlist or --allowlist, not both."))
+		}
+		if initOut != "" {
+			if buildDir == "" {
+				return emitErr("demo-check", guard.NewError("Usage: grg demo-check --init-allowlist <file> --build <dir> [--json]"))
+			}
+			res, err := guard.InitDemoAllowlist(buildDir, initOut)
+			if err != nil {
+				return emitErr("demo-check", err)
+			}
+			return emitJSON("demo-check", res.Status, res, nil, 0)
+		}
+		if buildDir == "" || allowPath == "" {
+			return emitErr("demo-check", guard.NewError("Usage: grg demo-check --build <dir> --allowlist <file> [--strict-hash] [--json]"))
+		}
+		res, err := guard.DemoCheck(buildDir, allowPath, bools["strict-hash"])
+		if err != nil {
+			return emitErr("demo-check", err)
+		}
+		code := 0
+		if res.Status == "BLOCKED" {
+			code = 2
+		}
+		return emitJSON("demo-check", res.Status, res, nil, code)
 
 	case "audit":
 		vals, bools, pos := splitFlagsAndPos(rest, map[string]bool{"build": true, "report-dir": true, "profile": true, "mode": true})

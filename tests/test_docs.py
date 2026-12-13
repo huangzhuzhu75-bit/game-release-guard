@@ -62,7 +62,7 @@ class MarkdownTests(unittest.TestCase):
             with self.subTest(readme=rel):
                 self.assertTrue(path.is_file(), f"Missing README: {rel}")
                 text = path.read_text(encoding="utf-8")
-                self.assertIn("v0.8.7", text)
+                self.assertIn("v0.8.8", text)
                 self.assertIn("grg setup-ai", text)
                 self.assertIn("--profile auto", text)
                 self.assertIn("--profile offline", text)
@@ -70,6 +70,8 @@ class MarkdownTests(unittest.TestCase):
                 self.assertIn("grg update-check", text)
                 self.assertIn("grg patch-check", text)
                 self.assertIn("grg_patch_check", text)
+                self.assertIn("grg demo-check", text)
+                self.assertIn("grg_demo_check", text)
                 self.assertIn("https://discord.gg/u9CmGFhzvc", text)
                 self.assertEqual(set(re.findall(r"discord\.gg/[A-Za-z0-9]+", text)), {"discord.gg/u9CmGFhzvc"})
                 self.assertEqual(text.count("\u2014"), 0, f"Em-dash found in {rel}")

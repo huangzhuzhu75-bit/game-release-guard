@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, patch_check as build_patch_check, profile as deployment_profile, update_check as self_update_check
+from . import __version__, demo_check as demo_scope_check, patch_check as build_patch_check, profile as deployment_profile, update_check as self_update_check
 from .core import (STATE, GuardError, apply, audit, atomic_write, build_script, detect_project,
                    plan, project_scan_roots, rollback, save_report, stage_release, validate_report_directory)
 from .operations import Cancelled, Operation, safe_error, writer
@@ -26,13 +26,19 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--json", action="store_true", help="Emit one structured JSON result; never prompts")
     sub = root.add_subparsers(dest="command", required=True)
     sub.add_parser("gui", help="Open the local desktop interface")
-    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (14 tools, bilingual)")
+    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (15 tools, bilingual)")
     mcp_cmd.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language (default: bilingual or GRG_LANG)")
     upd_cmd = sub.add_parser("update-check", help="Opt-in self-update check against GitHub Releases (never runs on startup)")
     upd_cmd.add_argument("--api-url", default="", help="Optional API URL override for local deterministic testing")
     patch_cmd = sub.add_parser("patch-check", help="100%% offline SHA-256 build patch diff & leak regression check")
     patch_cmd.add_argument("target", type=Path, help="New/patched build directory")
     patch_cmd.add_argument("--baseline", required=True, type=Path, help="Previous build directory or manifest JSON file")
+    demo_cmd = sub.add_parser("demo-check", help="100%% offline Demo-scope allowlist guard against unreleased full-game leaks")
+    demo_cmd.add_argument("build_pos", nargs="?", type=Path, help="Optional positional Demo build directory")
+    demo_cmd.add_argument("--build", type=Path, help="Packaged Demo/Playtest build directory")
+    demo_cmd.add_argument("--allowlist", type=Path, help="Demo allowlist JSON manifest file")
+    demo_cmd.add_argument("--init-allowlist", dest="init_allowlist", type=Path, help="Scan a clean Demo build and write a deterministic allowlist JSON")
+    demo_cmd.add_argument("--strict-hash", dest="strict_hash", action="store_true", help="Enforce SHA-256 verification for all non-mutable allowed files")
     for name in ("audit", "plan", "apply", "rollback", "build-script"):
         command = sub.add_parser(name)
         command.add_argument("project", type=Path, help="Project root or .uproject")
@@ -137,6 +143,19 @@ def main(argv=None) -> int:
             return emit(res["status"], res, code=0)
         if command == "patch-check":
             res = build_patch_check.patch_check(args.target, args.baseline)
+            return emit(res["status"], res, code=2 if res["status"] == "BLOCKED" else 0)
+        if command == "demo-check":
+            build_dir = args.build or args.build_pos
+            if args.init_allowlist and args.allowlist:
+                raise GuardError("Specify either --init-allowlist or --allowlist, not both.")
+            if args.init_allowlist:
+                if not build_dir:
+                    raise GuardError("Usage: demo-check --init-allowlist <file> --build <dir> [--json]")
+                res = demo_scope_check.init_demo_allowlist(build_dir, args.init_allowlist)
+                return emit(res["status"], res, code=0)
+            if not build_dir or not args.allowlist:
+                raise GuardError("Usage: demo-check --build <dir> --allowlist <file> [--strict-hash] [--json]")
+            res = demo_scope_check.demo_check(build_dir, args.allowlist, strict_hash=args.strict_hash)
             return emit(res["status"], res, code=2 if res["status"] == "BLOCKED" else 0)
 
         def progress(event):

@@ -50,6 +50,9 @@ func TestWebUISecurityHeadersCSRFAndGodotScan(t *testing.T) {
 	if !strings.Contains(html, `data-tab="setup_ai"`) || !strings.Contains(html, "AI Setup") || !strings.Contains(html, "Preview Detected AI Tools") || !strings.Contains(html, "Install Skill & Local MCP") {
 		t.Fatalf("rendered HTML missing v0.8.5 AI Setup workspace controls")
 	}
+	if !strings.Contains(html, `data-tab="demo_scope"`) || !strings.Contains(html, "Demo Scope Guard") || !strings.Contains(html, "试玩包防漏检") || !strings.Contains(html, "Allowlist Preview") {
+		t.Fatalf("rendered HTML missing v0.8.8 Demo Scope Guard workspace controls")
+	}
 
 	// Verify loopback-only enforcement on ServeWithAddr
 	if err := ServeWithAddr("0.0.0.0:18080", false); err == nil {
@@ -156,8 +159,8 @@ func TestWebUIUpdateCheckAndPatchCheckEndpoints(t *testing.T) {
 	srv := httptest.NewServer(NewHandlerWithUpdateURL(token, mockAPI.URL))
 	defer srv.Close()
 
-	// CSRF enforced on /api/update-check, /api/patch-check, and /api/setup-ai
-	for _, ep := range []string{"/api/update-check", "/api/patch-check", "/api/setup-ai"} {
+	// CSRF enforced on /api/update-check, /api/patch-check, /api/demo-check, and /api/setup-ai
+	for _, ep := range []string{"/api/update-check", "/api/patch-check", "/api/demo-check", "/api/setup-ai"} {
 		rNoTok, err := http.Post(srv.URL+ep, "application/json", strings.NewReader(`{}`))
 		if err != nil {
 			t.Fatal(err)
@@ -260,5 +263,53 @@ func TestWebUISetupAIEndpointPreviewConfirmAndApply(t *testing.T) {
 	r3, b3 := postJSON(map[string]any{"client": "all", "home": home, "apply": true, "confirm": true})
 	if r3.StatusCode != http.StatusOK || !strings.Contains(string(b3), `"status":"APPLIED"`) || !strings.Contains(string(b3), `.bak`) {
 		t.Fatalf("expected APPLIED with .bak backup, got %d: %s", r3.StatusCode, string(b3))
+	}
+}
+
+func TestWebUIDemoCheckEndpoint(t *testing.T) {
+	const token = "test-csrf-democheck-token-123456"
+	srv := httptest.NewServer(NewHandler(token))
+	defer srv.Close()
+
+	tmp := t.TempDir()
+	demoDir := filepath.Join(tmp, "demo_pkg")
+	_ = os.MkdirAll(demoDir, 0o755)
+	_ = os.WriteFile(filepath.Join(demoDir, "Game.exe"), []byte("MZ-DEMO"), 0o644)
+
+	postDemo := func(body any) (*http.Response, []byte) {
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/demo-check", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GRG-Token", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp, out
+	}
+
+	// 1. Read-only allowlist preview
+	r1, b1 := postDemo(map[string]any{"build": demoDir, "preview_allowlist": true})
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(b1), `"status":"PREVIEW"`) || !strings.Contains(string(b1), `"mode":"demo-scope"`) {
+		t.Fatalf("expected PREVIEW from /api/demo-check, got %d: %s", r1.StatusCode, string(b1))
+	}
+
+	// 2. Check clean vs leaked full-game scene
+	allowPath := filepath.Join(tmp, "demo-allowlist.json")
+	if _, err := guard.InitDemoAllowlist(demoDir, allowPath); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(demoDir, "Level05_FinalBoss.unity"), []byte("boss"), 0o644)
+	r2, b2 := postDemo(map[string]any{"build": demoDir, "allowlist": allowPath})
+	if r2.StatusCode != http.StatusOK || !strings.Contains(string(b2), `"status":"BLOCKED"`) || !strings.Contains(string(b2), `DEMO_SCOPE_UNEXPECTED_FILE`) {
+		t.Fatalf("expected BLOCKED from /api/demo-check, got %d: %s", r2.StatusCode, string(b2))
+	}
+
+	_ = os.Remove(filepath.Join(demoDir, "Level05_FinalBoss.unity"))
+	r3, b3 := postDemo(map[string]any{"build": demoDir, "allowlist": allowPath, "strict_hash": true})
+	if r3.StatusCode != http.StatusOK || !strings.Contains(string(b3), `"status":"CLEAN"`) {
+		t.Fatalf("expected CLEAN from /api/demo-check, got %d: %s", r3.StatusCode, string(b3))
 	}
 }

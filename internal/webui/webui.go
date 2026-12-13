@@ -112,6 +112,48 @@ func NewHandlerWithUpdateURL(token, updateAPIURL string) http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(res)
 	})
+	mux.HandleFunc("/api/demo-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-GRG-Token") != token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var req struct {
+			Build            string `json:"build"`
+			Allowlist        string `json:"allowlist"`
+			StrictHash       bool   `json:"strict_hash"`
+			PreviewAllowlist bool   `json:"preview_allowlist"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		buildDir := strings.TrimSpace(req.Build)
+		allowPath := strings.TrimSpace(req.Allowlist)
+		if req.PreviewAllowlist {
+			if allowPath != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": "Specify either allowlist or preview_allowlist, not both."})
+				return
+			}
+			res, err := guard.PreviewDemoAllowlist(buildDir)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(res)
+			return
+		}
+		res, err := guard.DemoCheck(buildDir, allowPath, req.StrictHash)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ERROR", "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
 	mux.HandleFunc("/api/setup-ai", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Header.Get("X-GRG-Token") != token {
 			http.Error(w, "forbidden", http.StatusForbidden)
