@@ -93,8 +93,9 @@ type ScanResult struct {
 	WhitelistCount         int               `json:"whitelist_count"`
 	Whitelist              []string          `json:"whitelist"`
 	PendingReview          []string          `json:"pending_review"`
-	Findings               []ScanFinding     `json:"findings"`
-	ProfileFindings        []guard.Finding   `json:"profile_findings"`
+	Findings               []ScanFinding              `json:"findings"`
+	ProfileFindings        []guard.Finding            `json:"profile_findings"`
+	Authenticode           *guard.AuthenticodeSummary `json:"authenticode,omitempty"`
 }
 
 type token struct {
@@ -436,6 +437,12 @@ func ScanProject(projectDir string) (*ScanResult, error) {
 // ScanProjectWithProfile performs read-only Godot 4.6.3 / 4.7.2 project scanning and extracts
 // GDScript dictionary-key and scene/autoload whitelist symbols plus profile-specific checks.
 func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) (*ScanResult, error) {
+	return ScanProjectWithProfileAndBuild(projectDir, "", profile)
+}
+
+// ScanProjectWithProfileAndBuild performs read-only Godot 4.6.3 / 4.7.2 project scanning and
+// optional packaged Windows build Authenticode / Smart App Control (0x11C7) inspection.
+func ScanProjectWithProfileAndBuild(projectDir, buildDir string, profile guard.DeploymentProfile) (*ScanResult, error) {
 	normProfile, err := guard.ParseDeploymentProfile(string(profile))
 	if err != nil {
 		return nil, err
@@ -451,6 +458,21 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	if fi, err := os.Stat(desc); err != nil || fi.IsDir() {
 		return nil, guard.NewError("Expected a Godot project directory containing project.godot.")
 	}
+	absBuild := ""
+	if strings.TrimSpace(buildDir) != "" {
+		ab, err := guard.SafePath(buildDir)
+		if err != nil {
+			return nil, err
+		}
+		bfi, err := os.Stat(ab)
+		if err != nil || !bfi.IsDir() {
+			return nil, guard.NewError("The packaged Godot build folder does not exist.")
+		}
+		if ab == root || guard.IsRelativeTo(root, ab) {
+			return nil, guard.NewError("Select a packaged Godot build folder, not the source project or its parent.")
+		}
+		absBuild = ab
+	}
 	skip := map[string]bool{".git": true, ".godot": true, ".gdmaim": true, guard.StateDir: true}
 	files, err := guard.WalkFiles(root, skip)
 	if err != nil {
@@ -461,6 +483,7 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	findings := []ScanFinding{}
 	wlSet := map[string]bool{}
 	revSet := map[string]bool{}
+	peTargets := []guard.PEBinaryTarget{}
 
 	for _, fp := range files {
 		rel, _ := filepath.Rel(root, fp)
@@ -478,6 +501,9 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 			}
 		}
 		ext := strings.ToLower(filepath.Ext(rel))
+		if absBuild == "" && guard.IsWindowsPEFilename(rel) {
+			peTargets = append(peTargets, guard.PEBinaryTarget{FullPath: fp, RelPath: rel})
+		}
 		if opaqueExts[ext] || sceneExts[ext] {
 			resources = append(resources, rel)
 		}
@@ -570,11 +596,25 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	}
 	sort.Strings(rev)
 
-	profRes, err := guard.ResolveEffectiveProfile(normProfile, root, []string{root}, "", skip)
+	if absBuild != "" {
+		buildFiles, err := guard.WalkFiles(absBuild, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, fp := range buildFiles {
+			rel, _ := filepath.Rel(absBuild, fp)
+			rel = filepath.ToSlash(rel)
+			if guard.IsWindowsPEFilename(rel) {
+				peTargets = append(peTargets, guard.PEBinaryTarget{FullPath: fp, RelPath: rel})
+			}
+		}
+	}
+
+	profRes, err := guard.ResolveEffectiveProfile(normProfile, root, []string{root}, absBuild, skip)
 	if err != nil {
 		return nil, err
 	}
-	profFindings, err := guard.ScanProfileFindings(profRes.Active, root, []string{root}, "", skip)
+	profFindings, err := guard.ScanProfileFindings(profRes.Active, root, []string{root}, absBuild, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -583,6 +623,18 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 	}
 	if uf := guard.UpdateChannelFinding(profRes); uf != nil {
 		profFindings = append(profFindings, *uf)
+	}
+	authFinding, authSummary, err := guard.AuditWindowsAuthenticode(peTargets)
+	if err != nil {
+		return nil, err
+	}
+	var authPtr *guard.AuthenticodeSummary
+	if absBuild != "" || authSummary.ScannedCount > 0 {
+		sumCopy := authSummary
+		authPtr = &sumCopy
+	}
+	if authFinding != nil {
+		profFindings = append(profFindings, *authFinding)
 	}
 	status := "SCANNED"
 	gate := "passed_with_manual_review"
@@ -615,5 +667,6 @@ func ScanProjectWithProfile(projectDir string, profile guard.DeploymentProfile) 
 		PendingReview:          rev,
 		Findings:               findings,
 		ProfileFindings:        profFindings,
+		Authenticode:           authPtr,
 	}, nil
 }

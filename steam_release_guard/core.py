@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, hygiene, profile as deployment_profile
+from . import __version__, authenticode, hygiene, profile as deployment_profile
 from .operations import GuardError, Operation, serialized
 
 _WIN_GET_FILE_ATTRIBUTES = None
@@ -464,6 +464,13 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
     add("RUNTIME_DEBUG_REVIEW", "review", "debug", "Run the actual release build",
         "Try test menus, cheat consoles, level skipping and developer shortcuts. A clean text scan cannot establish their absence, including in Blueprints, scenes, prefabs and plugins.")
     inventory = {}
+    auth_summary: dict = {
+        "scanned_count": 0,
+        "signed_count": 0,
+        "unsigned_count": 0,
+        "signed_files": [],
+        "unsigned_files": [],
+    }
     recon_exposed_scripts = 0
     recon_meta_exposed = False
     recon_meta_detail = "no_build_supplied"
@@ -497,6 +504,14 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
         exes = [p.as_posix() for p in relative if p.suffix.lower() == ".exe"]
         add("BUILD_EXECUTABLE", "pass" if exes else "fail", "artifact", "Windows executable inventory",
             "Executable presence is not proof the game starts or uses release flags.", exes)
+        pe_targets = [
+            (full_fp, rel_p.as_posix())
+            for full_fp, rel_p in zip(files, relative)
+            if authenticode.is_windows_pe_filename(rel_p.as_posix())
+        ]
+        auth_finding, auth_summary = authenticode.audit_windows_authenticode(pe_targets)
+        if auth_finding is not None:
+            findings.append(auth_finding)
         sensitive = [p.as_posix() for p in relative if p.name.lower() in {"steam_appid.txt", "defaultcrypto.ini", "crypto.json", ".env"}
                      or any(part.lower() in {".git", STATE} for part in p.parts)]
         if sensitive:
@@ -599,6 +614,7 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
             **prof_res.fields(),
             "engine": project.engine,
             "engine_version": project.version, "project_name": project.root.name, "inventory": inventory,
+            "authenticode": auth_summary,
             "recon_exposure": hygiene.make_recon_exposure(
                 exposed_scripts_count=recon_exposed_scripts,
                 metadata_exposed=recon_meta_exposed,

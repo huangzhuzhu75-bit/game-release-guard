@@ -612,6 +612,7 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 	hasIndexHTML := false
 	hasNativeBinary := false
 	settingsFiles := []string{}
+	peTargets := []guard.PEBinaryTarget{}
 
 	if walkErr := filepath.WalkDir(buildRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -653,6 +654,9 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 			jsFiles = append(jsFiles, relSlash)
 		case ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".dylib" || ext == ".apk" || ext == ".aab" || ext == ".ipa":
 			hasNativeBinary = true
+		}
+		if guard.IsWindowsPEFilename(relSlash) {
+			peTargets = append(peTargets, guard.PEBinaryTarget{FullPath: path, RelPath: relSlash})
 		}
 		artifact, symbol := guard.BuildHygieneKinds(relSlash, path)
 		if artifact != "" || symbol != "" {
@@ -781,6 +785,26 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 		})
 	}
 
+	authFinding, authSummary, err := guard.AuditWindowsAuthenticode(peTargets)
+	if err != nil {
+		return nil, err
+	}
+	if authFinding != nil {
+		firstFile := ""
+		if len(authSummary.UnsignedFiles) > 0 {
+			firstFile = authSummary.UnsignedFiles[0]
+		} else if len(authSummary.SignedFiles) > 0 {
+			firstFile = authSummary.SignedFiles[0]
+		}
+		*findings = append(*findings, Finding{
+			ID:       authFinding.ID,
+			Status:   strings.ToUpper(authFinding.Status),
+			File:     firstFile,
+			Category: authFinding.Category,
+			Detail:   authFinding.Detail,
+		})
+	}
+
 	return map[string]any{
 		"build_root":                 buildRoot,
 		"platform_kind":              platformKind,
@@ -799,6 +823,7 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 		"inline_source_maps":         inlineSourceMaps,
 		"debug_symbols":              debugSymbols,
 		"hygiene_leaks":              hygieneLeaks,
+		"authenticode":               authSummary,
 	}, nil
 }
 
@@ -806,11 +831,13 @@ func statusRank(s string) int {
 	switch s {
 	case "FAIL":
 		return 0
-	case "REVIEW":
+	case "WARN":
 		return 1
-	case "PASS":
+	case "REVIEW":
 		return 2
-	default:
+	case "PASS":
 		return 3
+	default:
+		return 4
 	}
 }

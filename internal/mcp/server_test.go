@@ -3,6 +3,7 @@ package mcp
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -874,5 +875,83 @@ func TestMCPDemoCheckAnd32KiBPagination(t *testing.T) {
 	}
 	if full["status"] != "BLOCKED" || full["unexpected_count"] != float64(220) {
 		t.Fatalf("expected reassembled BLOCKED with 220 unexpected files, got status=%v count=%v", full["status"], full["unexpected_count"])
+	}
+}
+
+func makeMCPSyntheticPE(signed bool) []byte {
+	const peOff = 0x80
+	const optSize = 240
+	const numDirOff = 108
+	const secDirOff = 144
+	certOff := (peOff + 24 + optSize + 7) &^ 7
+	buf := make([]byte, certOff)
+	buf[0], buf[1] = 'M', 'Z'
+	binary.LittleEndian.PutUint32(buf[0x3C:0x40], uint32(peOff))
+	copy(buf[peOff:peOff+4], []byte{'P', 'E', 0, 0})
+	binary.LittleEndian.PutUint16(buf[peOff+20:peOff+22], uint16(optSize))
+	opt := buf[peOff+24 : peOff+24+optSize]
+	binary.LittleEndian.PutUint16(opt[0:2], 0x020B)
+	binary.LittleEndian.PutUint32(opt[numDirOff:numDirOff+4], 16)
+	if signed {
+		cert := make([]byte, 32)
+		binary.LittleEndian.PutUint32(cert[0:4], uint32(len(cert)))
+		binary.LittleEndian.PutUint16(cert[4:6], 0x0200)
+		binary.LittleEndian.PutUint16(cert[6:8], 0x0002)
+		copy(cert[8:], []byte("SYNTHETIC-PLACEHOLDER-00"))
+		binary.LittleEndian.PutUint32(opt[secDirOff:secDirOff+4], uint32(certOff))
+		binary.LittleEndian.PutUint32(opt[secDirOff+4:secDirOff+8], uint32(len(cert)))
+		buf = append(buf, cert...)
+	}
+	return buf
+}
+
+func TestMCPAuthenticodeAuditAndGodotScan(t *testing.T) {
+	ResetChunkCache()
+	tmp := t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", filepath.Join(tmp, "locks"))
+
+	uproj := filepath.Join(tmp, "u6")
+	_ = os.MkdirAll(filepath.Join(uproj, "Assets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(uproj, "ProjectSettings"), 0o755)
+	_ = os.WriteFile(filepath.Join(uproj, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o644)
+
+	unsignedDir := filepath.Join(tmp, "win_unsigned")
+	_ = os.MkdirAll(unsignedDir, 0o755)
+	_ = os.WriteFile(filepath.Join(unsignedDir, "Game.exe"), makeMCPSyntheticPE(false), 0o644)
+
+	signedDir := filepath.Join(tmp, "win_signed")
+	_ = os.MkdirAll(signedDir, 0o755)
+	_ = os.WriteFile(filepath.Join(signedDir, "Game.exe"), makeMCPSyntheticPE(true), 0o644)
+
+	// grg_audit unsigned vs signed
+	resU, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj, "build": unsignedDir})
+	if isErr {
+		t.Fatalf("grg_audit unsigned failed: %#v", resU)
+	}
+	authU := resU["authenticode"].(map[string]any)
+	if authU["unsigned_count"] != 1 || authU["signed_count"] != 0 {
+		t.Fatalf("expected 1 unsigned in grg_audit, got %#v", authU)
+	}
+	resS, isErr := ExecuteTool("grg_audit", map[string]any{"project": uproj, "build": signedDir})
+	if isErr {
+		t.Fatalf("grg_audit signed failed: %#v", resS)
+	}
+	authS := resS["authenticode"].(map[string]any)
+	if authS["unsigned_count"] != 0 || authS["signed_count"] != 1 {
+		t.Fatalf("expected 1 signed in grg_audit, got %#v", authS)
+	}
+
+	// grg_godot_scan with optional --build
+	gproj := filepath.Join(tmp, "godot")
+	_ = os.MkdirAll(gproj, 0o755)
+	_ = os.WriteFile(filepath.Join(gproj, "project.godot"), []byte("config_version=5\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(gproj, "main.gd"), []byte("extends Node\n"), 0o644)
+	gRes, gErr := ExecuteTool("grg_godot_scan", map[string]any{"project": gproj, "build": unsignedDir})
+	if gErr {
+		t.Fatalf("grg_godot_scan unsigned failed: %#v", gRes)
+	}
+	gAuth := gRes["authenticode"].(map[string]any)
+	if gAuth["unsigned_count"] != 1 {
+		t.Fatalf("expected 1 unsigned in grg_godot_scan, got %#v", gAuth)
 	}
 }

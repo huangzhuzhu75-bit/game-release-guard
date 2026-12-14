@@ -1134,7 +1134,7 @@ const TOOL_FIELDS = {
   grg_security_inspect: ["project"],
   grg_patch_check: ["target", "baseline"],
   grg_patch_check_bkp: ["target", "baseline"],
-  grg_godot_scan: ["project"],
+  grg_godot_scan: ["project", "build"],
   grg_cocos_scan: ["project", "build"],
   grg_gamemaker_scan: ["project", "build"],
   grg_unity_inspect: ["project", "build_req"],
@@ -1582,7 +1582,10 @@ function renderSummaryHTML(tool, p) {
     } else {
       parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
         p.findings.slice(0, 50).map(f => {
-          const loc = (f.file || f.path || "-") + (f.line ? ":" + f.line : "");
+          const evFirst = Array.isArray(f.evidence) && f.evidence.length && typeof f.evidence[0] === "string"
+            ? f.evidence[0] + (f.evidence.length > 1 ? ` (+${f.evidence.length - 1})` : "")
+            : "";
+          const loc = (f.file || f.path || evFirst || "-") + (f.line ? ":" + f.line : "");
           const st = String(f.status || "REVIEW").toUpperCase();
           const cls = st === "PASS" || st === "OK" ? "ok" : (st === "FAIL" || st === "BLOCKED" ? "err" : "warn");
           return `<tr><td class="mono">${escapeHtml(loc)}</td><td><span class="status-cell ${cls}">${escapeHtml(st)}</span></td><td>${escapeHtml(f.id || f.category || f.kind || f.rule || "-")}</td><td>${escapeHtml(f.detail || f.message || f.snippet || "")}</td></tr>`;

@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import __version__, core, demo_check as demo_scope_check, engines_scan, patch_check as build_patch_check, profile as deployment_profile, project_backup, staging
+from . import __version__, authenticode, core, demo_check as demo_scope_check, engines_scan, patch_check as build_patch_check, profile as deployment_profile, project_backup, staging
 from .advanced import binary, integrity, security, unreal
 from .operations import GuardError, Operation
 from .protection._io import Rejected
@@ -328,11 +328,12 @@ def _tool_definitions(lang: str = "bilingual") -> list[dict[str, Any]]:
         },
         {
             "name": "grg_godot_scan",
-            "description": _loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
+            "description": _loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan and optional packaged Windows build Authenticode check reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程及可选 Windows 打包目录 Authenticode 签名检查：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project": {"type": "string", "description": _loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
+                    "build": {"type": "string", "description": _loc(lang, "Optional packaged Godot build directory (never the source project root).", "可选 Godot 打包产物目录（必须与源工程目录互斥）。")},
                     "profile": profile_prop,
                 },
                 "required": ["project"],
@@ -558,7 +559,7 @@ def _execute_tool_raw(
             build_arg = _optional_str(args, "build")
             req_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             report = core.audit(proj, build=Path(build_arg) if build_arg else None, operation=op, profile=req_prof)
-            return {
+            out = {
                 "status": report.get("release_status", "AUDITED"),
                 "automated_gate": report.get("automated_gate"),
                 "requested_profile": report.get("requested_profile"),
@@ -574,7 +575,15 @@ def _execute_tool_raw(
                 "engine_version": report.get("engine_version"),
                 "recon_exposure": report.get("recon_exposure"),
                 "findings": report.get("findings", []),
-            }, False
+            }
+            auth_sum = report.get("authenticode")
+            if isinstance(auth_sum, dict):
+                out["authenticode"] = {
+                    "scanned_count": auth_sum.get("scanned_count", 0),
+                    "signed_count": auth_sum.get("signed_count", 0),
+                    "unsigned_count": auth_sum.get("unsigned_count", 0),
+                }
+            return out, False
 
         if name == "grg_security_inspect":
             proj = core.detect_project(_require_str(args, "project"))
@@ -616,23 +625,45 @@ def _execute_tool_raw(
 
         if name == "grg_godot_scan":
             root = project_backup.safe_path(_require_str(args, "project"))
+            build_arg = _optional_str(args, "build")
             req_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))
             descriptor = core.local_path(root, "project.godot")
             if not descriptor.is_file():
                 raise GuardError("Expected a Godot project directory containing project.godot.")
+            build_root: Path | None = None
+            if build_arg is not None:
+                build_root = project_backup.safe_path(build_arg)
+                if not build_root.is_dir():
+                    raise GuardError("The packaged Godot build folder does not exist.")
+                if build_root == root or root.is_relative_to(build_root):
+                    raise GuardError("Select a packaged Godot build folder, not the source project or its parent.")
             skip = {".git", ".godot", ".gdmaim", core.STATE}
-            rel_names = sorted(
-                p.relative_to(root).as_posix()
-                for p in core.walk_files(root, skip, op)
-            )
+            proj_files = list(core.walk_files(root, skip, op))
+            rel_names = sorted(p.relative_to(root).as_posix() for p in proj_files)
             scanned = godot_scan.scan_project(root, rel_names, operation=op)
-            prof_res = deployment_profile.resolve_effective_profile(req_prof, root, [root], None, skip)
-            prof_findings = deployment_profile.scan_profile_findings(prof_res.active, root, [root], None, skip)
+            pe_targets: list[tuple[Path, str]] = []
+            if build_root is not None:
+                for bf in core.walk_files(build_root, None, op):
+                    brel = bf.relative_to(build_root).as_posix()
+                    if authenticode.is_windows_pe_filename(brel):
+                        pe_targets.append((bf, brel))
+            else:
+                for pf_path in proj_files:
+                    prel = pf_path.relative_to(root).as_posix()
+                    if any(part.startswith(".") for part in prel.split("/")):
+                        continue
+                    if authenticode.is_windows_pe_filename(prel):
+                        pe_targets.append((pf_path, prel))
+            prof_res = deployment_profile.resolve_effective_profile(req_prof, root, [root], build_root, skip)
+            prof_findings = deployment_profile.scan_profile_findings(prof_res.active, root, [root], build_root, skip)
             upd_f = deployment_profile.update_channel_finding(prof_res)
             if upd_f is not None:
                 prof_findings.append(upd_f)
+            auth_finding, auth_summary = authenticode.audit_windows_authenticode(pe_targets)
+            if auth_finding is not None:
+                prof_findings.append(auth_finding)
             blocked = any(pf["status"] == "fail" for pf in prof_findings)
-            return {
+            out = {
                 "status": "BLOCKED" if blocked else "SCANNED",
                 "automated_gate": "failed" if blocked else "passed_with_manual_review",
                 **prof_res.fields(),
@@ -645,7 +676,14 @@ def _execute_tool_raw(
                 "pending_review": list(scanned.pending_review),
                 "findings": [asdict(f) for f in scanned.findings],
                 "profile_findings": prof_findings,
-            }, False
+            }
+            if build_root is not None or auth_summary["scanned_count"] > 0:
+                out["authenticode"] = {
+                    "scanned_count": auth_summary["scanned_count"],
+                    "signed_count": auth_summary["signed_count"],
+                    "unsigned_count": auth_summary["unsigned_count"],
+                }
+            return out, False
 
         if name == "grg_cocos_scan":
             dep_prof = deployment_profile.parse_deployment_profile(_optional_str(args, "profile"))

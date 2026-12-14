@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from . import core, hygiene, profile as deployment_profile, project_backup
+from . import authenticode, core, hygiene, profile as deployment_profile, project_backup
 from .operations import GuardError
 
 _COCOS_SKIP = {".git", core.STATE, "node_modules", "temp", "library", "local", "build", "dist", ".creator"}
@@ -82,8 +82,8 @@ def _walk_checked(root: Path, skip_dirs: set[str], label: str):
 
 
 def _sort_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rank = {"FAIL": 0, "REVIEW": 1, "PASS": 2}
-    return sorted(findings, key=lambda f: (rank.get(f["status"], 3), f.get("file", ""), f.get("line", 0), f["id"]))
+    rank = {"FAIL": 0, "WARN": 1, "REVIEW": 2, "PASS": 3}
+    return sorted(findings, key=lambda f: (rank.get(f["status"], 4), f.get("file", ""), f.get("line", 0), f["id"]))
 
 
 def scan_cocos(
@@ -264,6 +264,7 @@ def scan_cocos(
             raise GuardError("Select an existing Cocos Creator packaged build directory.")
         _validate_cocos_build_path(root, broot)
         jsc, js, smaps, inline_smaps, debug_symbols, hygiene_leaks, backups, settings_files = [], [], [], [], [], [], [], []
+        pe_targets: list[tuple[Path, str]] = []
         unique_risk_files: set[str] = set()
         unique_sym_map_files: set[str] = set()
         raw_assets = 0
@@ -289,6 +290,8 @@ def scan_cocos(
                 js.append(rel)
             elif ext in (".exe", ".dll", ".so", ".dylib", ".apk", ".aab", ".ipa"):
                 has_native = True
+            if authenticode.is_windows_pe_filename(rel):
+                pe_targets.append((full, rel))
             artifact, symbol = hygiene.build_hygiene_kinds(rel, full)
             if artifact or symbol:
                 unique_risk_files.add(rel)
@@ -338,6 +341,22 @@ def scan_cocos(
             )
             findings.append({"id": "COCOS_WEB_TARGET_BOUNDARY", "status": "REVIEW", "category": "web_boundary",
                              "detail": web_detail})
+        auth_finding, auth_summary = authenticode.audit_windows_authenticode(pe_targets)
+        if auth_finding is not None:
+            first_file = (
+                auth_summary["unsigned_files"][0]
+                if auth_summary["unsigned_files"]
+                else (auth_summary["signed_files"][0] if auth_summary["signed_files"] else "")
+            )
+            entry = {
+                "id": auth_finding["id"],
+                "status": auth_finding["status"].upper(),
+                "category": auth_finding["category"],
+                "detail": auth_finding["detail"],
+            }
+            if first_file:
+                entry["file"] = first_file
+            findings.append(entry)
         build_audit = {
             "build_root": str(broot), "platform_kind": platform_kind, "jsc_count": len(jsc),
             "js_count": len(js), "source_map_count": len(smaps), "inline_source_map_count": len(inline_smaps),
@@ -348,6 +367,7 @@ def scan_cocos(
             "settings_files": settings_files, "script_backup_leaks": backups,
             "source_maps": smaps, "inline_source_maps": inline_smaps,
             "debug_symbols": debug_symbols, "hygiene_leaks": hygiene_leaks,
+            "authenticode": auth_summary,
         }
 
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [assets_dir], broot_for_prof, _COCOS_SKIP):
@@ -565,6 +585,7 @@ def scan_gamemaker(
             raise GuardError("Select an existing GameMaker packaged build directory.")
         _require_disjoint(root, broot, "Build directory must be separate from the GameMaker source project root.")
         symbols, inline_smaps, source_leaks, hygiene_leaks, exes, containers = [], [], [], [], [], []
+        pe_targets_gm: list[tuple[Path, str]] = []
         unique_risk_files: set[str] = set()
         unique_sym_map_files: set[str] = set()
         for full in _walk_checked(broot, set(), "GameMaker build directory"):
@@ -593,6 +614,8 @@ def scan_gamemaker(
                 containers.append(_inspect_data_win(full, rel))
             if ext in (".exe", ".app", ".appimage"):
                 exes.append(rel)
+            if authenticode.is_windows_pe_filename(rel):
+                pe_targets_gm.append((full, rel))
         if symbols:
             findings.append({"id": "GM_DEBUG_SYMBOLS_LEAK", "status": "FAIL", "file": symbols[0], "category": "build_leak",
                              "detail": f"Packaged build contains {len(symbols)} debug symbol file(s)."})
@@ -611,6 +634,22 @@ def scan_gamemaker(
             elif runtime_hint in ("yyc_no_code_chunk", "yyc_or_empty_code_chunk"):
                 findings.append({"id": "GM_YYC_INDICATOR", "status": "REVIEW", "file": dw["file"], "category": "yyc_vm",
                                  "detail": f"{dw['file']} has no VM CODE bytecode payload (consistent with YYC; YYC is native compilation, not encryption)."})
+        auth_finding_gm, auth_summary_gm = authenticode.audit_windows_authenticode(pe_targets_gm)
+        if auth_finding_gm is not None:
+            first_file = (
+                auth_summary_gm["unsigned_files"][0]
+                if auth_summary_gm["unsigned_files"]
+                else (auth_summary_gm["signed_files"][0] if auth_summary_gm["signed_files"] else "")
+            )
+            entry = {
+                "id": auth_finding_gm["id"],
+                "status": auth_finding_gm["status"].upper(),
+                "category": auth_finding_gm["category"],
+                "detail": auth_finding_gm["detail"],
+            }
+            if first_file:
+                entry["file"] = first_file
+            findings.append(entry)
         build_audit = {
             "build_root": str(broot), "executables": sorted(exes), "data_containers": containers,
             "runtime_hint": runtime_hint, "symbol_count": len(symbols),
@@ -619,6 +658,7 @@ def scan_gamemaker(
             "hygiene_leak_count": len(unique_risk_files),
             "symbols": sorted(symbols), "inline_source_maps": sorted(inline_smaps),
             "source_leaks": sorted(source_leaks), "hygiene_leaks": sorted(hygiene_leaks),
+            "authenticode": auth_summary_gm,
         }
 
     for pf in deployment_profile.scan_profile_findings(dep_prof, root, [root], broot_for_prof, _GM_SKIP):

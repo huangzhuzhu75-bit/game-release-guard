@@ -579,6 +579,10 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"Try test menus, cheat consoles, level skipping and developer shortcuts.", nil)
 
 		inv := map[string]any{}
+		authSummary := AuthenticodeSummary{
+			SignedFiles:   []string{},
+			UnsignedFiles: []string{},
+		}
 		reconExposedScripts := 0
 		reconMetaExposed := false
 		reconMetaDetail := "no_build_supplied"
@@ -615,6 +619,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			}
 			var totalBytes int64
 			var exes, sensitive, symbols, rawAssets, srcFiles, archives, managed, debugBoot, nonShip []string
+			var peTargets []PEBinaryTarget
 			var hygieneItems []map[string]any
 			uniqueHygieneFiles := map[string]struct{}{}
 			uniqueSymMapFiles := map[string]struct{}{}
@@ -631,6 +636,9 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				base := strings.ToLower(filepath.Base(rel))
 				if ext == ".exe" {
 					exes = append(exes, rel)
+				}
+				if IsWindowsPEFilename(rel) {
+					peTargets = append(peTargets, PEBinaryTarget{FullPath: fp, RelPath: rel})
 				}
 				if base == "steam_appid.txt" || base == "defaultcrypto.ini" || base == "crypto.json" || base == ".env" ||
 					strings.Contains("/"+strings.ToLower(rel)+"/", "/.git/") ||
@@ -723,6 +731,14 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 				add("BUILD_EXECUTABLE", "pass", "artifact", "Windows executable inventory", "Executable presence is not proof the game starts or uses release flags.", exes)
 			} else {
 				add("BUILD_EXECUTABLE", "fail", "artifact", "Windows executable inventory", "No Windows executable found in build directory.", exes)
+			}
+			authFinding, aSum, err := AuditWindowsAuthenticode(peTargets)
+			if err != nil {
+				return err
+			}
+			authSummary = aSum
+			if authFinding != nil {
+				findings = append(findings, *authFinding)
 			}
 			if len(sensitive) > 0 {
 				add("PRIVATE_BUILD_FILES", "fail", "artifact", "Development/private files in the depot",
@@ -825,6 +841,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"engine_version":           p.Version,
 			"project_name":             filepath.Base(p.Root),
 			"inventory":                inv,
+			"authenticode":             authSummary,
 			"recon_exposure": NewReconExposure(
 				reconExposedScripts, reconMetaExposed, reconMetaDetail,
 				reconSymMapLeaks, reconHygieneLeaks, 0, reconContainerStatus,

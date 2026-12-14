@@ -396,11 +396,12 @@ func ToolsForLang(lang string) []ToolDef {
 		},
 		{
 			Name:        "grg_godot_scan",
-			Description: loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
+			Description: loc(lang, "Read-only Godot 4.6.3 / 4.7.2 project scan and optional packaged Windows build Authenticode check reporting GDScript files, auto-preserved dict-key whitelist, and review findings.", "只读扫描 Godot 4.6.3 / 4.7.2 工程及可选 Windows 打包目录 Authenticode 签名检查：输出 GDScript 列表、自动提取字典键白名单及待复核项。"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"project": map[string]any{"type": "string", "description": loc(lang, "Absolute path to Godot project directory containing project.godot.", "含 project.godot 的 Godot 工程目录绝对路径。")},
+					"build":   map[string]any{"type": "string", "description": loc(lang, "Optional packaged Godot build directory (never the source project root).", "可选 Godot 打包产物目录（必须与源工程目录互斥）。")},
 					"profile": profileProp,
 				},
 				"required":             []string{"project"},
@@ -695,7 +696,7 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 		if err != nil {
 			return errPayload(err), true
 		}
-		return map[string]any{
+		out := map[string]any{
 			"status":                   rep["release_status"],
 			"automated_gate":           rep["automated_gate"],
 			"requested_profile":        rep["requested_profile"],
@@ -711,7 +712,15 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 			"engine_version":           rep["engine_version"],
 			"recon_exposure":           rep["recon_exposure"],
 			"findings":                 rep["findings"],
-		}, false
+		}
+		if aSum, ok := rep["authenticode"].(guard.AuthenticodeSummary); ok {
+			out["authenticode"] = map[string]any{
+				"scanned_count":  aSum.ScannedCount,
+				"signed_count":   aSum.SignedCount,
+				"unsigned_count": aSum.UnsignedCount,
+			}
+		}
+		return out, false
 
 	case "grg_security_inspect":
 		projPath, err := reqStr(args, "project")
@@ -802,6 +811,10 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 		if err != nil {
 			return errPayload(err), true
 		}
+		buildPath, err := optStr(args, "build")
+		if err != nil {
+			return errPayload(err), true
+		}
 		profRaw, err := optStr(args, "profile")
 		if err != nil {
 			return errPayload(err), true
@@ -810,11 +823,11 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 		if err != nil {
 			return errPayload(err), true
 		}
-		scanned, err := godot.ScanProjectWithProfile(projPath, prof)
+		scanned, err := godot.ScanProjectWithProfileAndBuild(projPath, buildPath, prof)
 		if err != nil {
 			return errPayload(err), true
 		}
-		return map[string]any{
+		out := map[string]any{
 			"status":                   scanned.Status,
 			"automated_gate":           scanned.AutomatedGate,
 			"requested_profile":        scanned.RequestedProfile,
@@ -835,7 +848,15 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 			"pending_review":           scanned.PendingReview,
 			"findings":                 scanned.Findings,
 			"profile_findings":         scanned.ProfileFindings,
-		}, false
+		}
+		if scanned.Authenticode != nil {
+			out["authenticode"] = map[string]any{
+				"scanned_count":  scanned.Authenticode.ScannedCount,
+				"signed_count":   scanned.Authenticode.SignedCount,
+				"unsigned_count": scanned.Authenticode.UnsignedCount,
+			}
+		}
+		return out, false
 
 	case "grg_cocos_scan":
 		projPath, err := reqStr(args, "project")
