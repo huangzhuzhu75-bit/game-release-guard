@@ -149,6 +149,47 @@ class McpServerTests(unittest.TestCase):
             self.assertFalse(s_err)
             self.assertNotIn("truncated", small)
 
+    def test_readonly_cli_refuses_confirmed_calls_and_invalid_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project, build = root / "project", root / "build"
+            (project / "Assets").mkdir(parents=True)
+            (project / "ProjectSettings").mkdir()
+            (project / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.6.6f1\n", encoding="utf-8")
+            build.mkdir()
+            (build / "Demo.exe").write_bytes(b"NOT AN EXECUTABLE")
+
+            def call(i, name, **args):
+                args.update(dry_run=False, confirm=True)
+                return {"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                        "params": {"name": name, "arguments": args, "readOnlyHint": True}}
+
+            messages = [
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                call(2, "grg_stage", build=str(build), release=str(root / "out"), symbols=str(root / "symbols")),
+                [call(3, "grg_backup", project=str(project), backup_dir=str(root / "backup")),
+                 {"jsonrpc": "2.0", "id": 4, "method": "ping"}],
+            ]
+            data = b"".join(json.dumps(m).encode() + b"\n" for m in messages)
+            for entry in (["steam_release_guard", "mcp"], ["steam_release_guard.mcp_server"]):
+                with self.subTest(entry=entry):
+                    cmd = [sys.executable, "-B", "-m", *entry]
+                    proc = subprocess.run(cmd + ["--readonly", "--lang", "zh"], input=data, capture_output=True)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    listing, direct, batch = map(json.loads, proc.stdout.splitlines())
+                    names = {t["name"] for t in listing["result"]["tools"]}
+                    self.assertEqual(names, set(mcp_server.TOOL_MAP) - {"grg_stage", "grg_backup"})
+                    self.assertEqual(batch[1], {"jsonrpc": "2.0", "id": 4, "result": {}})
+                    for reply in (direct, batch[0]):
+                        self.assertTrue(reply["result"]["isError"])
+                        self.assertIn("--readonly", reply["result"]["structuredContent"]["error"])
+                    for flags in (["--read-only"], ["--readonl"], ["--readonly=false"], ["--lang", "--readonly"]):
+                        invalid = subprocess.run(cmd + flags, input=data, capture_output=True)
+                        self.assertNotEqual(invalid.returncode, 0, flags)
+                        self.assertFalse(invalid.stdout)
+                    for name in ("out", "symbols", "backup"):
+                        self.assertFalse((root / name).exists(), name)
+
     def test_content_length_framed_transport(self):
         req = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}).encode("utf-8")
         framed = f"Content-Length: {len(req)}\r\n\r\n".encode("ascii") + req
