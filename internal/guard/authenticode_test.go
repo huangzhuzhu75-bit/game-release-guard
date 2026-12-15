@@ -2,6 +2,7 @@ package guard_test
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -224,5 +225,58 @@ func TestAuditWindowsAuthenticodeIntegrationAnd64PathCap(t *testing.T) {
 	ev := fMany.Evidence.([]string)
 	if len(ev) != guard.MaxAuthenticodeEvidencePaths+1 || !strings.Contains(ev[len(ev)-1], "+6 more unsigned") {
 		t.Fatalf("expected evidence capped at 64 + summary line, got len=%d last=%q", len(ev), ev[len(ev)-1])
+	}
+}
+
+func TestAuthenticodeUncertainInputs(t *testing.T) {
+	dir := t.TempDir()
+	emptyCert := makeSyntheticPE(true, "signed")
+	binary.LittleEndian.PutUint32(emptyCert[len(emptyCert)-32:], 8)
+	badDirs := makeSyntheticPE(true, "unsigned")
+	binary.LittleEndian.PutUint32(badDirs[0x80+24+108:], 17)
+	noDir := makeSyntheticPE(false, "unsigned")
+	binary.LittleEndian.PutUint32(noDir[0x80+24+92:], 4)
+	cases := []struct {
+		name         string
+		data         []byte
+		kind, reason string
+	}{
+		{"Game.exe", []byte("NOT AN EXECUTABLE"), "invalid", "file_too_small"},
+		{"Text.dll", make([]byte, 80), "invalid", "not_pe_mz"},
+		{"Header.exe", makeSyntheticPE(false, "unsigned")[:100], "unknown", "truncated_pe_header"},
+		{"NoDir.dll", noDir, "unknown", "no_security_directory"},
+		{"BadDirs.exe", badDirs, "unknown", "invalid_directory_count"},
+		{"Short.dll", makeSyntheticPE(true, "truncated"), "unknown", "truncated_certificate_table"},
+		{"Wrong.exe", makeSyntheticPE(false, "wrong_cert_type"), "unknown", "invalid_win_certificate"},
+		{"Empty.dll", emptyCert, "unknown", "invalid_win_certificate"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.name)
+			if err := os.WriteFile(path, tc.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			finding, summary, err := guard.AuditWindowsAuthenticode([]guard.PEBinaryTarget{{FullPath: path, RelPath: tc.name}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if summary.ScannedCount != 1 || summary.SignedCount != 0 || summary.UnsignedCount != 0 || len(summary.SignedFiles)+len(summary.UnsignedFiles) != 0 {
+				t.Fatalf("invalid or inconclusive input classified as signed or unsigned: %+v", summary)
+			}
+			if finding == nil || finding.Status != "warn" || !strings.Contains(finding.Detail, tc.reason) {
+				t.Fatalf("missing reason for manual review: %+v", finding)
+			}
+			if tc.kind == "invalid" && finding.ID == guard.RuleWinUnsignedPESACRisk {
+				t.Fatalf("non-PE triggered SAC risk: %+v", finding)
+			}
+			raw, err := json.Marshal(summary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var counts map[string]any
+			if err := json.Unmarshal(raw, &counts); err != nil || counts[tc.kind+"_count"] != float64(1) {
+				t.Fatalf("missing %s count: %s (%v)", tc.kind, raw, err)
+			}
+		})
 	}
 }

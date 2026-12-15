@@ -110,6 +110,60 @@ class AuthenticodeTests(unittest.TestCase):
             res = authenticode.inspect_pe_authenticode(p, name)
             self.assertEqual((res.signed, res.format, res.reason), (want_signed, want_fmt, want_reason), name)
 
+    def test_uncertain_inputs_are_neither_signed_nor_unsigned(self) -> None:
+        empty_cert = bytearray(make_synthetic_pe(cert_mode="signed"))
+        struct.pack_into("<I", empty_cert, len(empty_cert) - 32, 8)
+        bad_dirs = bytearray(make_synthetic_pe())
+        struct.pack_into("<I", bad_dirs, 0x80 + 24 + 108, 17)
+        no_dir = bytearray(make_synthetic_pe(pe64=False))
+        struct.pack_into("<I", no_dir, 0x80 + 24 + 92, 4)
+        cases = [
+            ("Game.exe", b"NOT AN EXECUTABLE", "invalid", "file_too_small"),
+            ("Text.dll", bytes(80), "invalid", "not_pe_mz"),
+            ("Header.exe", make_synthetic_pe()[:100], "unknown", "truncated_pe_header"),
+            ("NoDir.dll", no_dir, "unknown", "no_security_directory"),
+            ("BadDirs.exe", bad_dirs, "unknown", "invalid_directory_count"),
+            ("Short.dll", make_synthetic_pe(cert_mode="truncated"), "unknown", "truncated_certificate_table"),
+            ("Wrong.exe", make_synthetic_pe(cert_mode="wrong_cert_type"), "unknown", "invalid_win_certificate"),
+            ("Empty.dll", empty_cert, "unknown", "invalid_win_certificate"),
+        ]
+        for name, data, kind, reason in cases:
+            with self.subTest(name=name):
+                p = self.root / name
+                p.write_bytes(data)
+                finding, summary = authenticode.audit_windows_authenticode([(p, name)])
+                self.assertEqual(summary["scanned_count"], 1)
+                for state in ("signed", "unsigned"):
+                    self.assertEqual(summary[state + "_count"], 0)
+                    self.assertEqual(summary[state + "_files"], [])
+                self.assertEqual(summary[kind + "_count"], 1)
+                self.assertEqual(summary[kind + "_files"], [name])
+                self.assertEqual(finding["status"], "warn")
+                self.assertIn(reason, finding["detail"])
+                if kind == "invalid":
+                    self.assertNotEqual(finding["id"], authenticode.RULE_WIN_UNSIGNED_PE_SAC_RISK)
+
+    def test_mixed_input_preserves_real_unsigned_warning(self) -> None:
+        proj = self._make_unity_project()
+        build = self.root / "mixed"
+        build.mkdir()
+        (build / "Game.exe").write_bytes(make_synthetic_pe())
+        (build / "Signed.dll").write_bytes(make_synthetic_pe(cert_mode="signed"))
+        (build / "Text.dll").write_bytes(b"NOT AN EXECUTABLE")
+        (build / "Short.dll").write_bytes(make_synthetic_pe(cert_mode="truncated"))
+        report = core.audit(proj, build)
+        self.assertEqual(report["authenticode"]["unsigned_files"], ["Game.exe"])
+        finding = next(f for f in report["findings"] if f["id"] == authenticode.RULE_WIN_UNSIGNED_PE_SAC_RISK)
+        self.assertEqual(finding["status"], "warn")
+        self.assertIn("0x11C7", finding["detail"])
+        self.assertIn("truncated_certificate_table", finding["detail"])
+        self.assertIn("file_too_small", finding["detail"])
+        result, error = mcp_server.execute_tool("grg_audit", {"project": str(proj.root), "build": str(build)})
+        self.assertFalse(error, result)
+        self.assertEqual(result["authenticode"]["scanned_count"], 4)
+        for state in ("signed", "unsigned", "invalid", "unknown"):
+            self.assertEqual(result["authenticode"][state + "_count"], 1)
+
     def test_audit_cli_fail_on_warnings_and_64_path_cap(self) -> None:
         proj = self._make_unity_project()
 

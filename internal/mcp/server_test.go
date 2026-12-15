@@ -954,4 +954,20 @@ func TestMCPAuthenticodeAuditAndGodotScan(t *testing.T) {
 	if gAuth["unsigned_count"] != 1 {
 		t.Fatalf("expected 1 unsigned in grg_godot_scan, got %#v", gAuth)
 	}
+
+	for name, data := range map[string][]byte{
+		"Text.exe":  []byte("NOT AN EXECUTABLE"),
+		"Short.dll": makeMCPSyntheticPE(true)[:100],
+	} {
+		if err := os.WriteFile(filepath.Join(signedDir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ tool, project string }{{"grg_audit", uproj}, {"grg_godot_scan", gproj}} {
+		out, failed := ExecuteTool(tc.tool, map[string]any{"project": tc.project, "build": signedDir})
+		counts, ok := out["authenticode"].(map[string]any)
+		if failed || !ok || counts["scanned_count"] != 3 || counts["signed_count"] != 1 || counts["unsigned_count"] != 0 || counts["invalid_count"] != 1 || counts["unknown_count"] != 1 {
+			t.Fatalf("%s misclassified mixed input: %#v", tc.tool, counts)
+		}
+	}
 }
