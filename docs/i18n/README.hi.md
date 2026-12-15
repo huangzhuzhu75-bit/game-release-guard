@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · **हिन्दी**
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>गेम के कोड और एसेट को अनपैकिंग, रिवर्स इंजीनियरिंग और चोरी से बचाएँ।</strong></p>
+<p align="center"><strong>Unity, Godot, Unreal, Cocos और GameMaker के गेम रिलीज़ से पहले सुरक्षित करें। डीबग सिंबल अलग करके, कोड को समझना कठिन बनाकर और बिना ड्राइवर इंस्टॉल किए फ़ाइलों की अखंडता जाँचकर गेम से कोड और एसेट निकालना मुश्किल बनाएँ।</strong></p>
+
+अलग डीबग सिंबल फ़ाइलों को रिलीज़ से बाहर रखें और डेमो की फ़ाइल सूची व पैकेज के भीतर की सामग्री खुद जाँचें ताकि स्क्रिप्ट, एसेट या अभी तक जारी न किए गए लेवल गलती से साझा न हों। कोड ऑब्फ़स्केशन सिर्फ़ Unity और Godot की कुछ बिल्ड प्रक्रियाओं में उपलब्ध है और Cocos व GameMaker में जाँच के दौरान फ़ाइलें केवल पढ़ी जाती हैं।
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

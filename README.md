@@ -1,14 +1,22 @@
+<p align="center"><img src="docs/assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
 
 # Game Release Guard (`grg`)
 
-**Protect game code and assets against unpacking, reverse engineering and asset theft.**
+**Release hardening for Unity, Godot, Unreal, Cocos & GameMaker. Strip symbols, obfuscate builds, and protect game code & assets from unpacking.**
+
+</div>
+
+Set aside standalone debug symbol files and check the demo manifest for scripts, assets or unreleased levels shipped by mistake, then review bundle contents manually. Obfuscation is available only in select Unity and Godot workflows, while Cocos and GameMaker checks are read-only.
 
 Run `grg` locally before you ship. Find exposed source maps, debug symbols and private files, then check the build you intend to distribute. Use the native CLI, Web UI, local MCP server or the standalone [AI Skill](#ai-skill).
 
 **v0.8.8** adds [demo file checks](#deployment-profiles) and distinguishes unsigned Windows binaries from invalid files and inconclusive signature checks.
+
+<div align="center">
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Release](https://img.shields.io/badge/Version-v0.8.8-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)

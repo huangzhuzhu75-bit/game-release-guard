@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>게임 패키지 추출, 리버스 엔지니어링, 무단 도용으로부터 게임 코드와 에셋을 보호하세요.</strong></p>
+<p align="center"><strong>Unity, Godot, Unreal, Cocos, GameMaker용 출시 빌드 보호 도구입니다. 디버그 심볼 분리, 코드 난독화, 드라이버 설치가 필요 없는 무결성 검증으로 게임 코드와 에셋의 무단 추출 위험을 줄입니다.</strong></p>
+
+별도 디버그 심볼 파일은 배포본에서 제외하고 체험판에 스크립트, 에셋, 미공개 스테이지가 섞이지 않았는지 확인하세요. 에셋 번들 내부는 직접 확인해야 하며, 난독화는 Unity와 Godot의 일부 빌드 절차에서만 지원하고 Cocos와 GameMaker에서는 읽기 전용 검사만 제공합니다.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protégez le code et les ressources du jeu contre le dépaquetage, la rétro-ingénierie et le vol de ressources.</strong></p>
+<p align="center"><strong>Sécurisez vos jeux avant publication avec Unity, Godot, Unreal, Cocos et GameMaker. Isolez les symboles de débogage, obscurcissez le code et vérifiez l’intégrité sans installer de pilote pour compliquer l’extraction du code et des ressources.</strong></p>
+
+Excluez les fichiers de symboles de la distribution et vérifiez manuellement le contenu des archives pour éviter que la démo ne dévoile des scripts, des ressources ou des niveaux inédits. Seules certaines procédures sous Unity et Godot permettent l’obscurcissement du code, tandis que les contrôles sous Cocos et GameMaker se font en lecture seule.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

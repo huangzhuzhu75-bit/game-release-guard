@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>防遊戲拆包，護程式碼和素材</strong></p>
+<p align="center"><strong>為 Unity、Godot、Unreal、Cocos 和 GameMaker 打造的發行防護工具。分離偵錯符號、混淆程式碼，搭配免驅動程式的完整性驗證，降低遊戲程式碼和素材遭拆包擷取的風險。</strong></p>
+
+將獨立的偵錯符號檔移出發行清單，核對試玩版是否夾帶腳本、素材或未公開關卡，資源包內的內容仍須人工檢查。各引擎支援的功能不同，只有 Unity 和 Godot 的特定流程支援混淆，Cocos 和 GameMaker 僅提供唯讀檢查。
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

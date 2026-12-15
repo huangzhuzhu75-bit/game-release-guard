@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Deutsch** · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Schütze Spielcode und Assets vor dem Entpacken, Reverse Engineering und Diebstahl.</strong></p>
+<p align="center"><strong>Schütze deine Spiele vor der Veröffentlichung mit Unity, Godot, Unreal, Cocos und GameMaker. Lagere Debugsymbole aus, verschleiere Code und prüfe die Integrität ohne zusätzliche Treiber, um das Extrahieren von Code und Assets zu erschweren.</strong></p>
+
+Lass separate Symboldateien bei der Auslieferung weg und prüfe auch die Paketinhalte von Hand, damit die Demo keine Skripte, Assets oder unveröffentlichten Level preisgibt. Nur bestimmte Abläufe in Unity und Godot unterstützen die Verschleierung, bei Cocos und GameMaker sind nur Prüfungen ohne Schreibzugriff möglich.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

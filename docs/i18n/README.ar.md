@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · **العربية** · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>احمِ شيفرة اللعبة وأصولها من فك الحزم والهندسة العكسية وسرقة الأصول.</strong></p>
+<p align="center"><strong>حماية إصدارات الألعاب المبنية باستخدام Unity وGodot وUnreal وCocos وGameMaker. افصل رموز تصحيح الأخطاء وموّه الشيفرة وتحقق من سلامة الملفات دون تثبيت برامج تشغيل لتصعيب استخراج شيفرة اللعبة ومواردها.</strong></p>
+
+استبعد ملفات الرموز المنفصلة من الإصدار وراجع قائمة ملفات النسخة التجريبية لتفادي تسريب نصوص برمجية أو موارد أو مراحل لم تُنشر بعد، وافحص محتويات الحزم يدويًا. يقتصر التمويه على مسارات بناء محددة في Unity وGodot، وتقتصر فحوصات Cocos وGameMaker على القراءة فقط.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

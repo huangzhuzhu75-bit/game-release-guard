@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protege el código y los recursos del juego frente al desempaquetado, la ingeniería inversa y el robo de recursos.</strong></p>
+<p align="center"><strong>Protege tus versiones de Unity, Godot, Unreal, Cocos y GameMaker. Separa los símbolos de depuración, ofusca el código y verifica la integridad sin instalar controladores para dificultar la extracción de código y recursos.</strong></p>
+
+Excluye los archivos de símbolos de la distribución y revisa a mano el contenido de los paquetes para evitar que la demo revele scripts, recursos o niveles inéditos. Solo ciertos flujos de Unity y Godot permiten ofuscar el código, mientras que en Cocos y GameMaker las comprobaciones son de solo lectura.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

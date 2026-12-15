@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>ゲームのコードと素材を、パッケージの展開、リバースエンジニアリング、盗用から守ります。</strong></p>
+<p align="center"><strong>Unity、Godot、Unreal、Cocos、GameMaker 向けのリリース保護ツール。デバッグシンボルの分離、コードの難読化、ドライバー不要の整合性検証で、ゲームのコードや素材の抜き取りを難しくします。</strong></p>
+
+デバッグシンボルの別ファイルを配布対象から外し、体験版にスクリプトや素材、未公開ステージが紛れ込んでいないか確認しましょう。アセットバンドルの中身は手動で確認する必要があり、難読化は Unity と Godot の一部の手順に限られ、Cocos と GameMaker は読み取り専用の検査に対応します。
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

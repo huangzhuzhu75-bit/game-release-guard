@@ -1,3 +1,5 @@
+<p align="center"><img src="../assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · **Русский** · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
@@ -5,7 +7,9 @@
 </div>
 
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Защитите код и ресурсы игры от распаковки, обратной разработки и кражи ресурсов.</strong></p>
+<p align="center"><strong>Защита игр на Unity, Godot, Unreal, Cocos и GameMaker перед выпуском. Отделяйте отладочные символы, применяйте обфускацию и проверяйте целостность без установки драйверов, чтобы затруднить извлечение кода и ресурсов.</strong></p>
+
+Исключите отдельные файлы символов из поставки и проверьте, не попали ли в демоверсию скрипты, ресурсы и неопубликованные уровни по ошибке. Содержимое пакетов нужно сверять вручную, обфускация доступна лишь в отдельных сценариях сборки Unity и Godot, а проверки Cocos и GameMaker работают только в режиме чтения.
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)

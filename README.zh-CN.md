@@ -1,14 +1,22 @@
+<p align="center"><img src="docs/assets/grg-logo.png" width="192" alt="Game Release Guard (GRG)"></p>
+
 <div align="center">
 
 [English](README.md) · **简体中文** · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
 
 # Game Release Guard (`grg`)
 
-**防游戏拆包，护代码和素材**
+**专为五大游戏引擎打造的发版防拆包工具&#8212;&#8212;物理剥离调试符号、引擎级混淆与零驱动校验，守住你的游戏脚本、模型、贴图、音频与未公开关卡。**
+
+</div>
+
+把独立的调试符号文件分到发布目录外，核对试玩版清单，避免脚本、素材和未公开关卡误发，资源包内部仍需人工检查。各引擎支持范围不同，混淆仅适用于 Unity 和 Godot 的特定流程，Cocos 和 GameMaker 仅提供只读检查。
 
 发版前，用 `grg` 在本机检查准备交付的游戏包，找出误带的源码映射、调试符号和私有文件。可以使用原生命令行、网页控制台、本地 MCP 或独立的 [AI Skill](#ai-skill)。
 
 **v0.8.8** 新增[试玩包文件清单检查](#deployment-profiles)，并在 Windows 签名检查中区分未签名、文件无效和无法判定。
+
+<div align="center">
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
 [![Release](https://img.shields.io/badge/版本-v0.8.8-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
