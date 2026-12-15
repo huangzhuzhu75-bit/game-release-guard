@@ -748,7 +748,7 @@
         </button>
         <button class="nav-btn" type="button" role="tab" data-tab="demo_scope" aria-selected="false" onclick="selectTab('demo_scope')">
           <span class="nav-name" data-i18n="nav_demo_scope">试玩包防漏检</span>
-          <span class="nav-desc" data-i18n="nav_demo_scope_d">Demo 白名单预览与正式版内容防泄露</span>
+          <span class="nav-desc" data-i18n="nav_demo_scope_d">试玩包文件清单预览与核对</span>
         </button>
         <button class="nav-btn" type="button" role="tab" data-tab="setup_ai" aria-selected="false" onclick="selectTab('setup_ai')">
           <span class="nav-name" data-i18n="nav_setup_ai">一键接入 AI</span>
@@ -890,7 +890,7 @@ const I18N = {
     nav_backup: "备份与暂存",
     nav_backup_d: "工程外完整备份与符号分离预览",
     nav_demo_scope: "试玩包防漏检",
-    nav_demo_scope_d: "Demo 白名单预览与正式版内容防泄露",
+    nav_demo_scope_d: "试玩包文件清单预览与核对",
     demo_unexpected_hdr: "未授权的额外文件（阻断项，疑似泄露正式版内容）",
     demo_missing_hdr: "白名单中缺失的试玩包文件",
     demo_mismatch_hdr: "严格 SHA-256 哈希漂移（阻断项）",
@@ -974,7 +974,7 @@ const I18N = {
     nav_backup: "Backup & Stage",
     nav_backup_d: "Verified backups and symbol staging preview",
     nav_demo_scope: "Demo Scope Guard",
-    nav_demo_scope_d: "Demo allowlist preview & unreleased-content guard",
+    nav_demo_scope_d: "Preview and check a demo file list",
     demo_unexpected_hdr: "Unexpected extra files (blocking, possible unreleased content)",
     demo_missing_hdr: "Missing required Demo files",
     demo_mismatch_hdr: "Strict SHA-256 hash mismatches (blocking)",
@@ -1069,9 +1069,9 @@ const TABS = {
   },
   demo_scope: {
     title: { zh: "试玩包防漏检 (Demo Scope Guard)", en: "Demo Scope Guard" },
-    sub: { zh: "防止公开试玩包或 Playtest 意外夹带正式版关卡、脚本或资源，也支持从干净试玩包只读生成确定性白名单预览。", en: "Prevent public Demo or Playtest builds from accidentally leaking unreleased full-game scenes, scripts, or asset bundles, or preview a deterministic allowlist from a clean Demo build." },
+    sub: { zh: "从核对过的试玩包预览白名单，再检查交付目录中的文件路径和指定哈希。不会检查资源包内部的内容。", en: "Preview an allowlist from a reviewed demo. Compare file paths and selected hashes before release. The check cannot inspect content inside allowed archives." },
     tools: [
-      { id: "grg_demo_check_run", realTool: "grg_demo_check", endpoint: "/api/demo-check", previewAllowlist: false, label: { zh: "试玩包防漏检", en: "Demo Scope Check" }, cta: { zh: "运行试玩包防漏检", en: "Run Demo Scope Check" }, caption: { zh: "100% 纯离线只读核验：拦截未在白名单内的正式版文件，报告缺失文件、严格哈希漂移及显式跳过的可变路径。", en: "100% offline read-only guard: blocks unexpected files outside the allowlist, reports missing files, strict SHA-256 drift, and explicitly listed mutable paths." } },
+      { id: "grg_demo_check_run", realTool: "grg_demo_check", endpoint: "/api/demo-check", previewAllowlist: false, label: { zh: "试玩包防漏检", en: "Demo Scope Check" }, cta: { zh: "运行试玩包防漏检", en: "Run Demo Scope Check" }, caption: { zh: "离线核对文件清单，拦截未获允许的额外文件，报告缺失项、哈希变动和跳过的可变路径。", en: "100% offline read-only guard: blocks unexpected files outside the allowlist, reports missing files, strict SHA-256 drift, and explicitly listed mutable paths." } },
       { id: "grg_demo_allowlist_preview", realTool: "grg_demo_check", endpoint: "/api/demo-check", previewAllowlist: true, label: { zh: "生成白名单预览", en: "Allowlist Preview" }, cta: { zh: "预览 Demo 白名单 JSON", en: "Preview Demo Allowlist" }, caption: { zh: "100% 只读扫描干净试玩包目录并生成排序后的白名单 JSON 预览（含逐文件 SHA-256），不写入磁盘。", en: "100% read-only scan of a clean Demo build returning a sorted allowlist JSON preview with SHA-256 digests without writing to disk." } }
     ]
   },

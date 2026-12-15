@@ -172,7 +172,16 @@ func run(args []string) int {
 		fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 		noOpen := fs.Bool("no-open", false, "Do not automatically open the browser")
 		listenAddr := fs.String("listen", "127.0.0.1:0", "Loopback listen address (127.0.0.1:<port>)")
-		_ = fs.Parse(rest)
+		if err := fs.Parse(rest); err != nil {
+			if err == flag.ErrHelp {
+				return 0
+			}
+			return 1
+		}
+		if fs.NArg() != 0 {
+			fs.Usage()
+			return 1
+		}
 		if err := webui.ServeWithAddr(*listenAddr, !*noOpen); err != nil {
 			fmt.Fprintln(os.Stderr, "ERROR:", err)
 			return 1

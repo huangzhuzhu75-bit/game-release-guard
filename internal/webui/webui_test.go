@@ -313,3 +313,45 @@ func TestWebUIDemoCheckEndpoint(t *testing.T) {
 		t.Fatalf("expected CLEAN from /api/demo-check, got %d: %s", r3.StatusCode, string(b3))
 	}
 }
+
+func TestWebUIAuditInvalidPE(t *testing.T) {
+	project, build := t.TempDir(), t.TempDir()
+	t.Setenv("SRG_LOCK_DIRECTORY", t.TempDir())
+	for _, dir := range []string{"Assets", "ProjectSettings"} {
+		if err := os.Mkdir(filepath.Join(project, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, "ProjectSettings", "ProjectVersion.txt"), []byte("m_EditorVersion: 6000.6.6f1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(build, "Game.exe"), []byte("NOT AN EXECUTABLE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"name": "grg_audit", "arguments": map[string]string{"project": project, "build": build},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/tool", bytes.NewReader(body))
+	req.Header.Set("X-GRG-Token", "test-only")
+	rec := httptest.NewRecorder()
+	NewHandler("test-only").ServeHTTP(rec, req)
+	var result struct {
+		Authenticode guard.AuthenticodeSummary
+		Findings     []guard.Finding
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || result.Authenticode.InvalidCount != 1 || result.Authenticode.UnsignedCount != 0 {
+		t.Fatalf("unexpected web audit %d: %+v", rec.Code, result.Authenticode)
+	}
+	for _, f := range result.Findings {
+		if f.Category == "signing" && f.ID == guard.RuleWinPESignatureUnknown && f.Status == "warn" && strings.Contains(f.Detail, "file_too_small") {
+			return
+		}
+	}
+	t.Fatal("web audit did not flag invalid input for review")
+}
