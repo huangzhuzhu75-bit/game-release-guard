@@ -107,7 +107,7 @@ Game Release Guard 在 Go 原生 CLI、Python CLI、离线网页控制台（`grg
 |---|---|
 | **① 引擎发布工具链（零 Python 单文件 `grg` + 兼容 Python CLI/GUI）** | Unity 6 / Unreal 5 备份恢复、配置适配、符号分离、发布检查与回滚；**Godot 4.6.3 / 4.7.2 原生保护**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符号混淆、PCK v3/v4、外部固定版本号 Ed25519 签验与句柄锁定逐次签验后启动；旧 Python 模块继续保留自定义 3D AES-256 模板编译与 57 KB C 启动器）。 |
 | **② 五引擎中英双语 AI Skill** | 单目录 [Skill ZIP](downloads/game-release-guard-skill.zip)（17 文件，零 Python，含 `SKILL.md` / `SKILL.en.md` 与五大引擎中英双语文档），覆盖 Unity、Unreal、Godot、Cocos Creator、GameMaker 的多语言安全开发、只读检查与授权加固。 |
-| **③ 零依赖本地离线 stdio MCP（15 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）与兼容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 均对齐 15 工具与 `0.8.8`，仅通过本机标准输入输出（stdio）纯离线通信（绝非远程服务，全程 100% 离线），默认中英双语工具描述，提供 13 个只读审查与分页工具（含试玩包防漏检 `grg_demo_check` 与离线补丁对比 `grg_patch_check`，支持可选 `profile: "auto"\|"offline"\|"online"`，默认 `"auto"`；在完整序列化 JSON-RPC 传输帧层面严格执行 32 KiB 预算，覆盖成功内联、保留 `isError: true` 的大错误/差异分页与 `grg_read_chunk` 严格 UTF-8 字符边界 LRU 会话分页）及 2 个双门控（`dry_run=false` + `confirm=true`）写入工具。 |
+| **③ 零依赖本地离线 stdio MCP（15 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en] [--readonly]`（零 Python）与兼容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en] [--readonly]` 在 `0.8.8` 默认提供 15 个工具，加 `--readonly` 时仅提供 13 个只读工具，仅通过本机标准输入输出（stdio）纯离线通信（绝非远程服务，全程 100% 离线），默认中英双语工具描述，提供 13 个只读审查与分页工具（含试玩包防漏检 `grg_demo_check` 与离线补丁对比 `grg_patch_check`，支持可选 `profile: "auto"\|"offline"\|"online"`，默认 `"auto"`；在完整序列化 JSON-RPC 传输帧层面严格执行 32 KiB 预算，覆盖成功内联、保留 `isError: true` 的大错误/差异分页与 `grg_read_chunk` 严格 UTF-8 字符边界 LRU 会话分页）及 2 个双门控（`dry_run=false` + `confirm=true`）写入工具。 |
 | **Cocos Creator & GameMaker 原生只读审计 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 与 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（只读识别版本、`cc/env`、`script-backup` 泄露、Native JSC/Web 边界、`.yyp`、`Included Files` 与 `data.win` IFF VM/YYC 指标）+ AI Skill 指引；不提供本地自动化加密器。 |
 
 **三条线可按需单用或组合。** AI Skill 与单文件原生版 `grg`（CLI / 离线控制台 / 本地离线 stdio MCP）均无需 Python；兼容 Python 工具链需要已有 Python 3.10+。
@@ -231,6 +231,8 @@ ZIP 包含中英双语核心 Skill（`SKILL.md` / `SKILL.en.md`）、五大引�
 ## 本地离线 stdio MCP
 
 `grg mcp` 通过本机标准输入输出提供审计和补丁对比等工具。接入 AI 助手前，请另行核对客户端的数据处理设置。
+
+只做检查时，用 `grg mcp --readonly` 或 `python -m steam_release_guard mcp --readonly` 启动。服务只列出并允许调用 13 个只读工具。直接或批量调用 `grg_backup` 和 `grg_stage` 均返回 `READ_ONLY`，即使已确认也会拒绝。默认模式保留全部 15 个工具和原有写入确认要求。
 
 ### 快速启动（推荐，零 Python）
 

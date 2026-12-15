@@ -65,8 +65,8 @@ type pendingReply struct {
 	size     int
 }
 
-func collectReply(msg any, lang string, limit int, group string) pendingReply {
-	r := handleOne(msg, lang, limit)
+func (s Server) collectReply(msg any, limit int, group string) pendingReply {
+	r := s.handleOne(msg, limit)
 	if r == nil {
 		return pendingReply{}
 	}
@@ -104,10 +104,10 @@ func (r *pendingReply) compactTool(limit int, group string, preview int) {
 	}
 }
 
-func handlePayloadWithLimit(val any, lang string, limit int) any {
+func (s Server) handlePayloadWithLimit(val any, limit int) any {
 	arr, batch := val.([]any)
 	if !batch {
-		reply := collectReply(val, lang, limit, "").response
+		reply := s.collectReply(val, limit, "").response
 		if reply == nil {
 			return nil
 		}
@@ -120,7 +120,7 @@ func handlePayloadWithLimit(val any, lang string, limit int) any {
 	var replies []pendingReply
 	size := 1 // Brackets and a comma per member, minus the last comma.
 	for _, item := range arr {
-		reply := collectReply(item, lang, limit-2, group)
+		reply := s.collectReply(item, limit-2, group)
 		if reply.response != nil {
 			replies = append(replies, reply)
 			size += reply.size + 1

@@ -78,6 +78,8 @@ python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-
 
 # 启动 15 工具本地离线 stdio MCP（内置 grg_demo_check 与 grg_patch_check，纯本机标准输入输出通信）
 ./grg mcp --lang bilingual
+# 启动时限制为 13 个只读工具，拒绝备份与暂存调用，包括已确认的批量请求
+./grg mcp --readonly
 ```
 
 ```powershell
@@ -88,6 +90,7 @@ python -m steam_release_guard patch-check 'D:/Builds/MyGame-v1.1' --baseline 'D:
 python -m steam_release_guard demo-check --init-allowlist 'D:/Trust/demo-allowlist.json' --build 'D:/Builds/MyGame-Demo' --json
 python -m steam_release_guard demo-check --build 'D:/Builds/MyGame-Demo-Candidate' --allowlist 'D:/Trust/demo-allowlist.json' --strict-hash --json
 python -m steam_release_guard mcp --lang bilingual
+python -m steam_release_guard mcp --readonly
 ```
 
 ## 双击使用

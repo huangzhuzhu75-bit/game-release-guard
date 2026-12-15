@@ -49,7 +49,7 @@ Usage:
 Core commands:
   setup-ai [--client all|claude|cursor|codex|agents] [--home <dir>] [--apply] [--json]
                               One-click local AI assistant setup (dry-run preview by default; --apply installs embedded Skill + local offline stdio MCP with .bak backups)
-  mcp [--lang bilingual|zh|en] Run the local offline zero-dependency MCP JSON-RPC 2.0 stdio server (15 tools)
+  mcp [--lang bilingual|zh|en] [--readonly] Run the local MCP stdio server (15 tools, 13 with --readonly)
   ui [--listen 127.0.0.1:0] [--no-open]
                               Launch the local loopback Web UI in your browser
   plan <project> [--encrypt-pak-index] [--profile auto|offline|online]
@@ -158,12 +158,39 @@ func run(args []string) int {
 		fmt.Print(setupai.FormatText(res))
 		return code
 	case "mcp":
-		vals, bools, _ := splitFlagsAndPos(rest, map[string]bool{"lang": true})
-		if bools["help"] {
-			fmt.Println("Usage: grg mcp [--lang bilingual|zh|en]")
-			return 0
+		var server mcp.Server
+		fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+		const usage = "Usage: grg mcp [--lang bilingual|zh|en] [--readonly]\n" +
+			"  --readonly  Offer only 13 read-only tools. Reject grg_backup and grg_stage even with confirmation."
+		fs.Usage = func() {}
+		fs.Func("lang", "Tool description language", func(value string) error {
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "bilingual", "zh", "zh-cn", "zh_cn", "cn", "en", "en-us", "en_us":
+				server.Lang = value
+				return nil
+			}
+			return fmt.Errorf("expected bilingual, zh or en")
+		})
+		fs.BoolFunc("readonly", "Allow read-only tools only", func(value string) error {
+			if value != "true" {
+				return fmt.Errorf("use --readonly without a value")
+			}
+			server.ReadOnly = true
+			return nil
+		})
+		if err := fs.Parse(rest); err != nil {
+			if err == flag.ErrHelp {
+				fmt.Println(usage)
+				return 0
+			}
+			fmt.Fprintln(os.Stderr, usage)
+			return 1
 		}
-		if err := mcp.ServeStdioWithLang(os.Stdin, os.Stdout, vals["lang"]); err != nil {
+		if fs.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, usage)
+			return 1
+		}
+		if err := server.ServeStdio(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "ERROR:", err)
 			return 1
 		}

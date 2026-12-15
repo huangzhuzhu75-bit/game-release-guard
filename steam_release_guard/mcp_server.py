@@ -788,7 +788,11 @@ def _execute_tool_raw(
         return {"status": "ERROR", "code": code, "error": str(err)}, True
 
 
-def _handle_one(msg: Any, lang: str, body_limit: int) -> dict[str, Any] | None:
+def _allowed(name: str, readonly: bool) -> bool:
+    return not readonly or TOOL_MAP[name]["annotations"].get("readOnlyHint") is True
+
+
+def _handle_one(msg: Any, lang: str, body_limit: int, readonly: bool) -> dict[str, Any] | None:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return {
             "jsonrpc": "2.0",
@@ -822,7 +826,8 @@ def _handle_one(msg: Any, lang: str, body_limit: int) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _tool_definitions(lang)}}
+        tools = [t for t in _tool_definitions(lang) if _allowed(t["name"], readonly)]
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
 
     if method == "tools/call":
         if not isinstance(params, dict) or not isinstance(params.get("name"), str):
@@ -838,6 +843,9 @@ def _handle_one(msg: Any, lang: str, body_limit: int) -> dict[str, Any] | None:
                 "id": req_id,
                 "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
             }
+        if not _allowed(tool_name, readonly):
+            error = {"status": "ERROR", "code": "READ_ONLY", "error": f"{tool_name} is disabled in --readonly mode."}
+            return _build_tool_call_response(req_id, error, True)
         if not _can_return_tool_result(req_id, tool_name, body_limit):
             return _rpc_error(
                 req_id, -32600, "Request ID leaves insufficient room for a tool response within the 32 KiB frame budget."
@@ -884,8 +892,8 @@ def _compact_tool_reply(
     return smaller if _serialized_wire_bytes(smaller) < _serialized_wire_bytes(reply) else reply
 
 
-def _collect_reply(msg: Any, lang: str, limit: int, group: str) -> tuple[dict[str, Any] | None, str, int]:
-    reply = _handle_one(msg, lang, limit)
+def _collect_reply(msg: Any, lang: str, limit: int, group: str, readonly: bool) -> tuple[dict[str, Any] | None, str, int]:
+    reply = _handle_one(msg, lang, limit, readonly)
     if reply is None:
         return None, "", 0
     tool = ""
@@ -906,25 +914,25 @@ def _collect_reply(msg: Any, lang: str, limit: int, group: str) -> tuple[dict[st
     return reply, tool, size
 
 
-def handle_message(msg: Any, lang: str = "bilingual") -> dict[str, Any] | None:
+def handle_message(msg: Any, lang: str = "bilingual", *, readonly: bool = False) -> dict[str, Any] | None:
     """Process one request or notification with the JSONL frame budget."""
-    return _collect_reply(msg, lang, _response_body_limit(), "")[0]
+    return _collect_reply(msg, lang, _response_body_limit(), "", readonly)[0]
 
 
 def handle_payload(
-    payload: Any, lang: str = "bilingual", *, framing: str = "jsonl",
+    payload: Any, lang: str = "bilingual", *, framing: str = "jsonl", readonly: bool = False,
 ) -> dict[str, Any] | list[dict[str, Any]] | None:
     """Process one request or retain the correlated members of a JSON-RPC batch."""
     limit = _response_body_limit(framing)
     if not isinstance(payload, list):
-        return _collect_reply(payload, lang, limit, "")[0]
+        return _collect_reply(payload, lang, limit, "", readonly)[0]
     if not payload:
         return _rpc_error(None, -32600, "Invalid JSON-RPC 2.0 Request: empty batch.")
     group = "chk-" + secrets.token_hex(8)
     replies: list[tuple[dict[str, Any], str, int]] = []
     size = 1  # Brackets and a comma per member, minus the last comma.
     for item in payload:
-        reply, tool, n = _collect_reply(item, lang, limit - 2, group)
+        reply, tool, n = _collect_reply(item, lang, limit - 2, group, readonly)
         if reply is not None:
             replies.append((reply, tool, n))
             size += n + 1
@@ -1004,7 +1012,7 @@ def _write_message(stream, payload: dict[str, Any] | list[dict[str, Any]], frami
     emit(b"[" + b",".join(members) + b"]")
 
 
-def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
+def serve_stdio(stdin=None, stdout=None, lang: str = "", *, readonly: bool = False) -> int:
     in_stream = stdin if stdin is not None else sys.stdin.buffer
     out_stream = stdout if stdout is not None else sys.stdout.buffer
     norm_lang = _normalize_lang(lang)
@@ -1019,16 +1027,17 @@ def serve_stdio(stdin=None, stdout=None, lang: str = "") -> int:
                 framing,
             )
             continue
-        response = handle_payload(msg, lang=norm_lang, framing=framing)
+        response = handle_payload(msg, lang=norm_lang, framing=framing, readonly=readonly)
         if response is not None:
             _write_message(out_stream, response, framing)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Game Release Guard local MCP stdio server")
+    ap = argparse.ArgumentParser(description="Game Release Guard local MCP stdio server", allow_abbrev=False)
+    ap.add_argument("--readonly", action="store_true", help="Offer only 13 read-only tools. Reject grg_backup and grg_stage even with confirmation.")
     ap.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language")
     args = ap.parse_args(argv)
-    return serve_stdio(lang=args.lang)
+    return serve_stdio(lang=args.lang, readonly=args.readonly)
 
 
 if __name__ == "__main__":

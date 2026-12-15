@@ -26,7 +26,8 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--json", action="store_true", help="Emit one structured JSON result; never prompts")
     sub = root.add_subparsers(dest="command", required=True)
     sub.add_parser("gui", help="Open the local desktop interface")
-    mcp_cmd = sub.add_parser("mcp", help="Run the local zero-dependency MCP stdio server (15 tools, bilingual)")
+    mcp_cmd = sub.add_parser("mcp", allow_abbrev=False, help="Run the local MCP stdio server (15 tools, 13 with --readonly)")
+    mcp_cmd.add_argument("--readonly", action="store_true", help="Offer only 13 read-only tools. Reject grg_backup and grg_stage even with confirmation.")
     mcp_cmd.add_argument("--lang", choices=("bilingual", "zh", "en"), default="", help="Tool description language (default: bilingual or GRG_LANG)")
     upd_cmd = sub.add_parser("update-check", help="Opt-in self-update check against GitHub Releases (never runs on startup)")
     upd_cmd.add_argument("--api-url", default="", help="Optional API URL override for local deterministic testing")
@@ -137,7 +138,7 @@ def main(argv=None) -> int:
             if json_mode:
                 raise GuardError("mcp speaks JSON-RPC 2.0 on stdio directly; omit --json.")
             from .mcp_server import serve_stdio
-            return serve_stdio(lang=args.lang)
+            return serve_stdio(lang=args.lang, readonly=args.readonly)
         if command == "update-check":
             res = self_update_check.check_for_update(__version__, getattr(args, "api_url", ""))
             return emit(res["status"], res, code=0)

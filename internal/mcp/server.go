@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1169,7 +1170,17 @@ func errPayload(err error) map[string]any {
 	return map[string]any{"status": "ERROR", "code": code, "error": err.Error()}
 }
 
-func handleOne(msg any, lang string, bodyLimit int) map[string]any {
+// Server holds the startup policy for one stdio session.
+type Server struct {
+	Lang     string
+	ReadOnly bool
+}
+
+func (s Server) allows(name string) bool {
+	return !s.ReadOnly || toolIndex[name].Annotations["readOnlyHint"] == true
+}
+
+func (s Server) handleOne(msg any, bodyLimit int) map[string]any {
 	m, ok := msg.(map[string]any)
 	if !ok {
 		return map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid JSON-RPC 2.0 Request."}}
@@ -1203,7 +1214,9 @@ func handleOne(msg any, lang string, bodyLimit int) map[string]any {
 	case "ping":
 		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{}}
 	case "tools/list":
-		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"tools": ToolsForLang(lang)}}
+		tools := ToolsForLang(s.Lang)
+		tools = slices.DeleteFunc(tools, func(t ToolDef) bool { return !s.allows(t.Name) })
+		return map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"tools": tools}}
 	case "tools/call":
 		toolName, ok := params["name"].(string)
 		if !ok || toolName == "" {
@@ -1211,6 +1224,10 @@ func handleOne(msg any, lang string, bodyLimit int) map[string]any {
 		}
 		if _, exists := toolIndex[toolName]; !exists {
 			return map[string]any{"jsonrpc": "2.0", "id": reqID, "error": map[string]any{"code": -32602, "message": "Unknown tool: " + toolName}}
+		}
+		if !s.allows(toolName) {
+			err := guard.NewCodedError("READ_ONLY", toolName+" is disabled in --readonly mode.")
+			return buildToolCallResponse(reqID, errPayload(err), true)
 		}
 		var args map[string]any
 		if rawArgs, exists := params["arguments"]; exists && rawArgs != nil {
@@ -1237,7 +1254,7 @@ func HandlePayload(val any) any {
 
 // HandlePayloadWithLang processes one decoded JSON value using the chosen tool description language.
 func HandlePayloadWithLang(val any, lang string) any {
-	return handlePayloadWithLimit(val, lang, responseBodyLimit("jsonl"))
+	return Server{Lang: lang}.handlePayloadWithLimit(val, responseBodyLimit("jsonl"))
 }
 
 func readMessage(br *bufio.Reader) (any, string, bool) {
@@ -1295,7 +1312,12 @@ func ServeStdio(r io.Reader, w io.Writer) error {
 
 // ServeStdioWithLang runs the MCP stdio server with the requested tool description language (bilingual, zh, en).
 func ServeStdioWithLang(r io.Reader, w io.Writer, lang string) error {
-	normLang := normalizeLang(lang)
+	return Server{Lang: lang}.ServeStdio(r, w)
+}
+
+// ServeStdio applies the same policy to every frame, including each batch member.
+func (s Server) ServeStdio(r io.Reader, w io.Writer) error {
+	s.Lang = normalizeLang(s.Lang)
 	br := bufio.NewReader(r)
 	for {
 		val, framing, eof := readMessage(br)
@@ -1310,7 +1332,7 @@ func ServeStdioWithLang(r io.Reader, w io.Writer, lang string) error {
 			}, framing)
 			continue
 		}
-		if resp := handlePayloadWithLimit(val, normLang, responseBodyLimit(framing)); resp != nil {
+		if resp := s.handlePayloadWithLimit(val, responseBodyLimit(framing)); resp != nil {
 			if err := writeMessage(w, resp, framing); err != nil {
 				return err
 			}
