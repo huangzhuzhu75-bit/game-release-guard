@@ -464,13 +464,7 @@ def audit(project: Project, build: Path | None = None, *, operation: Operation |
     add("RUNTIME_DEBUG_REVIEW", "review", "debug", "Run the actual release build",
         "Try test menus, cheat consoles, level skipping and developer shortcuts. A clean text scan cannot establish their absence, including in Blueprints, scenes, prefabs and plugins.")
     inventory = {}
-    auth_summary: dict = {
-        "scanned_count": 0,
-        "signed_count": 0,
-        "unsigned_count": 0,
-        "signed_files": [],
-        "unsigned_files": [],
-    }
+    _, auth_summary = authenticode.audit_windows_authenticode([])
     recon_exposed_scripts = 0
     recon_meta_exposed = False
     recon_meta_detail = "no_build_supplied"

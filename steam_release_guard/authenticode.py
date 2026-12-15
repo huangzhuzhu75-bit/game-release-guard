@@ -1,9 +1,7 @@
 """Cross-platform pure-byte PE Authenticode & Windows 11 SAC (0x11C7) inspector.
 
-Zero dependency on Windows signtool.exe; works identically on Windows, Linux, and macOS.
-Verifies embedded PE Optional Header Certificate Table (DataDirectory[4] /
-IMAGE_DIRECTORY_ENTRY_SECURITY) and WIN_CERTIFICATE PKCS#7 SignedData header sanity
-offline without online CA chain validation.
+Checks PE directory and WIN_CERTIFICATE record headers offline.
+Does not validate signature contents, certificate chains or Windows policy.
 """
 from __future__ import annotations
 
@@ -16,6 +14,7 @@ from typing import Any, Sequence
 from .operations import GuardError
 
 RULE_WIN_UNSIGNED_PE_SAC_RISK = "WIN_UNSIGNED_PE_SAC_RISK"
+RULE_WIN_PE_SIGNATURE_UNKNOWN = "WIN_PE_SIGNATURE_UNKNOWN"
 MAX_AUTHENTICODE_EVIDENCE_PATHS = 64
 
 _PE_MAGIC_32 = 0x010B
@@ -92,7 +91,7 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
             return PEAuthenticodeResult(rel_path=label, signed=False, reason="not_pe_mz")
 
         e_lfanew = struct.unpack_from("<I", dos_hdr, 0x3C)[0]
-        if e_lfanew + 24 > file_size:
+        if e_lfanew < 64 or e_lfanew + 24 > file_size:
             return PEAuthenticodeResult(rel_path=label, signed=False, reason="truncated_pe_header")
 
         pe_coff = read_exact(e_lfanew, 24)
@@ -129,6 +128,9 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
         if num_rva_and_sizes <= 4:
             return PEAuthenticodeResult(rel_path=label, signed=False, reason="no_security_directory", format=fmt)
 
+        if num_rva_and_sizes > (opt_size - num_dir_off - 4) // 8:
+            return PEAuthenticodeResult(rel_path=label, signed=False, reason="invalid_directory_count", format=fmt)
+
         cert_table_offset, cert_table_size = struct.unpack_from("<II", opt_hdr, sec_dir_off)
         if cert_table_offset == 0 and cert_table_size == 0:
             return PEAuthenticodeResult(
@@ -137,7 +139,7 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
                 reason="unsigned_no_certificate_table",
                 format=fmt,
             )
-        if cert_table_offset == 0 or cert_table_size < 8:
+        if cert_table_offset < opt_off + opt_size or cert_table_offset % 8 or cert_table_size < 8:
             return PEAuthenticodeResult(
                 rel_path=label,
                 signed=False,
@@ -160,6 +162,7 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
             )
 
         pos = table_start
+        revision = 0
         for _ in range(_MAX_WIN_CERT_TABLE_ENTRIES):
             if pos + 8 > table_end:
                 break
@@ -167,23 +170,24 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
             if cert_hdr is None:
                 break
             dw_length, w_revision, w_cert_type = struct.unpack("<IHH", cert_hdr)
-            if dw_length < 8 or pos + dw_length > table_end:
+            aligned = (dw_length + 7) & ~7
+            if dw_length <= 8 or pos + aligned > table_end or w_revision not in (0x0100, 0x0200):
                 break
             if w_cert_type == _WIN_CERT_TYPE_PKCS_SIGNED:
-                return PEAuthenticodeResult(
-                    rel_path=label,
-                    signed=True,
-                    reason="embedded_authenticode_pkcs7_present",
-                    format=fmt,
-                    cert_table_offset=cert_table_offset,
-                    cert_table_size=cert_table_size,
-                    cert_revision=w_revision,
-                    cert_type=w_cert_type,
-                )
-            aligned = (dw_length + 7) & ~7
-            if aligned <= 0:
-                break
+                revision = w_revision
             pos += aligned
+
+        if pos == table_end and revision:
+            return PEAuthenticodeResult(
+                rel_path=label,
+                signed=True,
+                reason="embedded_authenticode_pkcs7_present",
+                format=fmt,
+                cert_table_offset=cert_table_offset,
+                cert_table_size=cert_table_size,
+                cert_revision=revision,
+                cert_type=_WIN_CERT_TYPE_PKCS_SIGNED,
+            )
 
         return PEAuthenticodeResult(
             rel_path=label,
@@ -195,15 +199,12 @@ def inspect_pe_authenticode(full_path: Path | str, rel_label: str = "") -> PEAut
         )
 
 
-def _bound_evidence_paths(paths: list[str], kind_label: str) -> tuple[list[str], bool]:
-    if len(paths) <= MAX_AUTHENTICODE_EVIDENCE_PATHS:
-        return list(paths), False
-    omitted = len(paths) - MAX_AUTHENTICODE_EVIDENCE_PATHS
-    return (
-        list(paths[:MAX_AUTHENTICODE_EVIDENCE_PATHS])
-        + [f"... (+{omitted} more {kind_label} Windows PE binaries omitted)"],
-        True,
-    )
+def _bound_evidence_paths(paths: list[str], kind_label: str) -> list[str]:
+    evidence = paths[:MAX_AUTHENTICODE_EVIDENCE_PATHS]
+    omitted = len(paths) - len(evidence)
+    if omitted:
+        evidence.append(f"... (+{omitted} more {kind_label} files omitted)")
+    return evidence
 
 
 def audit_windows_authenticode(
@@ -212,65 +213,64 @@ def audit_windows_authenticode(
     """Inspect all supplied Windows .exe and .dll targets and return (finding_or_None, summary)."""
     signed_files: list[str] = []
     unsigned_files: list[str] = []
-
-    if not targets:
-        return None, {
-            "scanned_count": 0,
-            "signed_count": 0,
-            "unsigned_count": 0,
-            "signed_files": [],
-            "unsigned_files": [],
-        }
+    invalid_files: list[str] = []
+    unknown_files: list[str] = []
+    reasons: dict[str, str] = {}
 
     for full_path, rel_path in sorted(targets, key=lambda item: item[1]):
         info = inspect_pe_authenticode(full_path, rel_path)
-        if info.signed:
+        if info.reason == "embedded_authenticode_pkcs7_present":
             signed_files.append(rel_path)
-        else:
+        elif info.reason == "unsigned_no_certificate_table":
             unsigned_files.append(rel_path)
+        else:
+            reasons[rel_path] = info.reason
+            if info.reason in {"file_too_small", "not_pe_mz", "invalid_pe_signature"}:
+                invalid_files.append(rel_path)
+            else:
+                unknown_files.append(rel_path)
 
-    scanned_count = len(signed_files) + len(unsigned_files)
     summary = {
-        "scanned_count": scanned_count,
+        "scanned_count": len(targets),
         "signed_count": len(signed_files),
         "unsigned_count": len(unsigned_files),
+        "invalid_count": len(invalid_files),
+        "unknown_count": len(unknown_files),
         "signed_files": signed_files,
         "unsigned_files": unsigned_files,
+        "invalid_files": invalid_files,
+        "unknown_files": unknown_files,
     }
+    if not targets:
+        return None, summary
 
+    rule = RULE_WIN_UNSIGNED_PE_SAC_RISK
+    detail = ""
+    paths, kind = unsigned_files, "unsigned"
     if unsigned_files:
-        evidence, truncated = _bound_evidence_paths(unsigned_files, "unsigned")
         detail = (
-            f"Found {len(unsigned_files)} unsigned Windows PE binary(ies) out of {scanned_count} scanned (.exe/.dll). "
-            "On clean Windows 11 installations with Smart App Control (SAC) enabled, unsigned Windows .exe or bundled .dll binaries can be hard-blocked at launch with error 0x11C7 with no per-app user whitelist option. "
-            "Apply for an Authenticode code-signing certificate 1 to 2 weeks before release and verify the signed build on a Windows 11 machine with SAC enabled. "
-            "Offline pure-byte inspection verifies embedded PE Certificate Table structure (DataDirectory[4] WIN_CERTIFICATE PKCS#7) only without online CA chain validation."
+            f"Found {len(unsigned_files)} unsigned Windows PE file(s) with an empty Certificate Table directory. "
+            "Windows 11 Smart App Control may block launch (0x11C7). Allow 1 to 2 weeks to arrange code signing and test the release build."
         )
-        if truncated:
-            detail += f" Evidence list bounded to the first {MAX_AUTHENTICODE_EVIDENCE_PATHS} of {len(unsigned_files)} unsigned binaries."
-        finding = {
-            "id": RULE_WIN_UNSIGNED_PE_SAC_RISK,
-            "status": "warn",
-            "category": "signing",
-            "title": "Windows Authenticode & Smart App Control (0x11C7) check",
-            "detail": detail,
-            "evidence": evidence,
-        }
-        return finding, summary
-
-    evidence, truncated = _bound_evidence_paths(signed_files, "signed")
-    detail = (
-        f"All {scanned_count} scanned Windows PE binary(ies) (.exe/.dll) contain a valid embedded Authenticode Certificate Table structure (DataDirectory[4] WIN_CERTIFICATE PKCS#7). "
-        "Offline pure-byte inspection verifies embedded signature structure only without online CA chain validation; still verify the signed build on a Windows 11 machine with Smart App Control (SAC) enabled."
-    )
-    if truncated:
-        detail += f" Evidence list bounded to the first {MAX_AUTHENTICODE_EVIDENCE_PATHS} of {len(signed_files)} signed binaries."
+    if reasons:
+        summary["inspection_reasons"] = reasons
+        labels = set(reasons.values())
+        if not unsigned_files and labels.isdisjoint({"invalid_certificate_table", "truncated_certificate_table", "invalid_win_certificate"}):
+            rule = RULE_WIN_PE_SIGNATURE_UNKNOWN
+        detail += (
+            f" Signature undetermined for {len(invalid_files)} invalid input(s) and {len(unknown_files)} inconclusive PE inspection(s) "
+            f"({', '.join(sorted(labels))}). Check the files before release."
+        )
+        paths, kind = unsigned_files + unknown_files + invalid_files, "flagged"
+    if len(signed_files) == len(targets):
+        detail = f"Found a WIN_CERTIFICATE record marked as PKCS#7 in all {len(signed_files)} scanned PE file(s)."
+        paths, kind = signed_files, "signed"
     finding = {
-        "id": RULE_WIN_UNSIGNED_PE_SAC_RISK,
-        "status": "pass",
+        "id": rule,
+        "status": "pass" if len(signed_files) == len(targets) else "warn",
         "category": "signing",
-        "title": "Windows Authenticode & Smart App Control (0x11C7) check",
-        "detail": detail,
-        "evidence": evidence,
+        "title": "Windows embedded signature check",
+        "detail": detail.strip() + " This offline check only inspects embedded table structure. Signature validity and certificate trust are unverified.",
+        "evidence": _bound_evidence_paths(paths, kind),
     }
     return finding, summary

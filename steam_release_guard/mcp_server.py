@@ -578,11 +578,7 @@ def _execute_tool_raw(
             }
             auth_sum = report.get("authenticode")
             if isinstance(auth_sum, dict):
-                out["authenticode"] = {
-                    "scanned_count": auth_sum.get("scanned_count", 0),
-                    "signed_count": auth_sum.get("signed_count", 0),
-                    "unsigned_count": auth_sum.get("unsigned_count", 0),
-                }
+                out["authenticode"] = {k: v for k, v in auth_sum.items() if k.endswith("_count")}
             return out, False
 
         if name == "grg_security_inspect":
@@ -678,11 +674,7 @@ def _execute_tool_raw(
                 "profile_findings": prof_findings,
             }
             if build_root is not None or auth_summary["scanned_count"] > 0:
-                out["authenticode"] = {
-                    "scanned_count": auth_summary["scanned_count"],
-                    "signed_count": auth_summary["signed_count"],
-                    "unsigned_count": auth_summary["unsigned_count"],
-                }
+                out["authenticode"] = {k: v for k, v in auth_summary.items() if k.endswith("_count")}
             return out, False
 
         if name == "grg_cocos_scan":

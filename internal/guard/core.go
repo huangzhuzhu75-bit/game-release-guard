@@ -579,10 +579,7 @@ func AuditWithProfile(p *Project, buildDir string, profile DeploymentProfile) (m
 			"Try test menus, cheat consoles, level skipping and developer shortcuts.", nil)
 
 		inv := map[string]any{}
-		authSummary := AuthenticodeSummary{
-			SignedFiles:   []string{},
-			UnsignedFiles: []string{},
-		}
+		authSummary := emptyAuthenticodeSummary()
 		reconExposedScripts := 0
 		reconMetaExposed := false
 		reconMetaDetail := "no_build_supplied"

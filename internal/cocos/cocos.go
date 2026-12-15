@@ -790,16 +790,10 @@ func inspectBuild(projectRoot, rawBuild string, profile guard.DeploymentProfile,
 		return nil, err
 	}
 	if authFinding != nil {
-		firstFile := ""
-		if len(authSummary.UnsignedFiles) > 0 {
-			firstFile = authSummary.UnsignedFiles[0]
-		} else if len(authSummary.SignedFiles) > 0 {
-			firstFile = authSummary.SignedFiles[0]
-		}
 		*findings = append(*findings, Finding{
 			ID:       authFinding.ID,
 			Status:   strings.ToUpper(authFinding.Status),
-			File:     firstFile,
+			File:     authSummary.FirstEvidencePath(),
 			Category: authFinding.Category,
 			Detail:   authFinding.Detail,
 		})

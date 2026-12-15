@@ -343,19 +343,13 @@ def scan_cocos(
                              "detail": web_detail})
         auth_finding, auth_summary = authenticode.audit_windows_authenticode(pe_targets)
         if auth_finding is not None:
-            first_file = (
-                auth_summary["unsigned_files"][0]
-                if auth_summary["unsigned_files"]
-                else (auth_summary["signed_files"][0] if auth_summary["signed_files"] else "")
-            )
             entry = {
                 "id": auth_finding["id"],
                 "status": auth_finding["status"].upper(),
                 "category": auth_finding["category"],
                 "detail": auth_finding["detail"],
+                "file": auth_finding["evidence"][0],
             }
-            if first_file:
-                entry["file"] = first_file
             findings.append(entry)
         build_audit = {
             "build_root": str(broot), "platform_kind": platform_kind, "jsc_count": len(jsc),
@@ -636,19 +630,13 @@ def scan_gamemaker(
                                  "detail": f"{dw['file']} has no VM CODE bytecode payload (consistent with YYC; YYC is native compilation, not encryption)."})
         auth_finding_gm, auth_summary_gm = authenticode.audit_windows_authenticode(pe_targets_gm)
         if auth_finding_gm is not None:
-            first_file = (
-                auth_summary_gm["unsigned_files"][0]
-                if auth_summary_gm["unsigned_files"]
-                else (auth_summary_gm["signed_files"][0] if auth_summary_gm["signed_files"] else "")
-            )
             entry = {
                 "id": auth_finding_gm["id"],
                 "status": auth_finding_gm["status"].upper(),
                 "category": auth_finding_gm["category"],
                 "detail": auth_finding_gm["detail"],
+                "file": auth_finding_gm["evidence"][0],
             }
-            if first_file:
-                entry["file"] = first_file
             findings.append(entry)
         build_audit = {
             "build_root": str(broot), "executables": sorted(exes), "data_containers": containers,

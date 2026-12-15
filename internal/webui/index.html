@@ -1379,7 +1379,11 @@ function deriveStatus(payload, isHttpErr) {
   if (!payload || typeof payload !== "object") return { text: "ERROR", cls: "state-err" };
   const s = String(payload.status || (payload.gate && payload.gate.status) || (isHttpErr ? "ERROR" : "OK")).toUpperCase();
   if (["ERROR", "FAILED", "BLOCKED", "REJECTED", "INTEGRITY_MISMATCH"].includes(s)) return { text: s, cls: "state-err" };
-  if (["WARN", "WARNING", "CONFIRMATION_REQUIRED", "PREVIEW"].includes(s)) return { text: s, cls: "state-warn" };
+  const hasWarning = [payload.findings, payload.profile_findings].some(list =>
+    Array.isArray(list) && list.some(f => String(f.status).toUpperCase() === "WARN"));
+  if (hasWarning || ["WARN", "WARNING", "CONFIRMATION_REQUIRED", "PREVIEW", "REQUIRES_MANUAL_REVIEW"].includes(s)) {
+    return { text: s, cls: "state-warn" };
+  }
   return { text: s, cls: "state-ok" };
 }
 
@@ -1545,7 +1549,7 @@ function renderSummaryHTML(tool, p) {
       parts.push(`<div><strong>${escapeHtml(t("findings_hdr"))} (${p.findings.length})</strong></div>`);
       parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
         p.findings.slice(0, 40).map(f => `<tr><td class="mono">${escapeHtml(f.path)}:${f.line || 0}</td><td>${escapeHtml(f.kind)}</td><td>${escapeHtml(f.detail)}</td></tr>`).join("") + `</tbody></table>`);
-    } else {
+    } else if (!p.profile_findings?.length) {
       parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
     }
     return parts.join("");
@@ -1581,7 +1585,7 @@ function renderSummaryHTML(tool, p) {
       parts.push(`<p class="empty-guide">${escapeHtml(t("no_findings"))}</p>`);
     } else {
       parts.push(`<table class="data-table"><thead><tr><th>${escapeHtml(t("col_path"))}</th><th>${escapeHtml(t("col_status"))}</th><th>${escapeHtml(t("col_kind"))}</th><th>${escapeHtml(t("col_detail"))}</th></tr></thead><tbody>` +
-        p.findings.slice(0, 50).map(f => {
+        p.findings.filter((f, i) => i < 50 || f.category === "signing").map(f => {
           const evFirst = Array.isArray(f.evidence) && f.evidence.length && typeof f.evidence[0] === "string"
             ? f.evidence[0] + (f.evidence.length > 1 ? ` (+${f.evidence.length - 1})` : "")
             : "";

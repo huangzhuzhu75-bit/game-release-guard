@@ -714,11 +714,7 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 			"findings":                 rep["findings"],
 		}
 		if aSum, ok := rep["authenticode"].(guard.AuthenticodeSummary); ok {
-			out["authenticode"] = map[string]any{
-				"scanned_count":  aSum.ScannedCount,
-				"signed_count":   aSum.SignedCount,
-				"unsigned_count": aSum.UnsignedCount,
-			}
+			out["authenticode"] = aSum.Counts()
 		}
 		return out, false
 
@@ -850,11 +846,7 @@ func executeToolRaw(name string, args map[string]any, reqID any, bodyLimit int) 
 			"profile_findings":         scanned.ProfileFindings,
 		}
 		if scanned.Authenticode != nil {
-			out["authenticode"] = map[string]any{
-				"scanned_count":  scanned.Authenticode.ScannedCount,
-				"signed_count":   scanned.Authenticode.SignedCount,
-				"unsigned_count": scanned.Authenticode.UnsignedCount,
-			}
+			out["authenticode"] = scanned.Authenticode.Counts()
 		}
 		return out, false
 
