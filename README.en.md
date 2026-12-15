@@ -384,13 +384,7 @@ Unity, Unreal and Steam are trademarks of their respective owners. This project 
 
 `game-release-guard` stays focused on fast, reliable pre-release protection for **Unity 6, Unreal 5, Godot 4, Cocos Creator, and GameMaker** games.
 
-Looking ahead, we are building **ShipArmor (SA)**, a broader full-stack release hardening and anti-AI reverse engineering suite evolving directly from `game-release-guard`. It extends the same engineering foundation across the full software delivery stack:
-
-- **Full-stack coverage**: Beyond the five game engines, ShipArmor (SA) expands to **Web / JS / TS**, **Electron / ASAR**, **WASM**, native **PE / ELF / Mach-O** binaries, **.NET / Go / Rust / Python** builds, mobile **APK / DEX** packages, plus **AI models and MCP configurations**.
-- **Core engineering principles**: 100% local and offline by default, zero runtime dependencies and zero bundle bloat, driverless with zero OS drivers and zero antivirus false positives, and built on **Kerckhoffs's principle** (public source code holds up even when AI inspects every line).
-- **Same practical licensing**: Published under **`MIT + Commons Clause`** (free, source-available; commercial software and games you build and ship with it remain completely free to use and sell).
-
-Want to share your engine setup, request a target format, or follow ShipArmor (SA) as it takes shape? Join our source-available developer community:
+Join our developer community to share your engine setup or request a target format.
 
 - **Discord**: [BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 
@@ -401,3 +395,7 @@ Minimal synthetic reproductions, documentation improvements and versioned compat
 ---
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
+
+---
+
+[Full-stack Astra edition · ShipArmor (SA)](https://github.com/huangzhuzhu75-bit/ShipArmor)

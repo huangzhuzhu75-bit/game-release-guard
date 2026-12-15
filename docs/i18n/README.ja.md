@@ -319,3 +319,7 @@ Unity、Unreal、Steam は各権利者の商標であり、本プロジェクト
 ---
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
+
+---
+
+[フルスタック Astra 版 · ShipArmor（SA）](https://github.com/huangzhuzhu75-bit/ShipArmor/blob/main/docs/i18n/README.ja.md)

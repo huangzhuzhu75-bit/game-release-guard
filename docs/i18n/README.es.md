@@ -319,3 +319,7 @@ Se agradecen reproducciones sintéticas mínimas, mejoras de documentación y ev
 ---
 
 [English](../../README.md) · [简体中文](../../README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (BR)](README.pt-BR.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [हिन्दी](README.hi.md)
+
+---
+
+[Edición Astra full stack · ShipArmor (SA)](https://github.com/huangzhuzhu75-bit/ShipArmor/blob/main/docs/i18n/README.es.md)

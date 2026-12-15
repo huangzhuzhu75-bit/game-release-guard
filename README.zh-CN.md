@@ -382,15 +382,9 @@ Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或
 
 ## 路线图与社区
 
-`game-release-guard` 将持续深耕 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的游戏发版前防护，把单引擎实测与零负担体验做到极致。
+`game-release-guard` 专注于 **Unity 6、Unreal 5、Godot 4、Cocos Creator 与 GameMaker** 的游戏发版前防护。
 
-面向更广泛的软件交付场景，我们正在推进从 `game-release-guard` 演进而来的全软件栈发布加固与抗 AI 逆向套件：**ShipArmor (SA)**。它在五大游戏引擎的基础上，进一步把防护能力扩展到全栈产物：
-
-- **全软件产物覆盖**：除五大游戏引擎外，扩展覆盖 **Web / JS / TS**、**Electron / ASAR**、**WASM**、原生 **PE / ELF / Mach-O**、**.NET / Go / Rust / Python**、移动端 **APK / DEX**，以及 **AI 模型与 MCP 配置**。
-- **核心工程原则**：延续纯本地离线、零依赖零膨胀、零内核驱动、零杀软误报，并坚持**柯克霍夫原则**（源码公开也不怕 AI 翻底朝天）。
-- **同样友好的许可口径**：采用 **`MIT + Commons Clause`**（免费源码公开，商业软件与游戏均可自由使用和销售）。
-
-欢迎加入我们的免费源码公开开发者社区，交流发版防逆向经验、提交目标格式与引擎适配需求，或第一时间跟进 ShipArmor (SA) 的进展：
+欢迎加入开发者社区，交流发版防逆向经验、提交目标格式与引擎适配需求。
 
 - **Discord 社区**：[BoBopig Dev Lab](https://discord.gg/u9CmGFhzvc)
 
@@ -401,3 +395,7 @@ Unity、Unreal、Steam 是各自权利人的商标，本项目与其无隶属或
 ---
 
 [English](README.md) · **简体中文** · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português (BR)](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md) · [العربية](docs/i18n/README.ar.md) · [हिन्दी](docs/i18n/README.hi.md)
+
+---
+
+[全栈 Astra 版 · ShipArmor（SA）](https://github.com/huangzhuzhu75-bit/ShipArmor/blob/main/README.zh-CN.md)
