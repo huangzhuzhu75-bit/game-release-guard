@@ -4,18 +4,17 @@
 
 </div>
 
-![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
-
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protect your game. From day one.</strong><br/>Protégez votre jeu. Dès le premier jour.</p>
-<p align="center">Protection de publication en trois volets pour Unity, Unreal, Godot, Cocos Creator et GameMaker : <strong>Boîte à outils CLI/GUI locale + AI Skill cinq moteurs + Serveur MCP local sans dépendance</strong>.</p>
+<p align="center"><strong>Protégez le code et les ressources du jeu contre le dépaquetage, la rétro-ingénierie et le vol de ressources.</strong></p>
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
-**v0.8.8 · Binaire natif unique sans Python pour les cinq moteurs (`grg`) + Console locale hors ligne bilingue + AI Skill bilingue cinq moteurs (17 fichiers) + Serveur MCP local bilingue à 15 outils (pagination anti-débordement de contexte 32 KiB, parité Go et Python).** Téléchargez un seul binaire natif (Windows / macOS Apple Silicon & Intel / Linux, ~7–8 Mo, sans Python ni DLL externe) pour ouvrir l'interface Web hors ligne sombre (écoute uniquement sur `127.0.0.1`, protection CSRF, bascule ZH/EN instantanée, 5 espaces couvrant les cinq moteurs), exécuter tous les workflows CLI (Unity 6, Unreal 5, Godot 4.x `scan/plan/build/verify/launch/pck-inspect`, **Cocos Creator 3.x/4.x `cocos scan`** gérant `<project>/build/<target>` par défaut, **GameMaker `gamemaker scan`**, audits de secrets par entropie de Shannon et hygiène de build avec résumés `recon_exposure`, `build-script`, `audit --report-dir` et restauration de sauvegardes schema-2), ou brancher le serveur MCP local bilingue à 15 outils (`grg mcp [--lang bilingual|zh|en]` et le mode compatible `python -m steam_release_guard mcp`, tous deux alignés sur 15 outils et `0.8.8` avec budget en ligne de 32 KiB et pagination `grg_read_chunk`) ; la compilation source de modèles d'export AES Godot personnalisés reste assurée via le pipeline Python historique compatible. Récupérez les binaires précompilés sur [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), ou les sources via [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
+**v0.8.8** · `grg` · CLI · Web UI · MCP · AI Skill
+
+Vérifiez localement la configuration et les fichiers distribués avec Unity 6 et Unreal Engine 5. Godot 4.6.3 et 4.7.2 permettent aussi de renommer les symboles et de vérifier l’intégrité des fichiers. Cocos Creator et GameMaker proposent une analyse en lecture seule et des guides, sans chiffrement automatique.
 
 [Architecture Anti-RE](#anti-re) · [Démarrage rapide](#quick-start) · [Installer le Skill](#ai-skill) · [Serveur MCP local](#local-mcp) · [Capacités et statut](#advanced) · [Limites de sécurité](#boundaries) · [Preuves](#validation)
 
@@ -25,7 +24,7 @@
 |---|---|
 | **1. Boîte à outils de publication (`grg` sans Python + CLI/GUI Python historique)** | Sauvegardes, restauration, adaptation de configuration, séparation des symboles, audits et retour arrière pour Unity 6 et Unreal 5 ; **protection native Godot 4.6.3 / 4.7.2** (`grg godot scan/plan/build/verify/launch/pck-inspect` : obfuscation de symboles GDMaim 0.4.0, PCK v3/v4, signature/vérification externe Ed25519 versionnée et lancement vérifié avec verrouillage de descripteurs ; la branche Python historique conserve la compilation de modèles 3D AES-256 et le lanceur C de 57 Ko). |
 | **2. AI Skill autonome bilingue cinq moteurs** | Dossier unique [Skill ZIP](../../downloads/game-release-guard-skill.zip) (17 fichiers, sans Python, `SKILL.md` / `SKILL.en.md` complets + guides bilingues pour les 5 moteurs) couvrant développement sécurisé multilingue, revue en lecture seule et durcissement autorisé. |
-| **3. Serveur MCP local bilingue sans dépendance (15 outils)** | `grg mcp [--lang bilingual\|zh\|en]` natif (sans Python) et `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` compatible, tous deux à 15 outils et `0.8.8`, descriptions bilingues EN/ZH par défaut (11 outils en lecture seule avec budget en ligne de 32 KiB et pagination de session LRU `grg_read_chunk` + 2 outils d'écriture à double verrou `dry_run=false` + `confirm=true`). |
+| **3. Serveur MCP local bilingue sans dépendance (15 outils)** | `grg mcp [--lang bilingual\|zh\|en]` natif (sans Python) et `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` compatible, tous deux à 15 outils et `0.8.8`, descriptions bilingues EN/ZH par défaut (13 outils en lecture seule avec budget en ligne de 32 KiB et pagination de session LRU `grg_read_chunk` + 2 outils d'écriture à double verrou `dry_run=false` + `confirm=true`). |
 | **Audit natif lecture seule + Skill pour Cocos Creator et GameMaker** | `grg cocos scan` / `grg gamemaker scan` natifs et MCP `grg_cocos_scan` / `grg_gamemaker_scan` (version Creator, `cc/env`, fuites `script-backup`, frontière Native JSC/Web, `.yyp`, `Included Files` et contrôles IFF VM/YYC de `data.win`) + guide AI Skill ; aucun chiffreur local automatisé. |
 
 **Utilisez chaque ligne séparément ou ensemble.** L'AI Skill et le binaire unique `grg` (CLI / Web UI hors ligne / MCP) ne nécessitent pas Python ; la boîte à outils Python historique compatible requiert Python 3.10+.
@@ -45,12 +44,12 @@ Un seul binaire `grg` suffit pour configurer **Claude Code, Cursor, OpenAI Codex
 <a id="deployment-profiles"></a>
 ## Nouveauté v0.8.8 : Détection des Mises à Jour et Patchs + Détection Automatique (`--profile auto`, par défaut)
 
-`v0.8.8` ajoute 3 couches de Détection des Mises à Jour et Patchs tout en restant 100 % hors ligne par défaut et sans télémétrie :
 - **Vérification opt-in des mises à jour (`grg update-check` + bouton « Check Updates » dans la Web UI)** : Aucun appel réseau au démarrage. Uniquement sur action explicite, interroge l'API GitHub Releases (timeout 5 s, respecte `HTTP_PROXY`/`HTTPS_PROXY`) et renvoie `UP_TO_DATE`, `UPDATE_AVAILABLE` ou `OFFLINE`.
 - **Diff de patch 100 % hors ligne (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI et MCP local offline stdio `grg_patch_check`)** : Compare via SHA-256 un build patché avec un dossier précédent ou un manifeste JSON, signale les fichiers ajoutés/modifiés/supprimés, le delta d'octets, `re_seal_required`, et bloque toute fuite nouvellement introduite (`.pdb`/`.map`/`.env`/clés privées/haute entropie).
 - **Reconnaissance des canaux de patch et hot-update (dans `--profile auto`)** : Identifie `project.manifest`, `version.manifest`, `hot-update`, catalogues distants `Addressables`, URLs distantes `AssetBundle`, `PatchDownloader` et `SteamAutoUpdate`, en activant `update_channel_detected: true` avec recommandation HTTPS + signature Ed25519.
-- **v0.8.8 Intégrité de lecture et garde de manifeste** : renvoie explicitement une erreur Inspection incomplete lorsqu'un fichier sélectionné est verrouillé ou illisible, rejette les chemins dupliqués dans le manifeste de référence patch-check, allège les vérifications de chemins Windows et corrige le runner CI macOS vers macos-14.
-- **v0.8.8 Garde de perimetre Demo et contenu non publie (`grg demo-check` + Web UI + 15e outil MCP local hors ligne `grg_demo_check`)**: initialise une liste blanche deterministe via `--init-allowlist`, bloque les scenes, scripts ou ressources du jeu complet oublies dans une Demo (`DEMO_SCOPE_UNEXPECTED_FILE`, code de sortie `2`), rejette les chemins dupliques, liste explicitement `unchecked_mutable_paths` avec `--strict-hash`, echoue de facon explicite (`Inspection incomplete`) sur fichier verrouille, et corrige CI `macos-latest` ainsi que le test de verrou exclusif Windows.
+- **v0.8.8 Intégrité de lecture et garde de manifeste** : renvoie explicitement une erreur Inspection incomplete lorsqu'un fichier sélectionné est verrouillé ou illisible, rejette les chemins dupliqués dans le manifeste de référence patch-check, allège les vérifications de chemins Windows et corrige le runner CI macOS vers `macos-latest`.
+- **`grg demo-check` · Web UI · `grg_demo_check`**. Comparez les chemins à une liste validée. Les fichiers non autorisés bloquent la publication et les fichiers manquants déclenchent un avertissement. Vous pouvez comparer les empreintes SHA-256 enregistrées. Le contrôle ne distingue pas les contenus inédits dans les archives autorisées. `--init-allowlist` · `--strict-hash` · `unchecked_mutable_paths`
+- **Windows PE**. Pour Windows, seul le format de la table de signatures intégrées est contrôlé. Les fichiers invalides ou de statut incertain nécessitent une vérification et sont exclus du décompte des fichiers non signés. La chaîne de certificats n’est pas validée. `invalid_count` · `unknown_count` · `Inspection incomplete`
 
 Game Release Guard utilise **`--profile auto`** par défaut dans le CLI Go, le CLI Python, la Web UI hors ligne (`grg ui`) et le serveur local offline stdio MCP à 15 outils, avec forçage manuel à tout moment :
 
@@ -74,23 +73,18 @@ Game Release Guard utilise **`--profile auto`** par défaut dans le CLI Go, le C
 <a id="anti-re"></a>
 ## Comment nous controns la rétro-ingénierie (RE)
 
-À partir des quatre vecteurs les plus courants de rétro-ingénierie et de fuite, Game Release Guard applique **quatre couches hors ligne de défense en profondeur** sur cinq moteurs de jeu pour accroître le coût de décompilation, d'extraction, de fuite de symboles/clés et de falsification  -  tout en conservant des frontières de sécurité transparentes :
+Les fonctions varient selon le moteur. La protection du client ne peut pas empêcher toute extraction.
 
 ![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
-<details open>
-<summary><strong>Carte mentale détaillée des défenses 5 moteurs et limites de sécurité (SVG vectoriel net, cliquer pour replier)</strong></summary>
-
-![Game Release Guard Anti-Reverse-Engineering Defense Map](../../docs/assets/anti-re-mindmap-en.svg)
-
-</details>
+[Schéma d’une version antérieure (v0.8.2)](../../docs/assets/anti-re-mindmap-en.svg)
 
 <a id="quick-start"></a>
 ## Démarrage rapide en 30 secondes
 
 **Vous voulez uniquement le guide IA ? Téléchargez le [Skill ZIP complet](../../downloads/game-release-guard-skill.zip) et donnez le [prompt universel](#use-with-ai) ci-dessous à votre assistant. Sans Python.**
 
-**Vous voulez exécuter localement sur n'importe quelle machine sans Python (binaire unique de 7–8 Mo) ?** Téléchargez le binaire natif de votre OS depuis [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`) :
+Téléchargez le binaire natif de votre OS depuis [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`) :
 
 ```shell
 # Double-cliquez sur grg-windows-amd64.exe pour ouvrir la Web UI locale, ou lancez depuis le terminal :
@@ -201,8 +195,8 @@ python -m steam_release_guard mcp
 ```
 
 - **Protocole** : JSON-RPC 2.0 standard sur stdio (prend en charge le cadrage `jsonl` séparé par saut de ligne et `Content-Length`, MCP `2024-11-05` & `2025-03-26`, le traitement par lots JSON-RPC `2025-03-26`, et l'erreur de protocole JSON-RPC de premier niveau `-32602` pour les outils inconnus).
-- **15 outils locaux** : 11 outils en lecture seule (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_backup_verify`, `grg_read_chunk`) + 2 outils d'écriture soumis à consentement (`grg_backup`, `grg_stage`, `dry_run=true` par défaut et nécessitant à la fois `dry_run=false` et `confirm=true` avant toute écriture).
-- **Budget en ligne de 32 KiB et portée du verrou coopératif** : Aucun des 11 outils en lecture seule ne modifie les fichiers inspectés ni ne crée de rapports HTML/JSON. Les réponses dépassant 32 KiB (32 768 octets UTF-8) sont conservées dans un cache LRU de session en mémoire (16 entrées max.) et renvoient une enveloppe compacte avec `chunk_id` permettant de paginer la preuve complète via `grg_read_chunk` sans saturer la fenêtre de contexte (réponses ≤ 32 KiB inchangées). Pour éviter les lectures incohérentes pendant une écriture concurrente, `grg_audit` acquiert dès la première utilisation le fichier verrou coopératif de 0 octet `writer.lock` dans `SRG_LOCK_DIRECTORY` (par défaut `<temp>/steam-release-guard-locks`).
+- **15 outils locaux** : 13 outils en lecture seule (`grg_plan`, `grg_audit`, `grg_security_inspect`, `grg_unity_inspect`, `grg_integrity_verify`, `grg_unreal_plan`, `grg_godot_scan`, `grg_cocos_scan`, `grg_gamemaker_scan`, `grg_patch_check`, `grg_demo_check`, `grg_backup_verify`, `grg_read_chunk`) + 2 outils d'écriture soumis à consentement (`grg_backup`, `grg_stage`, `dry_run=true` par défaut et nécessitant à la fois `dry_run=false` et `confirm=true` avant toute écriture).
+- **Budget en ligne de 32 KiB et portée du verrou coopératif** : Aucun des 13 outils en lecture seule ne modifie les fichiers inspectés ni ne crée de rapports HTML/JSON. Les réponses dépassant 32 KiB (32 768 octets UTF-8) sont conservées dans un cache LRU de session en mémoire (16 entrées max.) et renvoient une enveloppe compacte avec `chunk_id` permettant de paginer la preuve complète via `grg_read_chunk` sans saturer la fenêtre de contexte (réponses ≤ 32 KiB inchangées). Pour éviter les lectures incohérentes pendant une écriture concurrente, `grg_audit` acquiert dès la première utilisation le fichier verrou coopératif de 0 octet `writer.lock` dans `SRG_LOCK_DIRECTORY` (par défaut `<temp>/steam-release-guard-locks`).
 - **Frontière de sécurité** : Entièrement hors ligne, ne déclenche jamais de compilation moteur, n'affiche jamais de clés et ne modifie jamais automatiquement les configurations globales des clients.
 
 Exemple de configuration de client MCP (recommandé : pointer directement vers le **binaire unique sans Python `grg`** ; `python -B -m steam_release_guard mcp` reste pris en charge) :
@@ -268,7 +262,7 @@ Les opérations avancées exigent des commandes `advanced` explicites ; l'adapta
 
 **Configuration ≠ artefacts de build ≠ comportement à l'exécution.** Un code de retour 0, une extension, Shipping, IL2CPP, la compression ou le chiffrement d'index ne prouvent pas une protection contre le piratage. `REVIEW` / `NOT_VERIFIED` ne deviennent jamais PASS. `RECORDED_PASS` associe uniquement une déclaration à des fichiers de preuve ; ce n'est pas une validation indépendante à l'exécution.
 
-- **Mode solo hors-ligne par défaut vs frontière multijoueur** : `grg` cible par défaut des **builds solo 100% hors-ligne (sans serveur de jeu requis)** en privilégiant l'hygiène locale, les clés de signature externes, l'obfuscation/chiffrement ciblé et les verrous OS. Les contrôles TLS et de frontière client-serveur ne s'activent qu'avec `--profile online` (les transactions, récompenses, permissions et règlements critiques relèvent d'un serveur de confiance). Cet outil n'est ni un anti-triche, ni un chiffreur universel d'assets, ni une garantie anti-piratage.
+- Le mode par défaut est `--profile auto`. Vérifiez le résultat et changez le mode si nécessaire. Pour les jeux en ligne, vérifiez les transactions et les autorisations sensibles sur un serveur de confiance.
 - Les opérations locales ne téléversent pas les projets. Vérifiez séparément la politique de données des IA cloud et le comportement des moteurs/plugins tiers. Le Skill n'est ni un isolement hors ligne ni un bac à sable de permissions.
 - **Steam DRM est une exception explicite** : `scripts/Invoke-SteamDrm.ps1` envoie l'EXE à Valve et requiert une autorisation explicite ainsi que `-AcknowledgeExecutableUpload`. Il préserve l'EXE d'origine et ne téléverse pas de depot ni ne publie de jeu. Le comportement en ligne/hors ligne et une installation fraîche sur branche de test restent à tester.
 - Gardez sauvegardes, journaux, rapports, mappages, symboles et Crypto.json privés et hors du depot. Les sauvegardes ne sont pas chiffrées au repos. Les rapports omettent les valeurs de clés, mais les chemins peuvent aussi être confidentiels.

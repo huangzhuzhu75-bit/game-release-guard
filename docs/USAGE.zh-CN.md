@@ -56,13 +56,13 @@ python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-
 
 ## 按需更新检查、离线补丁增量对比与热更通道识别
 
-工具严格坚持 **默认 100% 离线、零遥测、零偷跑联网**，并提供三层更新与补丁检测能力：
+发布包检查在本地执行。工具更新检查需要手动触发。
 
 1. **按需工具更新检查（`grg update-check`）**：启动 CLI、网页控制台或本地离线 stdio MCP 时绝不自动联网。仅当用户主动运行 `update-check` 或在 `grg ui` 顶栏主动点击 **「检查更新」** 按钮（点击前始终处于 `v0.8.8 · 离线` 状态）时，才查询 GitHub Releases API（5 秒超时，遵循 `HTTP_PROXY`/`HTTPS_PROXY`，支持 `--api-url` 本地测试覆盖），返回结构化 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE` 与 `sha256sums_url`，绝不自动下载或静默替换本机可执行文件。
 2. **100% 离线补丁增量对比（`grg patch-check` + 本地离线 stdio MCP 工具 `grg_patch_check`）**：按 SHA-256 将新补丁构建目录与上一版构建目录或封包/暂存/完整性清单 JSON 逐文件比对，精准输出新增/修改/删除文件清单、字节增量、`patch_detected` 与 `re_seal_required`，并直接阻断补丁中新混入的 `.pdb`、`.map`、`.env`、私钥文件或高熵字面量泄露（存在阻断项时退出码为 `2`）。
-3. **100% 离线试玩包防漏检（`grg demo-check` + 第 15 个本地离线 stdio MCP 工具 `grg_demo_check`）**：通过 `grg demo-check --init-allowlist <file> --build <dir>` 从干净试玩包生成确定性排序白名单 JSON（含逐文件 SHA-256），随后通过 `grg demo-check --build <dir> --allowlist <file> [--strict-hash]` 拦截未授权的正式版场景/脚本/资源（`DEMO_SCOPE_UNEXPECTED_FILE`，退出码 `2`），报告缺失文件（`DEMO_SCOPE_MISSING_FILE`），显式列出跳过哈希的可变路径（`unchecked_mutable_paths`），遇到锁文件或不可读文件返回 `Inspection incomplete`（退出码 `1`）。本地离线 stdio MCP 现提供 **15 个纯离线工具**（13 个只读工具 + 2 个 `dry_run=false` 且 `confirm=true` 双门控写入工具；按完整序列化 JSON-RPC JSONL 响应行严格执行 32 KiB 预算，大错误/差异保留 `isError: true` 并自动通过 `grg_read_chunk` 严格 UTF-8 分页；MCP 全程 100% 离线，仅通过本机 stdio 通信，绝非远程服务）。
-4. **跨平台纯字节 Windows Authenticode 签名与 Win11 智能应用控制 (`0x11C7`) 检测（`WIN_UNSIGNED_PE_SAC_RISK`）**：在 `audit` 与 `godot scan --build` / `cocos scan --build` / `gamemaker scan --build`（及对应 MCP 工具）中自动扫描 Windows `.exe`/`.dll` 的 PE32/PE32+ `DataDirectory[4]` 与 `WIN_CERTIFICATE` PKCS#7（`0x0002`）结构，零依赖 `signtool.exe`。未签名或证书表截断时输出 `WIN_UNSIGNED_PE_SAC_RISK`（默认 `warn`，加 `--fail-on-warnings` 退出码 `2`），提示提前 1 到 2 周申请代码签名证书并在开启 SAC 的 Win11 机器实机验证；非 PE 构建零误报；遇到被锁定或不可读的 `.exe`/`.dll` 时显式返回 `Inspection incomplete`（退出码 `1`）。
-5. **游戏热更与补丁通道自动识别（集成于 `--profile auto`）**：自动检测真实游戏热更/补丁信号（`project.manifest`、`version.manifest`、`hot-update`、`Addressables` 远程 catalog URL、`AssetBundle` 远程 URL、`PatchDownloader`、`SteamAutoUpdate` 与第三方更新器），输出 `update_channel_detected: true` 与匹配信号，并提示使用 HTTPS + Ed25519 补丁签名校验，防止单机或联机游戏的 DLC / 热更包被篡改劫持。
+3. 做**试玩包清单检查**时，先核对干净的试玩包，再用 `grg demo-check --init-allowlist <file> --build <dir>` 生成清单，放在构建目录外。用 `grg demo-check --build <dir> --allowlist <file>`、网页控制台或 `grg_demo_check` 对照检查。清单外文件会阻断，缺少必需文件会告警。`--strict-hash` 核对固定的 SHA-256，跳过的可变文件列在 `unchecked_mutable_paths`。通配规则可能放行没有固定哈希的文件。请人工核对清单和引擎导出过滤规则，工具无法识别允许的资源包内部是否夹带未发布内容。
+4. **Windows 内嵌签名检查**会离线读取 `.exe` 和 `.dll` 的 PE32 或 PE32+ 证书表。仅当目录项明确为空时计入 `unsigned_count`。`signed_count` 仅表示找到标为 PKCS#7 的记录，未验证签名有效性、证书链或 Windows 智能应用控制的放行结果。无效输入和无法判定分别计入 `invalid_count` 和 `unknown_count`，完整报告用 `inspection_reasons` 列出原因。未签名文件和损坏的证书表保留 `WIN_UNSIGNED_PE_SAC_RISK` 告警。仅有其他未判定输入时报告 `WIN_PE_SIGNATURE_UNKNOWN`。加 `--fail-on-warnings` 后告警退出码为 `2`。文件不可读时返回 `Inspection incomplete` 并停止检查。 `scanned_count` 包含这四类可读输入。遇到锁定或不可读的文件，命令返回退出码 `1`。
+5. **游戏热更与补丁通道自动识别（集成于 `--profile auto`）**：自动检测真实游戏热更/补丁信号（`project.manifest`、`version.manifest`、`hot-update`、`Addressables` 远程 catalog URL、`AssetBundle` 远程 URL、`PatchDownloader`、`SteamAutoUpdate` 与第三方更新器），输出 `update_channel_detected: true` 与匹配信号，并提示使用 HTTPS + Ed25519 补丁签名校验，降低 DLC 和补丁被篡改的风险。
 
 ```shell
 # Go 原生单文件：按需自检更新（默认 100% 离线，绝不静默联网）
@@ -72,9 +72,9 @@ python -m steam_release_guard audit 'D:/Games/MyGame' --build 'D:/Builds/MyGame-
 ./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Builds/MyGame-v1.0"
 ./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Trust/v1.0-manifest.json"
 
-# Go 原生单文件：100% 离线试玩包防漏检（生成白名单并拦截未授权的正式版文件）
+# Go 原生单文件按路径和哈希检查试玩包
 ./grg demo-check --init-allowlist "D:/Trust/demo-allowlist.json" --build "D:/Builds/MyGame-Demo"
-./grg demo-check --build "D:/Builds/MyGame-Demo" --allowlist "D:/Trust/demo-allowlist.json" --strict-hash
+./grg demo-check --build "D:/Builds/MyGame-Demo-Candidate" --allowlist "D:/Trust/demo-allowlist.json" --strict-hash
 
 # 启动 15 工具本地离线 stdio MCP（内置 grg_demo_check 与 grg_patch_check，纯本机标准输入输出通信）
 ./grg mcp --lang bilingual
@@ -86,7 +86,7 @@ python -m steam_release_guard update-check --json
 python -m steam_release_guard patch-check 'D:/Builds/MyGame-v1.1' --baseline 'D:/Builds/MyGame-v1.0' --json
 python -m steam_release_guard patch-check 'D:/Builds/MyGame-v1.1' --baseline 'D:/Trust/v1.0-manifest.json' --json
 python -m steam_release_guard demo-check --init-allowlist 'D:/Trust/demo-allowlist.json' --build 'D:/Builds/MyGame-Demo' --json
-python -m steam_release_guard demo-check --build 'D:/Builds/MyGame-Demo' --allowlist 'D:/Trust/demo-allowlist.json' --strict-hash --json
+python -m steam_release_guard demo-check --build 'D:/Builds/MyGame-Demo-Candidate' --allowlist 'D:/Trust/demo-allowlist.json' --strict-hash --json
 python -m steam_release_guard mcp --lang bilingual
 ```
 

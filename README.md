@@ -4,52 +4,38 @@
 
 # Game Release Guard (`grg`)
 
-**Stop 10-second one-click unpacking and reverse engineering before you ship on Steam.**
+**Protect game code and assets against unpacking, reverse engineering and asset theft.**
 
-A 7-8 MB Zero-Python offline CLI, offline Web UI, five-engine AI Skill, and 15-tool local offline stdio MCP for **Unity 6, Unreal 5, Godot 4, Cocos Creator & GameMaker**. **v0.8.8** adds the **Demo-Scope & Unreleased-Content Guard (`grg demo-check` + Web UI + 15th offline MCP tool `grg_demo_check`)** to stop public Demo/Playtest builds from accidentally leaking unreleased full-game scenes, scripts, or asset bundles (deterministic allowlist generation, glob rules, duplicate-path rejection, `--strict-hash` with explicit `unchecked_mutable_paths`, and fail-closed `Inspection incomplete` read checks), and fixes both CI runner issues (`macos-latest` and Windows exclusive kernel-lock tests), on top of strict 32 KiB serialized JSON-RPC MCP response budgeting & UTF-8 boundary paging, **One-Click AI Assistant Setup (`grg setup-ai`)** with 9-language auto-triggering Skill embedded directly inside the binary, **Update & Patch Detection** (opt-in `grg update-check`, 100% offline SHA-256 `grg patch-check`, and hot-update channel recognition), and **One-Click Auto-Detect (`--profile auto`, default)** separating **Single-Player / Offline builds (zero game server required)** from **Multiplayer / With Server builds**, with instant manual override (`--profile offline` / `--profile online`). Zero runtime injection, minimal measured build overhead.
+Run `grg` locally before you ship. Find exposed source maps, debug symbols and private files, then check the build you intend to distribute. Use the native CLI, Web UI, local MCP server or the standalone [AI Skill](#ai-skill).
+
+**v0.8.8** adds [demo file checks](#deployment-profiles) and distinguishes unsigned Windows binaries from invalid files and inconclusive signature checks.
 
 [![Zero-Python Native CLI](https://img.shields.io/badge/CLI-Zero--Python%20Native-16a34a?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
-[![Binary Size](https://img.shields.io/badge/Size-7--8%20MB%20Offline-0284c7?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
-[![Local Offline stdio MCP](https://img.shields.io/badge/Local%20Offline%20stdio%20MCP-15%20Tools-7c3aed?style=flat-square)](#local-mcp)
 [![Release](https://img.shields.io/badge/Version-v0.8.8-f59e0b?style=flat-square)](https://github.com/huangzhuzhu75-bit/game-release-guard/releases)
-[![Engines](https://img.shields.io/badge/Engines-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#why-game-release-guard-in-30-seconds)
+[![Engines](https://img.shields.io/badge/Engines-Unity%20%7C%20Unreal%20%7C%20Godot%20%7C%20Cocos%20%7C%20GameMaker-334155?style=flat-square)](#engines)
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b?style=flat-square)](LICENSE)
 
-<br />
-
-![Before vs After hardening with Game Release Guard](docs/assets/grg-before-after-split-en.gif)
-
-*Left: default build stripped by one-click unpackers in milliseconds. Right: hardened with `grg` before release.*
-
 </div>
 
-[Why `grg` in 30s](#why-game-release-guard-in-30-seconds) · [One-Click AI Setup](#setup-ai) · [Auto-Detect: Offline vs Online](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
+[Engine support](#engines) · [One-Click AI Setup](#setup-ai) · [Auto-Detect: Offline vs Online](#deployment-profiles) · [Reverse Engineering Defense](#anti-re) · [Quick start](#quick-start) · [Install the Skill](#ai-skill) · [Local Offline stdio MCP](#local-mcp) · [Capabilities](#advanced) · [Security boundaries](#boundaries) · [Roadmap & Community](#roadmap--community)
 
 ---
 
-## Why Game Release Guard in 30 Seconds
+<a id="engines"></a>
+## What you can check by engine
 
-Most indie builds ship completely exposed. Anyone with a free unpacker can dump your scripts, source maps, and game assets in seconds.
+| Engine | What `grg` can do | What you still need to check |
+|---|---|---|
+| Unity 6 | Audit builds, separate symbols and check IL2CPP output. Selected workflows support Obfuz. | Test the resulting player, reflection and saves. |
+| Unreal Engine 5 | Review Pak and IoStore settings, stage symbols and roll back configuration changes. | Verify the cooked build and encryption in the target engine. Real UE5 packaging remains `NOT_VERIFIED`. |
+| Godot 4.6.3 and 4.7.2 | Rename selected symbols, inspect PCKs and sign or verify build files. | Check the export template and launch the packaged game. Integrity checks alone do not encrypt assets. |
+| Cocos Creator | Scan projects and builds for source maps, backup scripts and exposed files. | Configure export options in Creator. The scanner is read-only. |
+| GameMaker | Inspect `.yyp` files, included files and `data.win` indicators. | Verify the actual IDE build. The scanner is read-only. |
 
-`grg` runs as a final pre-release gate on your local machine or CI pipeline. It audits leaks, strips exposed debug artifacts, and hardens engine packages without touching your gameplay code.
+Cocos Creator and GameMaker have no automatic encryption adapter. Client-side protections can raise extraction costs. Players can still inspect files and data the game loads.
 
-### Measured Results Across Real Builds
-
-| Engine | Unprotected Build (Measured) | After `grg` Hardening (Measured) | Overhead |
-|---|---|---|---|
-| **Unity 6** | Stripped clean in **2.83 ms** | One-click unpackers blocked | **`+15.7 KB (+0.17%)`** on `global-metadata.dat` / **`+65 KB (+0.21%)`** on `GameAssembly.dll` |
-| **Cocos 3.8.8** | **895** source files recovered in **398.67 ms** | `.map` leaks wiped, automated recovery neutralized | **`0%`** (smaller build) |
-| **Godot 4.7.2** | Plain symbols and raw `.pck` archives exposed | **177** symbols renamed, **14** PCK packs encrypted, **23/23** tampered packs blocked | Negligible, zero runtime bloat |
-
-> **Other two engines (Honest Status):** **GameMaker (`2024.14.4.222`)** real `.yyp` project read-only scanning and synthetic `data.win` IFF VM/YYC checks are verified (live IDE `data.win` compilation requires an authenticated GameMaker login; no local automated encryptor). **Unreal Engine 5 (`5.x`)** static Pak/IoStore schema-2 config rules, key preservation, fail-closed checks, and rollback are verified in automated tests (real UE5 engine packaging and encryption remain `NOT_VERIFIED` and open to community verification).
-
-### Built for Real Release Workflows
-
-- **No Python required**: Download a single 7-8 MB native binary (Windows, macOS Apple Silicon & Intel, Linux) and run `grg` immediately from CLI, local Web UI, or MCP.
-- **100% offline by default**: Your game builds, keys, and symbols never leave your machine. Get prebuilt binaries from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases), or source from [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git.
-- **Zero game bloat**: No heavy third-party runtime SDKs bundled into your shipping game.
-- **Honest security boundary**: No client-side tool can guarantee unbreakable protection against a dedicated human reverse engineer. `grg` is designed to eliminate low-effort leaks and break automated 10-second unpacking tools before launch day.
+[Download a native binary](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) for Windows, macOS or Linux, or [get the source](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip). The native CLI and Web UI run without Python.
 
 <a id="setup-ai"></a>
 ## One-Click AI Assistant Setup (`grg setup-ai`) + 9-Language Auto-Trigger Skill (`v0.8.8`)
@@ -75,13 +61,13 @@ Download a single `grg` binary and connect it to **Claude Code, Cursor, OpenAI C
 <a id="deployment-profiles"></a>
 ## Update & Patch Detection + One-Click Auto-Detect (`--profile auto`, Default)
 
-Game Release Guard pairs **three clean Update & Patch Detection layers** with 100% offline-by-default, zero-telemetry integrity:
+Build checks run locally. The tool contacts the release service only when you request an update check.
 
 1. **Opt-in Tool Self-Update Check (`grg update-check` + Web UI "Check Updates" button)**: Never phones home on startup. Only when explicitly invoked via CLI or the Web UI top bar button (`v0.8.8 · Offline` until clicked), checks GitHub Releases API (5s timeout, respects `HTTP_PROXY`/`HTTPS_PROXY`, `--api-url` override for local testing) and reports `UP_TO_DATE`, `UPDATE_AVAILABLE`, or `OFFLINE` with `sha256sums_url`.
 2. **100% Offline Build Patch Diff (`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI & MCP `grg_patch_check`)**: Compares a patched game build against a prior build directory or seal/stage/integrity manifest JSON via SHA-256, reporting exact added/modified/removed files, byte delta, `patch_detected` / `re_seal_required`, and blocking newly introduced `.pdb`, `.map`, `.env`, private key, or high-entropy leaks inside the patch.
-3. **100% Offline Demo-Scope & Unreleased-Content Guard (`grg demo-check --build <dir> --allowlist <file>` + Web UI & MCP `grg_demo_check`)**: Prevents public Demo/Playtest builds from accidentally leaking unreleased full-game scenes, scripts, or asset bundles. Initialize a deterministic sorted allowlist from a clean Demo (`grg demo-check --init-allowlist demo-allowlist.json --build <dir>`), block any unexpected extra file (`DEMO_SCOPE_UNEXPECTED_FILE`, exit `2`), report missing required Demo files (`DEMO_SCOPE_MISSING_FILE`), enforce optional `--strict-hash` while explicitly listing skipped `mutable_paths` under `unchecked_mutable_paths`, and fail closed (`Inspection incomplete`, exit `1`) on locked or unreadable files.
-4. **Cross-Platform Pure-Byte Windows Authenticode & Win11 Smart App Control (`0x11C7`) Guard (`WIN_UNSIGNED_PE_SAC_RISK`)**: Automatically inspects every `.exe` and `.dll` in Windows builds across Unity, Unreal, Godot, Cocos Creator, and GameMaker via pure-byte PE32/PE32+ `DataDirectory[4]` (`IMAGE_DIRECTORY_ENTRY_SECURITY`) + `WIN_CERTIFICATE` PKCS#7 (`0x0002`) structure checks (zero dependency on `signtool.exe`, works offline on Windows, macOS, and Linux). Emits `WIN_UNSIGNED_PE_SAC_RISK` (`warn` by default, exit `2` with `--fail-on-warnings`) with 1 to 2 weeks code-signing certificate and Win11 SAC verification guidance, caps evidence at 64 paths for the 32 KiB MCP budget, reports zero false positives on non-PE builds, and fails closed (`Inspection incomplete`, exit `1`) on locked or unreadable binaries.
-5. **Auto-Detect Game Patch / Hot-Update Channel Recognition (inside `--profile auto`)**: Recognizes real game patch and hot-update mechanisms (`project.manifest`, `version.manifest`, `hot-update`, `Addressables` remote catalog URLs, `AssetBundle` remote URLs, `PatchDownloader`, and `SteamAutoUpdate` vs third-party updaters), setting `update_channel_detected: true` with matched signals and advising HTTPS + Ed25519 patch verification so single-player or online games with hot-update/DLC patches cannot be hijacked.
+3. For **demo file checks**, generate an allowlist from a reviewed demo with `grg demo-check --init-allowlist <file> --build <dir>`. Store it outside the build. Run `grg demo-check --build <dir> --allowlist <file>`, use the Web UI or call `grg_demo_check`. Unexpected files block release. Missing required files trigger a warning. `--strict-hash` checks pinned SHA-256 digests and reports mutable exceptions in `unchecked_mutable_paths`. Glob matches can admit files without pinned hashes. Review the allowlist and export filters yourself. The check cannot identify unreleased content inside an allowed archive.
+4. The **Windows embedded signature check** reads PE32 and PE32+ Certificate Table records in `.exe` and `.dll` files. `unsigned_count` counts readable PE headers with an explicitly empty table directory. `signed_count` means a record marked as PKCS#7 is present. It does not verify the signature, certificate chain or Windows Smart App Control decision. `invalid_count` and `unknown_count` flag invalid inputs and inconclusive checks for review. The full report lists `inspection_reasons`. Unsigned files and malformed certificate tables retain the `WIN_UNSIGNED_PE_SAC_RISK` warning. Other inconclusive inputs alone trigger `WIN_PE_SIGNATURE_UNKNOWN`. Warnings exit with code `2` under `--fail-on-warnings`. Unreadable inputs stop inspection with `Inspection incomplete`.
+5. **Auto-Detect Game Patch / Hot-Update Channel Recognition (inside `--profile auto`)**: Recognizes real game patch and hot-update mechanisms (`project.manifest`, `version.manifest`, `hot-update`, `Addressables` remote catalog URLs, `AssetBundle` remote URLs, `PatchDownloader`, and `SteamAutoUpdate` vs third-party updaters), setting `update_channel_detected: true` with matched signals and advising HTTPS + Ed25519 patch verification to reduce update tampering risks.
 
 Across the Go CLI, Python CLI, offline Web UI (`grg ui` 3-way top bar), and 15-tool local offline stdio MCP, `grg` defaults to **`--profile auto`** (fast read-only signal detection) while keeping manual overrides one click or flag away:
 
@@ -92,9 +78,9 @@ Across the Go CLI, Python CLI, offline Web UI (`grg ui` 3-way top bar), and 15-t
 | **Multiplayer / With Server** *(Manual)* | `--profile online` | Forces multiplayer / server-backed profile (`profile_source: manual`) | Runs all local build checks **plus** blocks non-localhost cleartext `http://`/`ws://` endpoints (`ONLINE_CLEARTEXT_ENDPOINT`) and TLS certificate verification bypasses (`ONLINE_INSECURE_TLS`), flags client-embedded admin/service-role keys or server `.env` files (`ONLINE_CLIENT_AUTHORITY_RISK`), and emits a **Client vs Server Boundary Checklist**. |
 
 ```shell
-# 100% offline Demo-scope guard against unreleased full-game leaks:
+# Create a reviewed baseline, then check the files and hashes in the demo.
 ./grg demo-check --init-allowlist "D:/Trust/demo-allowlist.json" --build "D:/Builds/MyGame-Demo"
-./grg demo-check --build "D:/Builds/MyGame-Demo" --allowlist "D:/Trust/demo-allowlist.json" --strict-hash
+./grg demo-check --build "D:/Builds/MyGame-Demo-Candidate" --allowlist "D:/Trust/demo-allowlist.json" --strict-hash
 
 # 100% offline build patch diff & leak regression check (dir or manifest JSON baseline):
 ./grg patch-check "D:/Builds/MyGame-v1.1" --baseline "D:/Builds/MyGame-v1.0"
@@ -129,23 +115,18 @@ Across the Go CLI, Python CLI, offline Web UI (`grg ui` 3-way top bar), and 15-t
 <a id="anti-re"></a>
 ## How We Defend Against Reverse Engineering
 
-Starting from the four most common reverse engineering and leak vectors, Game Release Guard applies **four offline defense-in-depth layers** across five game engines to raise decompilation, extraction, symbol/key leak, and tampering costs while keeping security boundaries transparent:
+Choose the checks and protections that apply to your engine. See the [engine table](#engines) for the scope of each workflow.
 
 ![Game Release Guard Reverse Engineering Defense Overview](docs/assets/anti-re-overview.jpg)
 
-<details open>
-<summary><strong>Detailed 5-Engine Defense &amp; Security Boundary Mindmap (Crisp Vector SVG, click to collapse)</strong></summary>
-
-![Game Release Guard Reverse Engineering Defense Map](docs/assets/anti-re-mindmap-en.svg)
-
-</details>
+[Diagram from an earlier release (v0.8.2)](docs/assets/anti-re-mindmap-en.svg)
 
 <a id="quick-start"></a>
 ## 30-second quick start
 
 **Just want the AI guidance? Download the [complete Skill ZIP](downloads/game-release-guard-skill.zip) and give your assistant the [universal prompt](#use-with-ai) below. No Python required.**
 
-**Want to run locally on any machine with zero Python (single 7–8 MB binary)?** Download the native binary for your OS from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`):
+Download the native binary for your OS from [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) (`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`):
 
 ```shell
 # Double-click grg-windows-amd64.exe to open the local Web UI, or run from terminal:
@@ -249,7 +230,7 @@ The ZIP contains the bilingual core Skill (`SKILL.md` / `SKILL.en.md`), bilingua
 <a id="local-mcp"></a>
 ## Local Offline stdio MCP
 
-`grg` ships with a built-in **14-tool local offline stdio MCP** (runs locally over standard I/O, never a remote server) so your AI coding assistant (Claude Desktop, Cursor, Windsurf, Antigravity, Codex, or any MCP-compatible client) can audit builds, run offline patch diffs, inspect leak reports, and run release checks locally without uploading your game files.
+`grg mcp` exposes local audit and patch checks over standard input and output. Review your AI client’s data handling before connecting it.
 
 ### Quick Start (Recommended, Zero-Python)
 
@@ -325,7 +306,7 @@ Real Cocos Creator `3.8.8` positive/negative IDE builds and real GameMaker `2024
 | Backup, transactions, rollback, CLI / GUI | **Implemented · Tested**: synthetic projects, failure recovery, actual Tk callbacks; real Unity 6 backup/restore/rollback verified | No hardware power-loss, external-dependency or cross-host recovery guarantee |
 | Local Offline stdio MCP (Go & Python 15 tools) | **Implemented · Tested**: JSON-RPC 2.0 `jsonl` & `Content-Length`, all 15 air-gapped offline tools (including `grg_demo_check` / `grg_patch_check` / `grg_cocos_scan` / `grg_gamemaker_scan` / `grg_read_chunk`), strict 32 KiB serialized JSON-RPC transport-frame budget across inline success, paginated errors/diffs (`isError: true` preserved), and `grg_read_chunk` pages with 16-entry LRU session cache (paged members of one batch share an entry) & strict UTF-8 rune boundaries, `--lang bilingual/zh/en` descriptions, consent-gate refusal and tamper detection | Never edits global client configs; no automatic engine builds or network uploads |
 | One-Click AI Assistant Setup (`v0.8.8`) | **Implemented · Tested**: `grg setup-ai` (100% read-only dry-run default, `--apply` installs embedded 17-file 9-language Skill and safely merges `"game-release-guard"` into Claude Code / Cursor / Codex TOML / `~/.agents` JSON with timestamped `.bak` backups and idempotency), plus Web UI AI Setup workspace with explicit confirmation gate | Never modifies configs without explicit `--apply` or Web UI checkbox confirmation; fails closed on malformed JSON |
-| Demo-Scope & Unreleased-Content Guard (`v0.8.8`) | **Implemented · Tested**: Go/Python `grg demo-check` (`--init-allowlist` deterministic manifest, glob allowlists, duplicate path & key rejection, `DEMO_SCOPE_UNEXPECTED_FILE` exit `2` blocking, `DEMO_SCOPE_MISSING_FILE` warning, `--strict-hash` with explicit `unchecked_mutable_paths`, fail-closed `Inspection incomplete` on locked files), Web UI Demo Scope Guard workspace, and 15th offline MCP tool `grg_demo_check` with 32 KiB pagination | Enforces file-level allowlist & SHA-256 scope; does not unpack internal binary scenes or replace engine build filtering |
+| Demo-Scope & Unreleased-Content Guard (`v0.8.8`) | **Implemented · Tested**: Go/Python `grg demo-check` (`--init-allowlist` deterministic manifest, glob allowlists, duplicate path & key rejection, `DEMO_SCOPE_UNEXPECTED_FILE` exit `2` blocking, `DEMO_SCOPE_MISSING_FILE` warning, `--strict-hash` with explicit `unchecked_mutable_paths`, fail-closed `Inspection incomplete` on locked files), Web UI Demo Scope Guard workspace, and offline MCP tool `grg_demo_check` with 32 KiB pagination | Enforces file-level allowlist & SHA-256 scope; does not unpack internal binary scenes or replace engine build filtering |
 | Update & Patch Detection | **Implemented · Tested**: opt-in `grg update-check` (never runs on startup, 5s timeout, `HTTP_PROXY`/`HTTPS_PROXY`, semver compare), 100% offline SHA-256 `grg patch-check` (dir or manifest baseline, contradictory duplicate baseline path rejection, leak regression gate), fail-closed `Inspection incomplete` guard on locked or unreadable profile inputs with streamlined path probes, Web UI Check Updates & Patch Diff, and hot-update channel detection in `--profile auto` | Does not auto-download or auto-replace binaries; verifies patch diffs and leak regressions locally |
 | Godot 4.6.3 / 4.7.2 Program-Only Protection (Native `grg` + Legacy M1–M3) | **Implemented · Tested**: zero-Python `grg` verified on a real 3D Godot 4.7.2 game with GDMaim 0.4.0 obfuscation (177 renamed symbols), external versioned Ed25519 signing/verification, and zero-DLL handle-locked `grg godot launch` with tamper refusal; legacy Python M1–M3 retains 5398/5398 rules, AES-256 3D template compilation, raw art/`.ctex`/`.import` exclusion, and the 57 KB C launcher | **Not Verified**: cold-cache first launch performance, real encrypted PCK export (zero-Python path), non-Windows game runtime; **Residual risk**: handle locks stop editing/deleting/renaming signed files but not creating new files in a user-writable directory during runtime (install production releases to a non-user-writable directory) |
 | Unity 6 (`6000.6.6f1`) IL2CPP + Obfuz `4.0.0` End-to-End | **Implemented · Tested (Two Builds Distinguished)**: (1) earlier `staged-obfuz-il2cpp-v2` build passed the 3-round `1600x900` live gameplay smoke test (**`148/148` checks, `20,613` frames, 18 screenshots**); (2) fixed `unity-build` receipt verified `exit 0` (`66.7s`), `4/4` selected business classes renamed (`+0.17%` metadata / `+0.21%` DLL overhead), and `23/26` runtime files byte-identical to `staged-obfuz-il2cpp-v2` (including identical main `.exe`, `GameAssembly.dll`, and `global-metadata.dat`), plus `stage` symbol separation, `audit` / `unity-inspect` / `security-inspect` / `integrity` 3-case tamper refusal, and `rollback` | **Not Verified**: separate automated runtime smoke on the fixed `unity-build` receipt itself remains `NOT_VERIFIED`; **Honest boundary**: conservative allowlist defaults to `applyToNestedTypes="0"`, leaving C# Lambda closure nested types (`<>c`/`<>c__DisplayClass*`) and their method names in `global-metadata.dat`; **Not Implemented**: metadata encryption, string/control-flow obfuscation |
@@ -343,7 +324,7 @@ Advanced operations require explicit `advanced` commands; the GUI's basic adapta
 
 **Configuration ≠ build artifacts ≠ runtime behavior.** Exit code 0, a file extension, Shipping, IL2CPP, compression or index encryption is not proof against cracking. `REVIEW` / `NOT_VERIFIED` never become PASS. `RECORDED_PASS` only associates a declaration with evidence files; it is not independent runtime acceptance.
 
-- **One-click auto-detect & offline vs online boundary**: `grg` defaults to `--profile auto`, automatically resolving projects with zero multiplayer/server signals to **100% offline single-player builds (no game server required)**, focusing on local build hygiene, external signing keys, targeted obfuscation/encryption, and driverless OS file locks rather than asking single-player developers to build a server. When multiplayer/server signals are auto-detected or when you pass `--profile online`, `grg` enables client-server boundary and transport TLS checks (important multiplayer transactions, rewards, permissions, and settlement belong on your trusted server). You can override manually with `--profile offline` or `--profile online` at any time. This toolkit is not anti-cheat, an asset encryption shell, or a piracy guarantee.
+- `--profile auto` selects checks based on network indicators. If none are found it selects offline checks. Confirm the mode with `--profile offline` or `--profile online`. Validate sensitive transactions, rewards and permissions on a trusted server.
 - Local operations do not upload projects. Review cloud AI data handling and third-party engine/plugin behavior separately. The Skill is not offline isolation or a permission sandbox.
 - **Steam DRM is an explicit exception**: `scripts/Invoke-SteamDrm.ps1` uploads the EXE to Valve and requires explicit authorization plus `-AcknowledgeExecutableUpload`. It preserves the original EXE and does not upload a depot or publish a game. Online/offline behavior and a fresh test-branch installation still need testing.
 - Keep backups, logs, reports, mappings, symbols and Crypto.json private and outside the depot. Backups are not encrypted at rest. Reports omit key values, but paths can also be confidential.

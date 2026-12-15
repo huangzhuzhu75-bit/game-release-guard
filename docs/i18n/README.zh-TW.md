@@ -4,18 +4,17 @@
 
 </div>
 
-![Game Release Guard  -  Protect your game. From day one.](../../docs/assets/hero.svg)
-
 <h1 align="center">Game Release Guard</h1>
-<p align="center"><strong>Protect your game. From day one.</strong><br/>從開發第一天開始，保護你的遊戲。</p>
-<p align="center">面向 Unity、Unreal、Godot、Cocos Creator 與 GameMaker 的三位一體遊戲發布保護：<strong>本機 CLI/GUI 工具鏈 + 五引擎獨立 AI Skill + 零相依本機 MCP 伺服器</strong>。</p>
+<p align="center"><strong>防遊戲拆包，護程式碼和素材</strong></p>
 
 [![CI](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/huangzhuzhu75-bit/game-release-guard/actions/workflows/test.yml)
 [![Early Development](https://img.shields.io/badge/status-Early%20Development-466985)](#status)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3675a8)](#quick-start)
 [![MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-71869b)](../../LICENSE)
 
-**v0.8.8 · 五引擎全覆蓋零 Python 單檔原生版 (`grg`) + 中英雙語離線主控台 + 中英雙語五引擎 AI Skill（17 檔案）+ 15 工具雙語本機 MCP（32 KiB 防爆上下文分頁，Go / Python 全對齊）。** 下載單一原生執行檔（Windows / macOS Apple Silicon & Intel / Linux，僅約 7–8 MB，無需安裝 Python 或任何執行期函式庫/DLL）即可連按兩下開啟離線深色主控台（`127.0.0.1` 僅本機監聽、CSRF 權杖驗證、中/英即時切換、5 大工作區涵蓋全部五大引擎）、執行完整 CLI 流程（Unity 6、Unreal 5、Godot 4.x `scan/plan/build/verify/launch/pck-inspect`、**Cocos Creator 3.x/4.x `cocos scan`** 支援預設 `<project>/build/<target>`、**GameMaker `gamemaker scan`**、香農熵金鑰／發布衛生稽核與 `recon_exposure` 暴露摘要、`build-script`、`audit --report-dir`、相容舊版 schema 2 備份還原）或接入 15 工具雙語本機 MCP（`grg mcp [--lang bilingual|zh|en]` 與相容 `python -m steam_release_guard mcp` 同為 15 工具與 `0.8.8`，內建 32 KiB 交付預算與 `grg_read_chunk` 工作階段分頁）；自訂 Godot AES 匯出範本原始碼編譯仍由相容保留的 Python 流程提供。透過 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載預編譯單檔，或從 [main ZIP](https://github.com/huangzhuzhu75-bit/game-release-guard/archive/refs/heads/main.zip) / Git 取得原始碼。
+**v0.8.8** · `grg` · CLI · Web UI · MCP · AI Skill
+
+在本機檢查 Unity 6 和 Unreal Engine 5 的設定與發行檔案。Godot 4.6.3 和 4.7.2 另支援符號改名與完整性驗證。Cocos Creator 和 GameMaker 僅提供唯讀掃描與建議，不會自動加密。
 
 [對抗逆向架構](#anti-re) · [快速開始](#quick-start) · [安裝 Skill](#ai-skill) · [本機 MCP 伺服器](#local-mcp) · [能力與狀態](#advanced) · [安全邊界](#boundaries) · [驗證證據](#validation)
 
@@ -25,7 +24,7 @@
 |---|---|
 | **① 引擎發布工具鏈（零 Python 單檔 `grg` + 相容 Python CLI/GUI）** | Unity 6 / Unreal 5 備份還原、設定適配、符號分離、發布檢查與回滾；**Godot 4.6.3 / 4.7.2 原生保護**（`grg godot scan/plan/build/verify/launch/pck-inspect`：GDMaim 0.4.0 符號混淆、PCK v3/v4、外部固定版本號 Ed25519 簽驗與控制代碼鎖定逐次簽驗後啟動；舊版 Python 模組保留自訂 3D AES-256 範本編譯與 57 KB C 啟動器）。 |
 | **② 五引擎中英雙語獨立 AI Skill** | 單一資料夾 [Skill ZIP](../../downloads/game-release-guard-skill.zip)（17 檔案，零 Python，含完整 `SKILL.md` / `SKILL.en.md` 與五大引擎中英雙語指南），涵蓋多語系安全開發、唯讀審查與授權加固。 |
-| **③ 零相依雙語本機 MCP 伺服器（15 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 15 工具與 `0.8.8`，預設中英雙語工具描述，提供 11 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
+| **③ 零相依雙語本機 MCP 伺服器（15 工具）** | 原生 `grg mcp [--lang bilingual\|zh\|en]`（零 Python）與相容 `python -m steam_release_guard mcp [--lang bilingual\|zh\|en]` 皆對齊 15 工具與 `0.8.8`，預設中英雙語工具描述，提供 13 個唯讀審查與分頁工具（內建 32 KiB 內嵌交付預算與 `grg_read_chunk` LRU 工作階段分頁）及 2 個雙閘控（`dry_run=false` + `confirm=true`）寫入工具。 |
 | **Cocos Creator & GameMaker 原生唯讀稽核 + Skill** | 原生 `grg cocos scan` / `grg gamemaker scan` 與 MCP `grg_cocos_scan` / `grg_gamemaker_scan`（唯讀識別版本、`cc/env`、`script-backup` 外洩、Native JSC/Web 邊界、`.yyp`、`Included Files` 與 `data.win` IFF VM/YYC 指標）+ AI Skill 指引；不提供本機自動化加密器。 |
 
 **三條線可按需求單獨或組合使用。** AI Skill 與單檔原生版 `grg`（CLI / 離線主控台 / MCP）皆無需 Python；相容 Python 工具鏈則需要既有 Python 3.10+。
@@ -45,12 +44,12 @@
 <a id="deployment-profiles"></a>
 ## v0.8.8 新特性：更新與補丁偵測 + 一鍵自動識別（`--profile auto`，預設）
 
-`v0.8.8` 在維持 100% 預設純離線與零遙測前提下，新增三層更新與補丁偵測能力：
 - **顯式觸發自檢更新（`grg update-check` + 網頁控制台「檢查更新」按鈕）**：啟動絕不靜默聯網，僅於手動呼叫時查詢 GitHub Releases API（5 秒逾時，支援 `HTTP_PROXY`/`HTTPS_PROXY`），回報 `UP_TO_DATE` / `UPDATE_AVAILABLE` / `OFFLINE`。
 - **100% 離線構建補丁差異檢查（`grg patch-check <new-dir> --baseline <prev-dir-or-manifest>` + Web UI 與本地離線 stdio MCP `grg_patch_check`）**：以 SHA-256 比對新補丁目錄與舊目錄或清單 JSON，回報增刪改檔案、位元組變化與 `re_seal_required`，並阻斷補丁中新混入的 `.pdb`/`.map`/`.env`/私鑰/高熵外洩。
 - **熱更新與補丁通道自動識別（內建於 `--profile auto`）**：辨識 `project.manifest`、`version.manifest`、`hot-update`、`Addressables` 遠端 catalog、`AssetBundle` 遠端網址、`PatchDownloader` 與 `SteamAutoUpdate`，標記 `update_channel_detected: true` 並建議 HTTPS + Ed25519 簽章驗證。
-- **v0.8.8 讀取完整性與清單加固**：任何待掃描工程或構建檔案被鎖定或無法讀取時顯式回報 Inspection incomplete（拒絕靜默跳過或誤判模式）；patch-check 顯式拒絕重複基線清單路徑；精簡 Windows 路徑探測開銷，並將 CI macOS 執行器更新為 macos-14。
-- **v0.8.8 試玩包防漏檢（`grg demo-check` + 網頁控制台 + 第 15 個離線 MCP 工具 `grg_demo_check`）**：支援 `--init-allowlist` 建立確定性排序白名單、`grg demo-check --build <dir> --allowlist <file> [--strict-hash]` 攔截未授權正式版關卡與資源（`DEMO_SCOPE_UNEXPECTED_FILE`，退出碼 `2`）、拒收重複路徑與重複 JSON 鍵、顯式列出 `unchecked_mutable_paths`，並修復 CI `macos-latest` 與 Windows 排他鎖測試。
+- **v0.8.8 讀取完整性與清單加固**：任何待掃描工程或構建檔案被鎖定或無法讀取時顯式回報 Inspection incomplete（拒絕靜默跳過或誤判模式）；patch-check 顯式拒絕重複基線清單路徑；精簡 Windows 路徑探測開銷，並將 CI macOS 執行器更新為 `macos-latest`。
+- **`grg demo-check` · Web UI · `grg_demo_check`**. 用人工核對過的清單比對檔案路徑。清單外檔案會阻斷，缺檔會告警。可選擇比對固定的 SHA-256，不能判斷已允許的封裝內是否藏有未發布內容。 `--init-allowlist` · `--strict-hash` · `unchecked_mutable_paths`
+- **Windows PE**. Windows 檢查只讀取內嵌簽章表結構。無效或無法判定的檔案需複核，不計為未簽章。工具不驗證憑證鏈。 `invalid_count` · `unknown_count` · `Inspection incomplete`
 
 Game Release Guard 在 Go CLI、Python CLI、離線網頁控制台（`grg ui`）及 15 工具本地離線 stdio MCP 預設啟用 **`--profile auto` 一鍵自動識別**，並支援隨時手動覆蓋：
 
@@ -74,23 +73,18 @@ Game Release Guard 在 Go CLI、Python CLI、離線網頁控制台（`grg ui`）
 <a id="anti-re"></a>
 ## 我們如何對抗逆向工程（RE）
 
-從攻擊者最常用的四類逆向與外洩手法出發，Game Release Guard 在本機離線透過**四層縱深防線**逐層提高反編譯、解包擷取、符號／金鑰外洩與檔案竄改的成本，並明確標出誠實安全邊界（不做「不可破解」誇大宣傳）：
+依引擎選擇適用的措施。用戶端保護無法保證防止擷取。
 
 ![Game Release Guard  -  Anti-Reverse-Engineering Defense Overview](../../docs/assets/anti-re-overview.jpg)
 
-<details open>
-<summary><strong>五引擎防線與誠實安全邊界詳細心智圖（高畫質向量 SVG，點擊可收合）</strong></summary>
-
-![Game Release Guard 對抗逆向工程縱深防線全景圖](../../docs/assets/anti-re-mindmap-zh.svg)
-
-</details>
+[舊版示意圖 (v0.8.2)](../../docs/assets/anti-re-mindmap-zh.svg)
 
 <a id="quick-start"></a>
 ## 30 秒快速開始
 
 **只想用 AI 指引？下載 [完整 Skill ZIP](../../downloads/game-release-guard-skill.zip)，把下方 [通用提示詞](#use-with-ai) 交給助手即可，無需 Python。**
 
-**想在任何系統直接本機執行（零 Python、單檔 7–8 MB）？** 從 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載對應平台的原生單檔（`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`）：
+從 [Releases](https://github.com/huangzhuzhu75-bit/game-release-guard/releases) 下載對應平台的原生單檔（`grg-windows-amd64.exe` / `grg-darwin-arm64` / `grg-darwin-amd64` / `grg-linux-amd64` / `grg-linux-arm64`）：
 
 ```shell
 # Windows 直接連按兩下 grg-windows-amd64.exe 開啟本機網頁介面，或從終端機執行：
@@ -201,8 +195,8 @@ python -m steam_release_guard mcp
 ```
 
 - **傳輸協定**：標準 JSON-RPC 2.0 stdio（同時支援換行分隔 `jsonl` 與 `Content-Length` 訊框格式，支援 MCP `2024-11-05` / `2025-03-26`、`2025-03-26` JSON-RPC 批次請求與未知工具頂層 JSON-RPC 協定錯誤 `-32602`）。
-- **13 個本機工具**：11 個唯讀工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_backup_verify`、`grg_read_chunk`）+ 2 個雙閘控寫入工具（`grg_backup`、`grg_stage`，預設 `dry_run=true`，必須同時明確傳入 `dry_run=false` 與 `confirm=true` 才允許寫入磁碟）。
-- **32 KiB 交付預算與唯讀主機鎖邊界**：11 個唯讀工具均不修改受檢專案／發布包，也不會建立 HTML/JSON 報告檔；單次唯讀回應超過 32 KiB（32,768 UTF-8 位元組）時會自動暫存於本次工作階段 LRU 記憶體快取（上限 16 筆）並回傳精簡摘要與 `chunk_id`，呼叫 `grg_read_chunk` 依位元組位移分頁讀取完整證據，避免大型專案掃描撐爆模型上下文（≤ 32 KiB 回應原樣傳回）。為防止並行寫入造成髒讀，`grg_audit` 會在首次呼叫時於主機鎖目錄 `SRG_LOCK_DIRECTORY`（預設 `<temp>/steam-release-guard-locks`）建立並持有 0 位元組協作鎖檔 `writer.lock`。
+- **15 個本機工具**：13 個唯讀工具（`grg_plan`、`grg_audit`、`grg_security_inspect`、`grg_unity_inspect`、`grg_integrity_verify`、`grg_unreal_plan`、`grg_godot_scan`、`grg_cocos_scan`、`grg_gamemaker_scan`、`grg_patch_check`、`grg_demo_check`、`grg_backup_verify`、`grg_read_chunk`）+ 2 個雙閘控寫入工具（`grg_backup`、`grg_stage`，預設 `dry_run=true`，必須同時明確傳入 `dry_run=false` 與 `confirm=true` 才允許寫入磁碟）。
+- **32 KiB 交付預算與唯讀主機鎖邊界**：13 個唯讀工具均不修改受檢專案／發布包，也不會建立 HTML/JSON 報告檔；單次唯讀回應超過 32 KiB（32,768 UTF-8 位元組）時會自動暫存於本次工作階段 LRU 記憶體快取（上限 16 筆）並回傳精簡摘要與 `chunk_id`，呼叫 `grg_read_chunk` 依位元組位移分頁讀取完整證據，避免大型專案掃描撐爆模型上下文（≤ 32 KiB 回應原樣傳回）。為防止並行寫入造成髒讀，`grg_audit` 會在首次呼叫時於主機鎖目錄 `SRG_LOCK_DIRECTORY`（預設 `<temp>/steam-release-guard-locks`）建立並持有 0 位元組協作鎖檔 `writer.lock`。
 - **安全約束**：全程離線、不觸發引擎建置、不輸出金鑰，也不會自動修改用戶端全域設定。
 
 MCP 用戶端設定範例（建議直接指向**零 Python 單檔 `grg`**；亦持續支援 Python 版 `python -B -m steam_release_guard mcp`）：
@@ -268,7 +262,7 @@ MCP 用戶端設定範例（建議直接指向**零 Python 單檔 `grg`**；亦�
 
 **設定 ≠ 建置產物 ≠ 真實執行。** 結束碼 0、副檔名、Shipping、IL2CPP、壓縮或索引加密都不是防破解證明。`REVIEW` / `NOT_VERIFIED` 絕不升級為 PASS；`RECORDED_PASS` 僅表示聲明與證據檔案相符，不是獨立實機驗收。
 
-- **預設純單機離線與連線伺服端邊界**：`grg` 預設面向 **100% 離線單機遊戲建置（無需遊戲伺服器）**，聚焦本機發布衛生、包外獨立簽章金鑰、定向混淆／加密與免驅動 OS 檔案鎖，不會要求單機開發者自建伺服器。僅在為連線或含伺服端遊戲明確指定 `--profile online` 時，才啟用用戶端-伺服端邊界與傳輸 TLS 檢查（連線遊戲的重要交易、獎勵、權限與結算應交由可信伺服端驗證）。本工具不是反作弊系統、資源加密殼或防盜版保證。
+- 預設使用 `--profile auto`。請確認檢測結果，必要時手動指定模式。聯機遊戲的重要交易和權限須由可信任的伺服器驗證。
 - 本機工具不主動上傳專案；雲端 AI 的資料處理政策與第三方引擎／外掛行為需另行確認。Skill 不是離線隔離或權限沙箱。
 - **Steam DRM 是明確例外**：獨立腳本 `scripts/Invoke-SteamDrm.ps1` 會將 EXE 上傳給 Valve，必須明確授權並傳入 `-AcknowledgeExecutableUpload`。它會保留原 EXE，不傳送 depot、不自動發行；線上／離線行為與測試分支重新安裝仍須實測。
 - 備份、日誌、報告、對照表、符號與 Crypto.json 請保持私有並置於 depot 之外；備份未經靜態加密。報告不複製金鑰值，但檔案路徑本身亦可能涉密。

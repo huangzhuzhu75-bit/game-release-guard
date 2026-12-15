@@ -8,7 +8,7 @@ license: MIT + Commons Clause
 
 # Game Release Guard: Multi-Engine AI Skill (v0.8.8)
 
-Protect your game. From day one.
+Protect game code and assets against unpacking, reverse engineering and asset theft.
 
 One core Skill plus five on-demand engine guides (available in both Chinese and English). Download the full `game-release-guard/` folder (including `engines/` and `LICENSE`), or run `grg setup-ai` from the single native binary (read-only preview by default; pass `--apply` to install the embedded Skill and merge local offline stdio MCP with `.bak` backups). No Python or background service is required for the Skill alone. Operate only on projects the user owns or has authorization to work on.
 
@@ -78,9 +78,8 @@ The full repository provides two local tool paths alongside this standalone Skil
    - **Demo-Scope & Unreleased-Content Guard (`v0.8.8`)**:
      - `grg demo-check --init-allowlist <file> --build <dir>`: Scans a clean Demo/Playtest build and writes a deterministic, sorted JSON allowlist manifest (`mode: "demo-scope"`, `allowed_paths`, `allowed_globs`, `mutable_paths`, `sha256`), rejecting duplicate paths or duplicate JSON keys.
      - `grg demo-check --build <dir> --allowlist <file> [--strict-hash]`: Blocks unexpected extra files (`DEMO_SCOPE_UNEXPECTED_FILE`, exit `2`), flags missing required Demo files (`DEMO_SCOPE_MISSING_FILE`), enforces optional `--strict-hash` while explicitly reporting skipped `mutable_paths` in `unchecked_mutable_paths`, and fails closed (`Inspection incomplete`, exit `1`) on locked/unreadable files.
-   - **Windows Authenticode & Win11 Smart App Control (`0x11C7`) Guard (`WIN_UNSIGNED_PE_SAC_RISK`)**:
-     - Automatically inspects every `.exe` and `.dll` in Windows builds across `audit`, `godot scan --build`, `cocos scan --build`, `gamemaker scan --build`, and matching MCP tools using pure-byte PE32/PE32+ `DataDirectory[4]` (`IMAGE_DIRECTORY_ENTRY_SECURITY`) + `WIN_CERTIFICATE` PKCS#7 (`0x0002`) checks (zero `signtool.exe` dependency, offline across Windows/macOS/Linux).
-     - Emits `WIN_UNSIGNED_PE_SAC_RISK` (`warn` by default, exit `2` with `--fail-on-warnings`) with 1 to 2 weeks code-signing certificate and Win11 SAC verification guidance, bounds evidence to 64 paths, emits 0 false positives on non-PE builds, and fails closed (`Inspection incomplete`, exit `1`) on locked/unreadable binaries.
+     - Review the baseline and glob rules. This checks paths and selected hashes. It cannot identify unreleased content inside allowed archives.
+   - The **Windows embedded signature check** reads PE32 and PE32+ Certificate Table records in `.exe` and `.dll` files. `unsigned_count` counts readable PE headers with an explicitly empty table directory. `signed_count` means a record marked as PKCS#7 is present. It does not verify the signature, certificate chain or Windows Smart App Control decision. `invalid_count` and `unknown_count` flag invalid inputs and inconclusive checks for review. The full report lists `inspection_reasons`. Unsigned files and malformed certificate tables retain the `WIN_UNSIGNED_PE_SAC_RISK` warning. Other inconclusive inputs alone trigger `WIN_PE_SIGNATURE_UNKNOWN`. Warnings exit with code `2` under `--fail-on-warnings`. Unreadable inputs stop inspection with `Inspection incomplete`.
    - **One-Click AI Assistant Setup (`v0.8.5+`)**:
      - `grg setup-ai [--client all|claude|cursor|codex|agents] [--home <dir>] [--json]`: 100% read-only dry-run preview by default (touches 0 files), detecting installed local AI clients (`~/.claude`, `~/.cursor`, `~/.codex`, `~/.agents`).
      - `grg setup-ai --apply`: Installs the embedded 9-language Skill directly from the standalone `grg` binary (no extra ZIP download required), creates a timestamped `.bak` backup before editing any existing JSON/TOML config, and safely merges only the `"game-release-guard"` local offline stdio MCP entry without touching other user servers.
