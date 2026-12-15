@@ -2,6 +2,7 @@
 import errno
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -263,6 +264,11 @@ core.apply(core.detect_project(sys.argv[1]))
     def test_long_chinese_paths_stage_and_rollback(self):
         deep = self.root / ("工程路径" * 8) / ("版本目录" * 8) / ("长文件夹" * 8)
         self.put("Demo.uproject", '{"EngineAssociation":"5.6"}', deep)
+        if os.name == "nt":
+            # Both the project and its sibling full backup need extended paths during cleanup.
+            cleanup_root = core.absolute_path(deep.parent)
+            self.assertIn(core.absolute_path(self.root), cleanup_root.parents)
+            self.addCleanup(shutil.rmtree, cleanup_root)
         project = core.detect_project(deep)
         config = self.config(project)
         before = config.read_bytes()
